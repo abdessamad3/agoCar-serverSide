@@ -5,7 +5,7 @@ namespace App\Entity;
 use App\Repository\ClientDocumentRepository;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\HttpFoundation\File\File;
-use Vich\UploaderBundle\Mapping\Annotation as Vich;
+use Vich\UploaderBundle\Mapping\Attribute as Vich;
 
 #[ORM\Entity(repositoryClass: ClientDocumentRepository::class)]
 #[Vich\Uploadable]
@@ -20,7 +20,7 @@ class ClientDocument
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
     private ?Client $client = null;
 
-    #[ORM\Column(length: 30)]
+    #[ORM\Column(length: 30, options: ['default' => 'autre'])]
     private string $documentType = 'autre';
 
     #[Vich\UploadableField(mapping: 'client_document', fileNameProperty: 'documentName')]

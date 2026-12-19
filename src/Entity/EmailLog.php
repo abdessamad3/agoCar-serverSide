@@ -7,6 +7,8 @@ use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: EmailLogRepository::class)]
 #[ORM\Table(name: 'email_log')]
+#[ORM\Index(columns: ['sent_at'], name: 'idx_email_log_sent_at')]
+#[ORM\Index(columns: ['status'], name: 'idx_email_log_status')]
 class EmailLog
 {
     #[ORM\Id]
@@ -23,25 +25,25 @@ class EmailLog
     #[ORM\Column(length: 255)]
     private string $subject;
 
-    #[ORM\Column]
+    #[ORM\Column(options: ['default' => 0])]
     private int $totalAlerts = 0;
 
-    #[ORM\Column]
+    #[ORM\Column(options: ['default' => 0])]
     private int $complianceCount = 0;
 
-    #[ORM\Column]
+    #[ORM\Column(options: ['default' => 0])]
     private int $oilCount = 0;
 
-    #[ORM\Column]
+    #[ORM\Column(options: ['default' => 0])]
     private int $creditCount = 0;
 
-    #[ORM\Column(length: 20)]
+    #[ORM\Column(length: 20, options: ['default' => 'sent'])]
     private string $status = 'sent';
 
     #[ORM\Column(type: 'text', nullable: true)]
     private ?string $errorMessage = null;
 
-    #[ORM\Column(length: 30)]
+    #[ORM\Column(length: 30, options: ['default' => 'scheduler'])]
     private string $triggeredBy = 'scheduler';
 
     public function __construct()

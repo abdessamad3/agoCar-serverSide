@@ -40,7 +40,7 @@ class AchatVoiture
     #[ORM\Column(type: 'date_immutable', nullable: true)]
     private ?\DateTimeImmutable $dateDebutCredit = null;
 
-    #[ORM\Column(type: 'decimal', precision: 12, scale: 2, nullable: true)]
+    #[ORM\Column(name: 'reste_a_financer', type: 'decimal', precision: 12, scale: 2, nullable: true)]
     private ?string $resteAFinancer = null;
 
     #[ORM\Column(nullable: true)]

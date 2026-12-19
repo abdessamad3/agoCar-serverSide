@@ -3,6 +3,7 @@
 namespace App\Tests\Command;
 
 use App\Command\SetupClientCommand;
+use App\Tests\Support\TestDatabaseGuard;
 use Doctrine\DBAL\Connection;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Command\Command;
@@ -27,18 +28,16 @@ final class SetupClientCommandTest extends KernelTestCase
         self::bootKernel();
         $this->db = self::getContainer()->get(Connection::class);
 
-        // Safety check before touching anything: this suite must only ever
-        // run against the dedicated test database.
-        $dbName = $this->db->getDatabase();
-        if (!str_contains($dbName, 'test')) {
-            self::fail("Refusing to run -- connected database '$dbName' does not look like a test database.");
-        }
+        TestDatabaseGuard::assertSafe($this->db, self::$kernel->getEnvironment());
 
         $this->db->executeStatement('SET FOREIGN_KEY_CHECKS=0');
-        foreach (['utilisateur', 'bureau', 'company', 'parametres', 'conditions_contrat'] as $t) {
-            $this->db->executeStatement("TRUNCATE TABLE `$t`");
+        try {
+            foreach (['utilisateur', 'bureau', 'company', 'parametres', 'conditions_contrat'] as $t) {
+                $this->db->executeStatement("TRUNCATE TABLE `$t`");
+            }
+        } finally {
+            $this->db->executeStatement('SET FOREIGN_KEY_CHECKS=1');
         }
-        $this->db->executeStatement('SET FOREIGN_KEY_CHECKS=1');
     }
 
     private function makeCommand(string $environment = 'test'): SetupClientCommand
@@ -141,5 +140,7 @@ final class SetupClientCommandTest extends KernelTestCase
 
         $bureauCount = (int) $this->db->fetchOne('SELECT COUNT(*) FROM bureau');
         $this->assertSame(1, $bureauCount);
+        $this->assertSame(1, (int) $this->db->fetchOne('SELECT id FROM conditions_contrat'));
+        $this->assertSame(1, (int) $this->db->fetchOne('SELECT COUNT(*) FROM conditions_contrat'));
     }
 }

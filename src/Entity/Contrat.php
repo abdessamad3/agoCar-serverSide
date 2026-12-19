@@ -56,6 +56,10 @@ class Contrat
     #[ORM\JoinColumn(nullable: false, name: 'reservation_id')]
     private ?Reservation $reservation = null;
 
+    // Kept for pre-existing issued contracts; do not drop historical references.
+    #[ORM\Column(name: 'conditions_contrat_id', nullable: true)]
+    private ?int $legacyConditionsContratId = null;
+
     #[ORM\PrePersist]
     public function onPrePersist(): void
     {

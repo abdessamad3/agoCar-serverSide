@@ -7,6 +7,7 @@ use App\Entity\Client;
 use App\Entity\Reservation;
 use App\Entity\Utilisateur;
 use App\Entity\Voiture;
+use App\Tests\Support\TestDatabaseGuard;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -38,25 +39,29 @@ abstract class ApiTestCase extends WebTestCase
         // previous test's reservation #1 silently attaching itself to the next test's own
         // reservation #1), producing a failure that looks unrelated to what that test does.
         $conn = $this->em->getConnection();
+        TestDatabaseGuard::assertSafe($conn, self::$kernel->getEnvironment());
         $conn->executeStatement('SET FOREIGN_KEY_CHECKS=0');
-        foreach ([
-            'reservation', 'voiture', 'client', 'utilisateur', 'bureau', 'company',
-            'contrat', 'vehicle_delivery', 'vehicle_return_inspection', 'damage', 'paiement',
-            // Added Phase 12.5: these weren't wiped, so a UNIQUE constraint
-            // (e.g. credit.voiture_id) could collide with a row a PREVIOUS
-            // test left behind in an untruncated table, even though the
-            // table it references (voiture) resets its auto-increment every test.
-            'credit', 'achat_voiture', 'achat_installment', 'vente',
-            'financial_institution', 'vehicle_credit', 'vehicle_credit_payment',
-            'vehicle_credit_document', 'vehicle_credit_reminder', 'payment_attachment',
-            'depense', 'paiement_depense',
-            // Added Phase 12.6: reparation/assurance needed by the vehicle-sale
-            // regression tests (open-repair blocking, insurance archiving).
-            'reparation', 'assurance',
-        ] as $table) {
-            $conn->executeStatement("TRUNCATE TABLE `$table`");
+        try {
+            foreach ([
+                'reservation', 'voiture', 'client', 'utilisateur', 'bureau', 'company',
+                'contrat', 'vehicle_delivery', 'vehicle_return_inspection', 'damage', 'paiement',
+                // Added Phase 12.5: these weren't wiped, so a UNIQUE constraint
+                // (e.g. credit.voiture_id) could collide with a row a PREVIOUS
+                // test left behind in an untruncated table, even though the
+                // table it references (voiture) resets its auto-increment every test.
+                'credit', 'achat_voiture', 'achat_installment', 'vente',
+                'financial_institution', 'vehicle_credit', 'vehicle_credit_payment',
+                'vehicle_credit_document', 'vehicle_credit_reminder', 'payment_attachment',
+                'depense', 'paiement_depense',
+                // Added Phase 12.6: reparation/assurance needed by the vehicle-sale
+                // regression tests (open-repair blocking, insurance archiving).
+                'reparation', 'assurance',
+            ] as $table) {
+                $conn->executeStatement("TRUNCATE TABLE `$table`");
+            }
+        } finally {
+            $conn->executeStatement('SET FOREIGN_KEY_CHECKS=1');
         }
-        $conn->executeStatement('SET FOREIGN_KEY_CHECKS=1');
     }
 
     protected function makeBureau(string $nom): Bureau

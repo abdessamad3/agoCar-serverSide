@@ -77,7 +77,7 @@ class Reservation
     #[ORM\Column(length: 255, nullable: true, name: 'remise_motif')]
     private ?string $remiseMotif = null;
 
-    #[ORM\OneToOne(targetEntity: DeuxiemeChauffeur::class, cascade: ['persist', 'remove'])]
+    #[ORM\OneToOne(targetEntity: DeuxiemeChauffeur::class, inversedBy: 'reservation', cascade: ['persist', 'remove'])]
     #[ORM\JoinColumn(nullable: true, name: 'deuxieme_chauffeur_id')]
     private ?DeuxiemeChauffeur $deuxiemeChauffeur = null;
 

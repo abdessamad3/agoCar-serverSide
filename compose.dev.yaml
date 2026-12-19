@@ -1,0 +1,80 @@
+# Local development only. No credentials or database from production are used.
+name: khdem-hani
+x-php: &php
+  image: khdem-hani-php:dev
+  build:
+    context: .
+    dockerfile: docker/dev/Dockerfile
+  user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+  working_dir: /app
+  volumes:
+    - .:/app
+  environment: &php-env
+    APP_SECRET: local-development-only
+    DATABASE_SERVER_VERSION: mariadb-10.11.0
+    MAILER_DSN: "null://null"
+    CORS_ALLOW_ORIGIN: '^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$'
+    JWT_PASSPHRASE: local-development-only
+services:
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_DATABASE: agocar_dev
+      MARIADB_USER: agocar_dev
+      MARIADB_PASSWORD: local-dev-only
+      MARIADB_ROOT_PASSWORD: local-root-only
+    volumes:
+      - dev-db:/var/lib/mysql
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 2s
+      timeout: 5s
+      retries: 45
+  api:
+    <<: *php
+    environment:
+      <<: *php-env
+      APP_ENV: dev
+      APP_DEBUG: 1
+      DATABASE_URL: 'mysql://agocar_dev:local-dev-only@db:3306/agocar_dev?serverVersion=mariadb-10.11.0&charset=utf8mb4'
+      JWT_SECRET_KEY: /app/var/dev-jwt/private.pem
+      JWT_PUBLIC_KEY: /app/var/dev-jwt/public.pem
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:8088:8088'
+    command: [php, -S, '0.0.0.0:8088', -t, public, public/index.php]
+  test-db:
+    image: mariadb:10.11
+    profiles: [test]
+    environment:
+      MARIADB_DATABASE: agocar_test
+      MARIADB_USER: agocar_test
+      MARIADB_PASSWORD: local-test-only
+      MARIADB_ROOT_PASSWORD: local-test-root-only
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 2s
+      timeout: 5s
+      retries: 45
+  test:
+    <<: *php
+    profiles: [test]
+    environment:
+      <<: *php-env
+      APP_ENV: test
+      TEST_DATABASE_NAME: agocar_test
+      APP_DEBUG: 1
+      # Doctrine appends _test. Never include that suffix twice here.
+      DATABASE_URL: 'mysql://agocar_test:local-test-only@test-db:3306/agocar?serverVersion=mariadb-10.11.0&charset=utf8mb4'
+      JWT_SECRET_KEY: /app/var/test-jwt/private.pem
+      JWT_PUBLIC_KEY: /app/var/test-jwt/public.pem
+    depends_on:
+      test-db:
+        condition: service_healthy
+    command: [php, vendor/bin/phpunit]
+volumes:
+  dev-db:

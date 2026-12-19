@@ -180,7 +180,7 @@ class SetupClientCommand extends Command
         $fr = $this->db->quote('À compléter.');
         $ar = $this->db->quote('يرجى الإكمال.');
         $this->db->executeStatement(
-            "INSERT INTO conditions_contrat (texte_francais, texte_arabe) VALUES ($fr, $ar)"
+            "INSERT INTO conditions_contrat (id, texte_francais, texte_arabe) VALUES (1, $fr, $ar)"
         );
         $io->writeln('+ conditions_contrat');
 

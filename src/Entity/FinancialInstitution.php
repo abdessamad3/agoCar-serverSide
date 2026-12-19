@@ -19,7 +19,7 @@ class FinancialInstitution
     #[ORM\Column(length: 150)]
     private ?string $name = null;
 
-    #[ORM\Column(length: 50)]
+    #[ORM\Column(length: 50, options: ['comment' => 'bank|leasing|credit|manufacturer|other'])]
     private ?string $type = null; // bank, leasing, credit, manufacturer, other
 
     #[ORM\Column(length: 100, nullable: true)]
@@ -37,7 +37,7 @@ class FinancialInstitution
     #[ORM\Column(type: 'text', nullable: true)]
     private ?string $notes = null;
 
-    #[ORM\Column(length: 20)]
+    #[ORM\Column(length: 20, options: ['default' => 'active'])]
     private ?string $status = 'active'; // active, inactive
 
     #[ORM\Column(type: 'datetime_immutable')]
