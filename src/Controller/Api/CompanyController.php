@@ -2,7 +2,11 @@
 
 namespace App\Controller\Api;
 
+use App\Security\Workspace\WorkspaceMode;
 use App\Entity\Company;
+use App\Entity\Utilisateur;
+use App\Security\Workspace\WorkspaceAccessResolver;
+use App\Security\Workspace\WorkspaceRequestContext;
 use App\Repository\CompanyRepository;
 use App\Repository\UtilisateurRepository;
 use Doctrine\ORM\EntityManagerInterface;
@@ -13,14 +17,18 @@ use Symfony\Component\HttpKernel\KernelInterface;
 use Symfony\Component\Routing\Annotation\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
-#[IsGranted('ROLE_USER')]
+#[IsGranted('WORKSPACE_OR_LEGACY_STAFF')]
 #[Route('/api/company', name: 'app_api_company_')]
 class CompanyController extends AbstractController
 {
-    public function __construct(private KernelInterface $kernel) {}
+    public function __construct(private KernelInterface $kernel, private WorkspaceAccessResolver $workspaceAccess, private WorkspaceRequestContext $workspaceContext, private WorkspaceMode $workspaceMode) {}
 
     private function serialize(Company $c): array
     {
+        if ($this->getUser() instanceof Utilisateur && ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled())) {
+            return ['id' => $c->getId(), 'nom' => $c->getNom(), 'logo' => $c->getLogo(),
+                'creeAu' => $c->getCreeAu()?->format('Y-m-d H:i:s'), 'editAu' => $c->getEditAu()?->format('Y-m-d H:i:s')];
+        }
         return [
             'id'      => $c->getId(),
             'nom'     => $c->getNom(),
@@ -51,9 +59,9 @@ class CompanyController extends AbstractController
         $user    = $this->getUser();
         $isAdmin = in_array('ROLE_ADMIN', $user->getRoles());
 
-        $all = $isAdmin
-            ? $repo->findBy([], ['creeAu' => 'DESC'])
-            : $repo->findByUser($user);
+        $all = ($this->workspaceMode->isEnabled() || $user->isScopedAccessEnabled())
+            ? array_map(static fn($membership) => $membership->getCompany(), $this->workspaceAccess->memberships($user))
+            : ($isAdmin ? $repo->findBy([], ['creeAu' => 'DESC']) : $repo->findByUser($user));
 
         $total = count($all);
         $paged = array_slice($all, ($page - 1) * $limit, $limit);
@@ -64,10 +72,19 @@ class CompanyController extends AbstractController
         ]);
     }
 
-    #[Route('/{id}', name: 'show', methods: ['GET'])]
-    public function show(Company $company): JsonResponse
+    #[Route('/{id}', name: 'show', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['GET'])]
+    public function show(int $id, Request $request, CompanyRepository $repo): JsonResponse
     {
         $user    = $this->getUser();
+        if ($this->workspaceMode->isEnabled() || $user->isScopedAccessEnabled()) {
+            $company = $this->workspaceAccess->membership($user, $id)->getCompany();
+            if ($request->headers->has('X-Company-ID') && $this->workspaceContext->companyId($request) !== $company->getId()) {
+                throw $this->createNotFoundException('Company introuvable');
+            }
+            return $this->json($this->serialize($company));
+        }
+        $company = $repo->find($id);
+        if (!$company) throw $this->createNotFoundException('Company introuvable');
         $isAdmin = in_array('ROLE_ADMIN', $user->getRoles());
         $isMember = $company->getManager()?->getId() === $user->getId()
             || $company->getStaff()->exists(fn($i, $u) => $u->getId() === $user->getId());

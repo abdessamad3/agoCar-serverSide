@@ -35,6 +35,7 @@ class CompanyMembership
 
     public function __construct(Company $company, Utilisateur $utilisateur, bool $owner = false)
     {
+        $utilisateur->enableScopedAccess();
         $this->company = $company;
         $this->utilisateur = $utilisateur;
         $this->owner = $owner;
@@ -45,6 +46,7 @@ class CompanyMembership
     public function getCompany(): Company { return $this->company; }
     public function getUtilisateur(): Utilisateur { return $this->utilisateur; }
     public function isOwner(): bool { return $this->owner; }
+    public function setOwner(bool $owner): void { $this->owner = $owner; }
     public function isActive(): bool { return $this->active; }
     public function setActive(bool $active): void { $this->active = $active; }
     public function getDeniedPermissions(): array { return $this->deniedPermissions; }

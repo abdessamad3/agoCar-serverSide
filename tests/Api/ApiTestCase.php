@@ -43,7 +43,7 @@ abstract class ApiTestCase extends WebTestCase
         $conn->executeStatement('SET FOREIGN_KEY_CHECKS=0');
         try {
             foreach ([
-                'agency_membership', 'company_membership',
+                'workspace_access_change', 'agency_membership', 'company_membership',
                 'reservation', 'voiture', 'client', 'utilisateur', 'bureau', 'company',
                 'contrat', 'vehicle_delivery', 'vehicle_return_inspection', 'damage', 'paiement',
                 // Added Phase 12.5: these weren't wiped, so a UNIQUE constraint
@@ -60,6 +60,7 @@ abstract class ApiTestCase extends WebTestCase
             ] as $table) {
                 $conn->executeStatement("TRUNCATE TABLE `$table`");
             }
+            $conn->executeStatement('INSERT INTO workspace_mode_state (id, enabled, activated_at) VALUES (1, 0, NULL) ON DUPLICATE KEY UPDATE enabled = 0, activated_at = NULL');
         } finally {
             $conn->executeStatement('SET FOREIGN_KEY_CHECKS=1');
         }

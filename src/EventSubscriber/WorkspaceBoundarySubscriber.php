@@ -1,0 +1,56 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\EventSubscriber;
+
+use App\Entity\Utilisateur;
+use App\Security\Workspace\WorkspaceMode;
+use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\HttpKernel\Event\ControllerEvent;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\KernelEvents;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+
+/** After workspace activation, every account reaches only converted controller actions. */
+final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
+{
+    private const CONVERTED = [
+        \App\Controller\Api\WorkspaceController::class => ['index', 'agencies', 'access'],
+        \App\Controller\Api\PlatformMembershipController::class => ['upsert'],
+        \App\Controller\Api\AuthController::class => ['login', 'register', 'refresh', 'logout', 'getCurrentUser'],
+        \App\Controller\Api\ErrorLogController::class => ['reportClientError'],
+    ];
+    private const READ_DIRECTORIES = [
+        \App\Controller\Api\CompanyController::class => ['list', 'show'],
+        \App\Controller\Api\BureauController::class => ['list', 'show'],
+    ];
+
+    public function __construct(private TokenStorageInterface $tokens, private WorkspaceMode $mode) {}
+
+    public static function getSubscribedEvents(): array
+    {
+        return [KernelEvents::CONTROLLER => ['enforceBoundary', 100]];
+    }
+
+    public function enforceBoundary(ControllerEvent $event): void
+    {
+        $request = $event->getRequest();
+        if (!str_starts_with($request->getPathInfo(), '/api')) return;
+        $user = $this->tokens->getToken()?->getUser();
+        if (!$this->mode->isEnabled() && (!$user instanceof Utilisateur || !$user->isScopedAccessEnabled())) return;
+        if ($user instanceof Utilisateur && !$user->isActif()) throw new AccessDeniedHttpException('Account is not active.');
+        $controller = $event->getController();
+        if (is_array($controller) && is_object($controller[0])) {
+            foreach (self::CONVERTED as $class => $methods) {
+                if ($controller[0] instanceof $class && in_array($controller[1], $methods, true)) return;
+            }
+            if ($user instanceof Utilisateur && $request->isMethod('GET')) {
+                foreach (self::READ_DIRECTORIES as $class => $methods) {
+                    if ($controller[0] instanceof $class && in_array($controller[1], $methods, true)) return;
+                }
+            }
+        }
+        throw new AccessDeniedHttpException('This operation is not available in the selected workspace.');
+    }
+}

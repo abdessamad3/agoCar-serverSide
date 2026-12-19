@@ -61,6 +61,13 @@ final class BureauAwareTraitTest extends TestCase
         return $stack;
     }
 
+    public function testScopedGlobalAdminWithoutValidatedContextGetsNoBureau(): void
+    {
+        $user = new Utilisateur(); $user->setRoles(['ROLE_ADMIN']); $user->enableScopedAccess();
+        $harness = new BureauAwareTraitHarness($user, self::requestStack(['bureauId' => '5']));
+        $this->assertSame(0, $harness->resolve());
+    }
+
     public function testNoAuthenticatedUserReturnsNull(): void
     {
         $harness = new BureauAwareTraitHarness(null, self::requestStack());

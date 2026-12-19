@@ -1,5 +1,8 @@
 # Phase 2 — company access foundation
 
+Historical scope of increment 2.1; see [increment 2.2](phase-2-boundary.md) for
+the subsequent audited provisioning and permanent platform cutover.
+
 This is increment 2.1. It adds the persisted membership/context model and its
 self-only discovery API. It does **not** complete tenant isolation for the
 existing V1 business controllers. Do not publish this intermediate state as a

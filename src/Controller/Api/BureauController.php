@@ -2,7 +2,9 @@
 
 namespace App\Controller\Api;
 
+use App\Security\Workspace\WorkspaceMode;
 use App\Entity\Bureau;
+use App\Security\Workspace\WorkspaceRequestContext;
 use App\Repository\BureauRepository;
 use App\Repository\CompanyRepository;
 use App\Repository\UtilisateurRepository;
@@ -17,12 +19,20 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Component\HttpKernel\KernelInterface;
 
 #[Route('/api/bureau', name: 'app_api_bureau_')]
-#[IsGranted('ROLE_USER')]
+#[IsGranted('WORKSPACE_OR_LEGACY_STAFF')]
 class BureauController extends AbstractController
 {
     use BureauAwareTrait;
 
-    public function __construct(private KernelInterface $kernel) {}
+    public function __construct(private KernelInterface $kernel, private WorkspaceRequestContext $workspaceContext, private WorkspaceMode $workspaceMode) {}
+
+    private function workspaceBureau(Bureau $bureau): array
+    {
+        return ['id' => $bureau->getId(), 'nom' => $bureau->getNom(), 'adresse' => $bureau->getAdresse(),
+            'telephone' => $bureau->getTelephone(), 'statut' => $bureau->getStatut(),
+            'companyId' => $bureau->getCompany()?->getId(), 'companyNom' => $bureau->getCompany()?->getNom(),
+            'creeAu' => $bureau->getCreeAu()?->format('Y-m-d H:i:s'), 'editAu' => $bureau->getEditAu()?->format('Y-m-d H:i:s')];
+    }
 
     /**
      * List all bureaus with pagination, search, and filters
@@ -30,6 +40,26 @@ class BureauController extends AbstractController
     #[Route('', name: 'list', methods: ['GET'])]
     public function list(Request $request, BureauRepository $repo): JsonResponse
     {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) {
+            $agencies = $this->workspaceContext->agencies($this->getUser(), $request);
+            $search = trim($request->query->getString('search'));
+            $statut = $request->query->getString('statut');
+            $agencies = array_values(array_filter($agencies, static fn(Bureau $b) =>
+                ($search === '' || mb_stripos($b->getNom().' '.$b->getAdresse().' '.$b->getTelephone(), $search) !== false)
+                && ($statut === '' || $b->getStatut() === $statut)
+            ));
+            $sort = $request->query->getString('sort', 'id');
+            $direction = strtoupper($request->query->getString('direction', 'ASC')) === 'DESC' ? -1 : 1;
+            usort($agencies, static function (Bureau $a, Bureau $b) use ($sort, $direction): int {
+                $comparison = $sort === 'nom' ? strcasecmp($a->getNom(), $b->getNom()) : $a->getId() <=> $b->getId();
+                return $direction * $comparison;
+            });
+            $page = max(1, $request->query->getInt('page', 1));
+            $limit = min(200, max(1, $request->query->getInt('limit', 20)));
+            $total = count($agencies); $pages = max(1, (int) ceil($total / $limit));
+            return $this->json(['data' => array_map($this->workspaceBureau(...), array_slice($agencies, ($page - 1) * $limit, $limit)),
+                'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit, 'totalPages' => $pages, 'hasNextPage' => $page < $pages, 'hasPrevPage' => $page > 1]]);
+        }
         try {
             // Get query parameters
             $page = (int) $request->query->get('page', 1);
@@ -95,9 +125,15 @@ class BureauController extends AbstractController
     /**
      * Get single bureau by ID
      */
-    #[Route('/{id}', name: 'show', methods: ['GET'])]
-    public function show(Bureau $bureau): JsonResponse
+    #[Route('/{id}', name: 'show', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['GET'])]
+    public function show(int $id, Request $request, BureauRepository $repo): JsonResponse
     {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) {
+            $context = $this->workspaceContext->agency($this->getUser(), $request, $id);
+            return $this->json($this->workspaceBureau($context->bureau));
+        }
+        $bureau = $repo->find($id);
+        if (!$bureau) throw $this->createNotFoundException('Bureau introuvable');
         $bureauId = $this->getEffectiveBureauId();
         if ($bureauId !== null && $bureau->getId() !== $bureauId) {
             throw $this->createNotFoundException('Bureau introuvable');

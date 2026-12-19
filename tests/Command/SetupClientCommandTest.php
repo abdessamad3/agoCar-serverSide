@@ -32,12 +32,38 @@ final class SetupClientCommandTest extends KernelTestCase
 
         $this->db->executeStatement('SET FOREIGN_KEY_CHECKS=0');
         try {
-            foreach (['utilisateur', 'bureau', 'company', 'parametres', 'conditions_contrat'] as $t) {
+            foreach (['workspace_access_change', 'agency_membership', 'company_membership', 'utilisateur', 'bureau', 'company', 'parametres', 'conditions_contrat'] as $t) {
                 $this->db->executeStatement("TRUNCATE TABLE `$t`");
             }
+            $this->db->executeStatement('INSERT INTO workspace_mode_state (id, enabled, activated_at) VALUES (1, 0, NULL) ON DUPLICATE KEY UPDATE enabled = 0, activated_at = NULL');
         } finally {
             $this->db->executeStatement('SET FOREIGN_KEY_CHECKS=1');
         }
+    }
+
+    public function testForceCannotEraseWorkspaceAuditHistory(): void
+    {
+        $this->db->insert('workspace_access_change', [
+            'actor_user_id' => 0, 'company_id' => 99, 'target_user_id' => 99,
+            'reason' => 'Preserve historical access review', 'before_state' => '[]', 'after_state' => '[]',
+            'created_at' => '2026-12-19 12:00:00',
+        ]);
+        $tester = new CommandTester($this->makeCommand());
+        $exit = $tester->execute(['--admin-email' => 'reset@test.local', '--admin-password' => 'Password123', '--force' => true], ['interactive' => false]);
+        $this->assertSame(Command::FAILURE, $exit);
+        $this->assertStringContainsString('legacy reset is disabled', preg_replace('/\s+/', ' ', $tester->getDisplay()));
+        $this->assertSame(1, (int) $this->db->fetchOne('SELECT COUNT(*) FROM workspace_access_change'));
+        $this->assertSame(0, (int) $this->db->fetchOne('SELECT COUNT(*) FROM utilisateur'));
+    }
+
+    public function testForceCannotReopenLegacyModeAfterAllGrantsWereRemoved(): void
+    {
+        $this->db->executeStatement('UPDATE workspace_mode_state SET enabled = 1, activated_at = CURRENT_TIMESTAMP() WHERE id = 1');
+        $tester = new CommandTester($this->makeCommand());
+        $exit = $tester->execute(['--admin-email' => 'reset@test.local', '--admin-password' => 'Password123', '--force' => true], ['interactive' => false]);
+        $this->assertSame(Command::FAILURE, $exit);
+        $this->assertSame(1, (int) $this->db->fetchOne('SELECT enabled FROM workspace_mode_state WHERE id = 1'));
+        $this->assertSame(0, (int) $this->db->fetchOne('SELECT COUNT(*) FROM utilisateur'));
     }
 
     private function makeCommand(string $environment = 'test'): SetupClientCommand

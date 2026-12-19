@@ -3,6 +3,7 @@
 namespace App\Controller\Api;
 
 use App\Entity\RefreshToken;
+use App\Security\Workspace\WorkspaceMode;
 use App\Entity\Utilisateur;
 use App\Repository\RefreshTokenRepository;
 use App\Trait\ApiResponseTrait;
@@ -22,7 +23,7 @@ class AuthController extends AbstractController
 
     private const PASSWORD_PATTERN = '/^(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()\-_=+\[\]{}|;:,.<>?\/\\\\])/';
 
-    public function __construct(private RateLimiterFactory $loginLimiter) {}
+    public function __construct(private RateLimiterFactory $loginLimiter, private WorkspaceMode $workspaceMode) {}
 
     #[Route('/register', name: 'register', methods: ['POST'])]
     public function register(
@@ -106,13 +107,15 @@ class AuthController extends AbstractController
             'token'        => $accessToken,
             'refreshToken' => $refreshToken,
             'user'         => [
+                'scopedAccessEnabled' => $user->isScopedAccessEnabled(),
+                'workspaceMode'       => $this->workspaceMode->isEnabled(),
                 'id'                 => $user->getId(),
                 'email'              => $user->getEmail(),
                 'nom'                => $user->getNom(),
                 'prenom'             => $user->getPrenom(),
                 'roles'              => $user->getRoles(),
                 'langue'             => $user->getLangue(),
-                'bureau'             => $user->getBureau()?->getId(),
+                'bureau'             => ($this->workspaceMode->isEnabled() || $user->isScopedAccessEnabled()) ? null : $user->getBureau()?->getId(),
                 'mustChangePassword' => $user->isMustChangePassword(),
             ],
         ]);
@@ -198,6 +201,8 @@ class AuthController extends AbstractController
         }
 
         return $this->success([
+            'scopedAccessEnabled' => $user->isScopedAccessEnabled(),
+            'workspaceMode'       => $this->workspaceMode->isEnabled(),
             'id'                 => $user->getId(),
             'email'              => $user->getEmail(),
             'nom'                => $user->getNom(),
@@ -206,11 +211,11 @@ class AuthController extends AbstractController
             'photo'              => $user->getPhoto(),
             'roles'              => $user->getRoles(),
             'langue'             => $user->getLangue(),
-            'bureau'             => $user->getBureau()?->getId(),
-            'bureauNom'          => $user->getBureau()?->getNom(),
-            'companyId'          => $user->getBureau()?->getCompany()?->getId(),
-            'companyNom'         => $user->getBureau()?->getCompany()?->getNom(),
-            'companyLogo'        => $user->getBureau()?->getCompany()?->getLogo(),
+            'bureau'             => ($this->workspaceMode->isEnabled() || $user->isScopedAccessEnabled()) ? null : $user->getBureau()?->getId(),
+            'bureauNom'          => ($this->workspaceMode->isEnabled() || $user->isScopedAccessEnabled()) ? null : $user->getBureau()?->getNom(),
+            'companyId'          => ($this->workspaceMode->isEnabled() || $user->isScopedAccessEnabled()) ? null : $user->getBureau()?->getCompany()?->getId(),
+            'companyNom'         => ($this->workspaceMode->isEnabled() || $user->isScopedAccessEnabled()) ? null : $user->getBureau()?->getCompany()?->getNom(),
+            'companyLogo'        => ($this->workspaceMode->isEnabled() || $user->isScopedAccessEnabled()) ? null : $user->getBureau()?->getCompany()?->getLogo(),
             'creeAu'             => $user->getCreeAu()?->format('Y-m-d H:i:s'),
             'mustChangePassword' => $user->isMustChangePassword(),
             'signatureBlob'      => $user->getSignatureBlob(),

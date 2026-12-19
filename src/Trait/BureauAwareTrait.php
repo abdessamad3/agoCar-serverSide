@@ -38,11 +38,24 @@ trait BureauAwareTrait
         $this->bureauAwareRequestStack = $requestStack;
     }
 
+    private \App\Security\Workspace\WorkspaceMode $workspaceAccessMode;
+
+    #[Required]
+    public function setWorkspaceAccessMode(\App\Security\Workspace\WorkspaceMode $mode): void
+    {
+        $this->workspaceAccessMode = $mode;
+    }
+
     protected function getEffectiveBureauId(): ?int
     {
         /** @var Utilisateur|null $user */
         $user = $this->getUser();
         if (!$user) return null;
+
+        if ($user->isScopedAccessEnabled() || (isset($this->workspaceAccessMode) && $this->workspaceAccessMode->isEnabled())) {
+            $context = $this->bureauAwareRequestStack->getCurrentRequest()?->attributes->get('_workspace_access');
+            return $context instanceof \App\Security\Workspace\WorkspaceAccess ? $context->bureau->getId() : 0;
+        }
 
         if ($user->getBureau()) {
             return $user->getBureau()->getId();

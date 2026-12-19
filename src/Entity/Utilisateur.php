@@ -9,6 +9,7 @@ use Symfony\Component\Security\Core\User\UserInterface;
 
 #[ORM\Entity(repositoryClass: UtilisateurRepository::class)]
 #[ORM\UniqueConstraint(name: 'UNIQ_IDENTIFIER_EMAIL', fields: ['email'])]
+#[ORM\Index(columns: ['scoped_access_enabled'], name: 'idx_user_workspace_boundary')]
 class Utilisateur implements UserInterface, PasswordAuthenticatedUserInterface
 {
     #[ORM\Id]
@@ -71,6 +72,13 @@ class Utilisateur implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\Column(type: 'text', nullable: true)]
     private ?string $signatureBlob = null;
 
+    // Sticky boundary: revoking a membership must never restore legacy global access.
+    #[ORM\Column(options: ['default' => false])]
+    private bool $scopedAccessEnabled = false;
+
+    public function isScopedAccessEnabled(): bool { return $this->scopedAccessEnabled; }
+    public function enableScopedAccess(): void { $this->scopedAccessEnabled = true; }
+
     public function getId(): ?int
     {
         return $this->id;
@@ -115,6 +123,7 @@ class Utilisateur implements UserInterface, PasswordAuthenticatedUserInterface
     public function setRoles(array $roles): static
     {
         $this->roles = $roles;
+        if (in_array('ROLE_PLATFORM_ADMIN', $roles, true)) $this->enableScopedAccess();
 
         return $this;
     }

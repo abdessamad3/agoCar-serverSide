@@ -115,6 +115,24 @@ class SetupClientCommand extends Command
             return Command::FAILURE;
         }
 
+        // A legacy single-company reset must never erase scoped grants/history
+        // or attach surviving grants to reused user/company IDs.
+        $hasAccessState = $schemaManager->tablesExist(['workspace_mode_state'])
+            && (bool) $this->db->fetchOne('SELECT enabled FROM workspace_mode_state WHERE id = 1');
+        foreach (['company_membership', 'agency_membership', 'workspace_access_change'] as $table) {
+            if ($schemaManager->tablesExist([$table]) && (int) $this->db->fetchOne("SELECT COUNT(*) FROM `$table`") > 0) {
+                $hasAccessState = true;
+            }
+        }
+        $userColumns = $schemaManager->listTableColumns('utilisateur');
+        if (isset($userColumns['scoped_access_enabled']) && (int) $this->db->fetchOne('SELECT COUNT(*) FROM utilisateur WHERE scoped_access_enabled = 1') > 0) {
+            $hasAccessState = true;
+        }
+        if ($hasAccessState) {
+            $io->error('Workspace authorization/history is present. This legacy reset is disabled; use platform provisioning.');
+            return Command::FAILURE;
+        }
+
         $now = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
 
         $this->db->executeStatement('SET FOREIGN_KEY_CHECKS=0');
