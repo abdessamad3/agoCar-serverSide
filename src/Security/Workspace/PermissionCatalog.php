@@ -1,0 +1,34 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Security\Workspace;
+
+/** Approved defaults only. Unknown operations remain denied, including for owners. */
+final class PermissionCatalog
+{
+    private const DEFAULTS = [
+        'rental.price_override' => ['owner', 'manager'],
+        'payment.refund' => ['owner'],
+        'report.financial_view' => ['owner', 'manager', 'accountant'],
+        'payment.record' => ['owner', 'manager', 'accountant', 'employee'],
+        'payment.correct' => ['owner', 'manager', 'accountant'],
+        'payment.cancel' => ['owner', 'manager', 'accountant'],
+        'expense.record' => ['owner', 'manager', 'accountant'],
+        'list.export' => ['owner', 'manager', 'accountant'],
+        'customer.archive' => ['owner', 'manager'],
+        'vehicle.archive' => ['owner', 'manager'],
+        'team.manage' => ['owner'],
+    ];
+
+    public function names(): array { return array_keys(self::DEFAULTS); }
+
+    public function allowed(string $permission, array $roles, array $grants, array $denials): bool
+    {
+        if (!array_key_exists($permission, self::DEFAULTS) || in_array($permission, $denials, true)) {
+            return false;
+        }
+        return in_array($permission, $grants, true)
+            || array_intersect($roles, self::DEFAULTS[$permission]) !== [];
+    }
+}

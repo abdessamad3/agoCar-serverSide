@@ -1,0 +1,76 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Security\Workspace;
+
+use App\Entity\AgencyMembership;
+use App\Entity\Bureau;
+use App\Entity\CompanyMembership;
+use App\Entity\Utilisateur;
+use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+
+final class WorkspaceAccessResolver
+{
+    public function __construct(private EntityManagerInterface $em, private PermissionCatalog $catalog) {}
+
+    public function memberships(Utilisateur $user): array
+    {
+        $this->assertActiveUser($user);
+        return $this->em->getRepository(CompanyMembership::class)->findBy(['utilisateur' => $user, 'active' => true], ['id' => 'ASC']);
+    }
+
+    public function membership(Utilisateur $user, int $companyId): CompanyMembership
+    {
+        $this->assertActiveUser($user);
+        $membership = $companyId > 0 ? $this->em->getRepository(CompanyMembership::class)->findOneBy([
+            'utilisateur' => $user, 'company' => $companyId, 'active' => true,
+        ]) : null;
+        if (!$membership) throw new NotFoundHttpException('Workspace not found.');
+        return $membership;
+    }
+
+    public function agencies(Utilisateur $user, int $companyId): array
+    {
+        $membership = $this->membership($user, $companyId);
+        $qb = $this->em->getRepository(Bureau::class)->createQueryBuilder('b')
+            ->where('b.company = :company')->andWhere('b.statut = :active')
+            ->setParameter('company', $membership->getCompany())->setParameter('active', 'actif')
+            ->orderBy('b.nom', 'ASC');
+        if (!$membership->isOwner()) {
+            $qb->innerJoin(AgencyMembership::class, 'a', 'WITH', 'a.bureau = b AND a.membership = :membership AND a.active = true')
+                ->setParameter('membership', $membership);
+        }
+        return $qb->getQuery()->getResult();
+    }
+
+    public function resolve(Utilisateur $user, int $companyId, int $bureauId): WorkspaceAccess
+    {
+        $membership = $this->membership($user, $companyId);
+        $bureau = $bureauId > 0 ? $this->em->getRepository(Bureau::class)->findOneBy([
+            'id' => $bureauId, 'company' => $membership->getCompany(), 'statut' => 'actif',
+        ]) : null;
+        if (!$bureau) throw new NotFoundHttpException('Agency not found.');
+        $agency = $this->em->getRepository(AgencyMembership::class)->findOneBy([
+            'membership' => $membership, 'bureau' => $bureau, 'active' => true,
+        ]);
+        if (!$membership->isOwner() && !$agency) throw new NotFoundHttpException('Agency not found.');
+
+        $roles = $agency?->getRoles() ?? [];
+        if ($membership->isOwner()) $roles[] = 'owner';
+        $denials = array_merge($membership->getDeniedPermissions(), $agency?->getDeniedPermissions() ?? []);
+        $permissions = array_values(array_filter($this->catalog->names(), fn(string $permission): bool =>
+            $this->catalog->allowed($permission, $roles, $agency?->getAllowedPermissions() ?? [], $denials)
+        ));
+        return new WorkspaceAccess($membership, $bureau, array_values(array_unique($roles)), $permissions);
+    }
+
+    private function assertActiveUser(Utilisateur $user): void
+    {
+        if (!$user->isActif() || $user->getId() === null) {
+            throw new AccessDeniedHttpException('Account is not active.');
+        }
+    }
+}

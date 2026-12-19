@@ -36,6 +36,9 @@ security:
     # Client portal — authenticated clients only (ROLE_CLIENT, no admin access)
     - { path: ^/api/client-portal, roles: ROLE_CLIENT }
 
+    # Workspace discovery uses persisted company/agency memberships, not global staff roles.
+    - { path: ^/api/workspaces(?:/|$), roles: IS_AUTHENTICATED_FULLY }
+
     # Admin/staff endpoints. NOTE: ROLE_USER is auto-granted by
     # Utilisateur::getRoles() to EVERY non-client account, including ones
     # created through the public /api/auth/register endpoint -- so it must
