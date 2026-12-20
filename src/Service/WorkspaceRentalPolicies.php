@@ -72,6 +72,15 @@ final class WorkspaceRentalPolicies
             'agencyOverrides' => $agency?->getValues() ?? [], 'editableBounds' => $bounds, 'inactiveOverrides' => $inactive,
             'status' => 'configuration_only'];
     }
+    /** Internal booking review: caller must lock/revalidate the workspace first. */
+    public function lockedPricingSnapshot(WorkspaceAccess $access): array
+    {
+        if (!$this->em->getConnection()->isTransactionActive()) throw new \LogicException('Pricing snapshots require a transaction.');
+        $company = $access->membership->getCompany(); $this->em->refresh($company, LockMode::PESSIMISTIC_WRITE);
+        $result = $this->result($this->companyRow($company, true), $this->agencyRow($access, true));
+        return array_intersect_key($result, array_flip(['effective', 'sources', 'companyVersion', 'agencyVersion']));
+    }
+
     public function read(Utilisateur $user, Request $request): array
     {
         $access = $this->access($user, $request);

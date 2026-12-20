@@ -16,6 +16,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
 {
     private const CONVERTED = [
+        \App\Controller\Api\ReservationPricingReviewController::class => ['preview'],
         \App\Controller\Api\RentalPolicyController::class => ['update', 'platformUpdate'],
         \App\Controller\Api\TarifSaisonnierController::class => ['create', 'update', 'delete'],
         \App\Controller\Api\ReservationController::class => ['create', 'update'],
