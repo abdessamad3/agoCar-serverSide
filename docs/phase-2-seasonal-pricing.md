@@ -1,5 +1,8 @@
 # Phase 2.8 — agency-scoped seasonal pricing
 
+Historical scope of 2.8; [increment 2.9](phase-2-rental-policies.md) subsequently
+adds configuration/delegation governance. Final pricing acceptance remains pending.
+
 Seasonal-rule list/detail/create/edit/archive now resolve explicit company and
 agency context. `pricing.view` defaults to owner/manager/accountant/employee;
 `pricing.manage` defaults to owner/manager. Both also require vehicle.view so
