@@ -16,6 +16,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
 {
     private const CONVERTED = [
+        \App\Controller\Api\TarifSaisonnierController::class => ['create', 'update', 'delete'],
         \App\Controller\Api\ReservationController::class => ['create', 'update'],
         \App\Controller\Api\ClientController::class => ['create', 'update', 'uploadDocument', 'deleteDocument'],
         \App\Controller\Api\WorkspaceController::class => ['index', 'agencies', 'access'],
@@ -24,6 +25,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
         \App\Controller\Api\ErrorLogController::class => ['reportClientError'],
     ];
     private const READ_DIRECTORIES = [
+        \App\Controller\Api\TarifSaisonnierController::class => ['list', 'show', 'preview'],
         \App\Controller\Api\VoitureController::class => ['list', 'show'],
         \App\Controller\Api\ReservationController::class => ['list', 'show'],
         \App\Controller\Api\ClientController::class => ['list', 'show', 'debtors', 'listDocuments', 'downloadDocument'],

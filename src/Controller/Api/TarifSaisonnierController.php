@@ -2,6 +2,9 @@
 
 namespace App\Controller\Api;
 
+use App\Security\Workspace\WorkspaceMode;
+use App\Service\WorkspaceSeasonalPricing;
+
 use App\Entity\TarifSaisonnier;
 use App\Repository\TarifSaisonnierRepository;
 use App\Repository\VoitureRepository;
@@ -16,6 +19,20 @@ use Symfony\Component\Routing\Annotation\Route;
 class TarifSaisonnierController extends AbstractController
 {
     use PaginationTrait;
+
+    public function __construct(private WorkspaceMode $workspaceMode, private WorkspaceSeasonalPricing $workspacePricing) {}
+
+    private function scoped(): bool
+    {
+        return $this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled();
+    }
+
+    #[Route('/preview/{vehicleId}', name: 'preview', requirements: ['vehicleId' => '[1-9][0-9]{0,9}'], methods: ['GET'])]
+    public function preview(int $vehicleId, Request $request): JsonResponse
+    {
+        // Preview is a workspace-only action; it never uses the unscoped V1 resolver.
+        return $this->json($this->workspacePricing->preview($this->getUser(), $request, $vehicleId));
+    }
 
     /** Create/update/delete directly change pricing strategy — restrict to admins and
      *  managers. List/show stay open (ROLE_USER, via the global access_control rule) so
@@ -46,6 +63,7 @@ class TarifSaisonnierController extends AbstractController
     #[Route('', name: 'list', methods: ['GET'])]
     public function list(TarifSaisonnierRepository $repo, Request $request): JsonResponse
     {
+        if ($this->scoped()) return $this->json($this->workspacePricing->listing($this->getUser(), $request));
         $page = $this->getPageParam($request);
         $qb   = $repo->createQueryBuilder('t')
             ->where('t.deletedAt IS NULL')
@@ -54,15 +72,19 @@ class TarifSaisonnierController extends AbstractController
         return $this->json(['data' => array_map(fn($t) => $this->serialize($t), $items), 'meta' => $this->paginateMeta($total, $page)]);
     }
 
-    #[Route('/{id}', name: 'show', methods: ['GET'])]
-    public function show(TarifSaisonnier $tarifSaisonnier): JsonResponse
+    #[Route('/{id}', name: 'show', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['GET'])]
+    public function show(int $id, Request $request, TarifSaisonnierRepository $repo): JsonResponse
     {
+        if ($this->scoped()) return $this->json($this->workspacePricing->show($this->getUser(), $request, $id));
+        $tarifSaisonnier = $repo->find($id);
+        if (!$tarifSaisonnier) throw $this->createNotFoundException('Tarif introuvable');
         return $this->json($this->serialize($tarifSaisonnier));
     }
 
     #[Route('', name: 'create', methods: ['POST'])]
     public function create(Request $request, EntityManagerInterface $em, VoitureRepository $voitureRepo): JsonResponse
     {
+        if ($this->scoped()) return $this->json($this->workspacePricing->save($this->getUser(), $request), 201);
         $this->assertCanManage();
         $data = json_decode($request->getContent(), true) ?? [];
 
@@ -99,9 +121,12 @@ class TarifSaisonnierController extends AbstractController
         return $this->json(['message' => 'Tarif saisonnier créé', 'id' => $tarif->getId()], 201);
     }
 
-    #[Route('/{id}', name: 'update', methods: ['PUT'])]
-    public function update(TarifSaisonnier $tarifSaisonnier, Request $request, EntityManagerInterface $em, VoitureRepository $voitureRepo): JsonResponse
+    #[Route('/{id}', name: 'update', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['PUT'])]
+    public function update(int $id, Request $request, EntityManagerInterface $em, VoitureRepository $voitureRepo, TarifSaisonnierRepository $repo): JsonResponse
     {
+        if ($this->scoped()) return $this->json($this->workspacePricing->save($this->getUser(), $request, $id));
+        $tarifSaisonnier = $repo->find($id);
+        if (!$tarifSaisonnier) throw $this->createNotFoundException('Tarif introuvable');
         $this->assertCanManage();
         $data = json_decode($request->getContent(), true) ?? [];
 
@@ -132,9 +157,12 @@ class TarifSaisonnierController extends AbstractController
         return $this->json(['message' => 'Tarif saisonnier mis à jour']);
     }
 
-    #[Route('/{id}', name: 'delete', methods: ['DELETE'])]
-    public function delete(TarifSaisonnier $tarifSaisonnier, EntityManagerInterface $em): JsonResponse
+    #[Route('/{id}', name: 'delete', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['DELETE'])]
+    public function delete(int $id, Request $request, EntityManagerInterface $em, TarifSaisonnierRepository $repo): JsonResponse
     {
+        if ($this->scoped()) { $this->workspacePricing->save($this->getUser(), $request, $id, true); return $this->json(null, 204); }
+        $tarifSaisonnier = $repo->find($id);
+        if (!$tarifSaisonnier) throw $this->createNotFoundException('Tarif introuvable');
         $this->assertCanManage();
         $tarifSaisonnier->setDeletedAt(new \DateTimeImmutable());
         $em->flush();

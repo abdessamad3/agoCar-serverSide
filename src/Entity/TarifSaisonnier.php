@@ -16,6 +16,18 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Index(columns: ['voiture_id'], name: 'idx_tarif_saisonnier_voiture')]
 class TarifSaisonnier
 {
+    #[ORM\ManyToOne(targetEntity: Bureau::class)]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'RESTRICT')]
+    private ?Bureau $bureau = null;
+
+    #[ORM\Column(options: ['default' => 1])]
+    private int $workspaceVersion = 1;
+
+    public function getBureau(): ?Bureau { return $this->bureau; }
+    public function setBureau(?Bureau $bureau): static { $this->bureau = $bureau; return $this; }
+    public function getWorkspaceVersion(): int { return $this->workspaceVersion; }
+    public function setWorkspaceVersion(int $version): static { $this->workspaceVersion = $version; return $this; }
+
     public const TYPE_PERCENTAGE = 'percentage';
     public const TYPE_FIXED      = 'fixed';
 
@@ -43,7 +55,7 @@ class TarifSaisonnier
 
     /** Null = applies to every vehicle. Set = only this specific vehicle. */
     #[ORM\ManyToOne(targetEntity: Voiture::class)]
-    #[ORM\JoinColumn(nullable: true, name: 'voiture_id', onDelete: 'SET NULL')]
+    #[ORM\JoinColumn(nullable: true, name: 'voiture_id', onDelete: 'RESTRICT')]
     private ?Voiture $voiture = null;
 
     #[ORM\Column(options: ['default' => true])]

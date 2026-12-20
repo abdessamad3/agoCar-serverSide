@@ -26,7 +26,7 @@ class TarifSaisonnierRepository extends ServiceEntityRepository
     public function findActiveMatching(Voiture $voiture, \DateTimeImmutable $date): ?TarifSaisonnier
     {
         return $this->createQueryBuilder('t')
-            ->where('t.deletedAt IS NULL')
+            ->where('t.deletedAt IS NULL')->andWhere('t.bureau IS NULL')
             ->andWhere('t.actif = true')
             ->andWhere('t.dateDebut <= :date')
             ->andWhere('t.dateFin >= :date')

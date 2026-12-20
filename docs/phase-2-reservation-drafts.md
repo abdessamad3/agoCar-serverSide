@@ -1,5 +1,8 @@
 # Phase 2.7 — scoped pending reservation requests
 
+Historical scope of 2.7; [increment 2.8](phase-2-seasonal-pricing.md) subsequently
+adds scoped seasonal catalogue/preview. Final price approval remains pending.
+
 POST `/api/reservation` now creates a workspace-managed **pending request**.
 PUT `/api/reservation/{id}` edits only these requests, not legacy/confirmed/
 delivered/closed reservations. This deliberately does not turn on confirmation,
