@@ -20,7 +20,7 @@ final class WorkspaceModeTest extends ApiTestCase
         $this->authenticate($this->token($legacy));
         $this->httpClient->request('GET', '/api/company'); $this->assertResponseIsSuccessful(); $this->assertSame([], $this->data());
         $this->httpClient->request('GET', '/api/company/'.$company->getId()); $this->assertResponseStatusCodeSame(404);
-        $this->httpClient->request('GET', '/api/reservation'); $this->assertResponseStatusCodeSame(403);
+        $this->httpClient->request('GET', '/api/depense'); $this->assertResponseStatusCodeSame(403);
         $this->httpClient->request('PUT', '/api/utilisateur/'.$platform->getId(), server: ['CONTENT_TYPE' => 'application/json'], content: '{"password":"NotAllowed123!"}');
         $this->assertResponseStatusCodeSame(403);
         $this->assertSame($original, $this->db()->fetchOne('SELECT password FROM utilisateur WHERE id = ?', [$platform->getId()]));
@@ -42,11 +42,11 @@ final class WorkspaceModeTest extends ApiTestCase
     {
         $company = $this->company('A'); $owner = $this->makeUser('marker@test.local', ['ROLE_USER'], null); $this->member($company, $owner, true);
         $legacy = $this->makeUser('marker-legacy@test.local', ['ROLE_ADMIN'], null); $this->authenticate($this->token($legacy));
-        $this->httpClient->request('GET', '/api/reservation'); $this->assertResponseStatusCodeSame(403);
+        $this->httpClient->request('GET', '/api/depense'); $this->assertResponseStatusCodeSame(403);
         $this->db()->executeStatement('DELETE FROM company_membership');
         $this->db()->executeStatement('UPDATE utilisateur SET scoped_access_enabled = 0');
         $this->assertSame(1, (int) $this->db()->fetchOne('SELECT enabled FROM workspace_mode_state WHERE id = 1'));
-        $this->httpClient->request('GET', '/api/reservation'); $this->assertResponseStatusCodeSame(403);
+        $this->httpClient->request('GET', '/api/depense'); $this->assertResponseStatusCodeSame(403);
         $this->httpClient->request('GET', '/api/company'); $this->assertResponseIsSuccessful(); $this->assertSame([], $this->data());
     }
 
@@ -60,7 +60,7 @@ final class WorkspaceModeTest extends ApiTestCase
         $this->db()->update('utilisateur', ['scoped_access_enabled' => 1], ['id' => $other->getId()]);
         $this->assertSame(0, (int) $this->db()->fetchOne('SELECT scoped_access_enabled FROM utilisateur WHERE id = ?', [$legacy->getId()]));
         $this->httpClient->request('GET', '/api/company'); $this->assertResponseIsSuccessful(); $this->assertSame([], $this->data());
-        $this->httpClient->request('GET', '/api/reservation'); $this->assertResponseStatusCodeSame(403);
+        $this->httpClient->request('GET', '/api/depense'); $this->assertResponseStatusCodeSame(403);
     }
 
     public function testUnassignedBaseAccountCanDiscoverOnlyItsEmptyScope(): void

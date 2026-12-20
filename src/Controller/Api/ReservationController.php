@@ -2,6 +2,9 @@
 
 namespace App\Controller\Api;
 
+use App\Security\Workspace\WorkspaceMode;
+use App\Service\WorkspaceOperationalReads;
+
 use App\Entity\DeuxiemeChauffeur;
 use App\Entity\Paiement;
 use App\Entity\Reservation;
@@ -30,13 +33,15 @@ use Symfony\Component\Routing\Annotation\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[Route('/api/reservation', name: 'app_api_reservation_')]
-#[IsGranted('ROLE_USER')]
+#[IsGranted('WORKSPACE_OR_LEGACY_STAFF')]
 class ReservationController extends AbstractController
 {
     use BureauAwareTrait;
     use PaginationTrait;
 
     public function __construct(
+        private WorkspaceMode $workspaceMode,
+        private WorkspaceOperationalReads $workspaceReads,
         private PaiementRepository    $paiementRepo,
         private VoitureStatusService  $statusService,
         private ActivityLogService    $activityLog,
@@ -76,6 +81,9 @@ class ReservationController extends AbstractController
     #[Route('', name: 'list', methods: ['GET'])]
     public function list(Request $request, EntityManagerInterface $em): JsonResponse
     {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) {
+            return $this->json($this->workspaceReads->rentals($this->getUser(), $request));
+        }
         $bureauId  = $this->getEffectiveBureauId();
         $clientId  = $request->query->get('clientId');
         $voitureId = (int) $request->query->get('voitureId', 0);
@@ -141,9 +149,14 @@ class ReservationController extends AbstractController
         return $this->json(['data' => array_map($serialize, $reservations), 'meta' => $this->paginateMeta($total, $page)]);
     }
 
-    #[Route('/{id}', name: 'show', methods: ['GET'])]
-    public function show(Reservation $reservation): JsonResponse
+    #[Route('/{id}', name: 'show', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['GET'])]
+    public function show(int $id, Request $request, ReservationRepository $repo): JsonResponse
     {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) {
+            return $this->json($this->workspaceReads->rental($this->getUser(), $request, $id));
+        }
+        $reservation = $repo->find($id);
+        if (!$reservation) throw $this->createNotFoundException('Réservation introuvable');
         $this->assertBureauAccess($reservation);
         $total     = (float) $reservation->getTotal();
         $dateDebut = $reservation->getDateDebut();

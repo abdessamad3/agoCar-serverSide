@@ -87,7 +87,7 @@ final class WorkspaceBoundaryTest extends ApiTestCase
     {
         $a = $this->company('A'); $user = $this->makeUser('blocked@test.local', ['ROLE_ADMIN'], null);
         $this->member($a, $user, true); $this->authenticate($this->token($user));
-        foreach (['/api/reservation', '/api/voiture', '/api/utilisateur'] as $path) {
+        foreach (['/api/depense', '/api/paiement', '/api/utilisateur'] as $path) {
             $this->httpClient->request('GET', $path); $this->assertResponseStatusCodeSame(403);
         }
         $this->httpClient->request('PUT', '/api/company/'.$a->getId(), server: ['CONTENT_TYPE' => 'application/json'], content: '{"nom":"Wrong"}');
@@ -100,7 +100,7 @@ final class WorkspaceBoundaryTest extends ApiTestCase
         $a = $this->company('A'); $user = $this->makeUser('last@test.local', ['ROLE_ADMIN'], null);
         $member = $this->member($a, $user, true); $this->authenticate($this->token($user));
         $this->db()->delete('company_membership', ['id' => $member->getId()]);
-        $this->httpClient->request('GET', '/api/reservation'); $this->assertResponseStatusCodeSame(403);
+        $this->httpClient->request('GET', '/api/depense'); $this->assertResponseStatusCodeSame(403);
         $this->httpClient->request('GET', '/api/company'); $this->assertResponseIsSuccessful();
         $this->assertSame([], $this->data());
     }
@@ -130,7 +130,7 @@ final class WorkspaceBoundaryTest extends ApiTestCase
         $this->authenticate($this->token($user));
         $this->httpClient->request('GET', '/api/company'); $this->assertResponseIsSuccessful(); $this->assertSame([], $this->data());
         $this->db()->update('utilisateur', ['roles' => '["ROLE_ADMIN"]'], ['id' => $user->getId()]);
-        $this->httpClient->request('GET', '/api/reservation'); $this->assertResponseStatusCodeSame(403);
+        $this->httpClient->request('GET', '/api/depense'); $this->assertResponseStatusCodeSame(403);
     }
 
     public function testCompanyNotFoundResponseDoesNotRevealForeignRecordExistence(): void
@@ -159,6 +159,6 @@ final class WorkspaceBoundaryTest extends ApiTestCase
         $this->company('Private'); $user = $this->makeUser('platform@test.local', ['ROLE_PLATFORM_ADMIN'], null);
         $this->authenticate($this->token($user));
         $this->httpClient->request('GET', '/api/company'); $this->assertResponseIsSuccessful(); $this->assertSame([], $this->data());
-        $this->httpClient->request('GET', '/api/voiture'); $this->assertResponseStatusCodeSame(403);
+        $this->httpClient->request('GET', '/api/paiement'); $this->assertResponseStatusCodeSame(403);
     }
 }

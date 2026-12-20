@@ -2,6 +2,9 @@
 
 namespace App\Controller\Api;
 
+use App\Security\Workspace\WorkspaceMode;
+use App\Service\WorkspaceOperationalReads;
+
 use App\Entity\Voiture;
 use App\Entity\VoitureImage;
 use App\Entity\Reservation;
@@ -35,12 +38,14 @@ use App\Service\VoitureStatusService;
 use App\Trait\BureauAwareTrait;
 
 #[Route('/api/voiture', name: 'app_api_voiture_')]
-#[IsGranted('ROLE_USER')]
+#[IsGranted('WORKSPACE_OR_LEGACY_STAFF')]
 class VoitureController extends AbstractController
 {
     use BureauAwareTrait;
 
     public function __construct(
+        private WorkspaceMode $workspaceMode,
+        private WorkspaceOperationalReads $workspaceReads,
         private KernelInterface          $kernel,
         private ComplianceService        $complianceService,
         private OilChangeService         $oilChangeService,
@@ -111,6 +116,9 @@ class VoitureController extends AbstractController
     #[Route('', name: 'list', methods: ['GET'])]
     public function list(Request $request, VoitureRepository $repo): JsonResponse
     {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) {
+            return $this->json($this->workspaceReads->vehicles($this->getUser(), $request));
+        }
         try {
             // 1. Get query parameters
             $page = (int) $request->query->get('page', 1);
@@ -232,9 +240,14 @@ class VoitureController extends AbstractController
         }
     }
 
-    #[Route('/{id}', name: 'show', methods: ['GET'])]
-    public function show(Voiture $voiture): JsonResponse
+    #[Route('/{id}', name: 'show', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['GET'])]
+    public function show(int $id, Request $request, VoitureRepository $repo): JsonResponse
     {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) {
+            return $this->json($this->workspaceReads->vehicle($this->getUser(), $request, $id));
+        }
+        $voiture = $repo->find($id);
+        if (!$voiture) throw $this->createNotFoundException('Voiture introuvable');
         $this->assertVehicleReadAccess($voiture);
         try {
             return $this->json([

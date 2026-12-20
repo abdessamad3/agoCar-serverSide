@@ -37,7 +37,7 @@ security:
     - { path: ^/api/client-portal, roles: ROLE_CLIENT }
 
     - { path: ^/api/platform(?:/|$), roles: ROLE_PLATFORM_ADMIN }
-    - { path: ^/api/(company|bureau|client)(?:/|$), roles: WORKSPACE_OR_LEGACY_STAFF }
+    - { path: ^/api/(company|bureau|client|voiture|reservation)(?:/|$), roles: WORKSPACE_OR_LEGACY_STAFF }
 
     # Workspace discovery uses persisted company/agency memberships, not global staff roles.
     - { path: ^/api/workspaces(?:/|$), roles: IS_AUTHENTICATED_FULLY }

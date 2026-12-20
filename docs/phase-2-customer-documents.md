@@ -1,5 +1,8 @@
 # Phase 2.5 — private customer documents
 
+Historical scope of 2.5; [increment 2.6](phase-2-operational-reads.md) subsequently
+converts the basic fleet/reservation read actions. Other pending work remains pending.
+
 Customer document listing, upload, download and archival now enforce the selected
 company and agency. Each action has a separate permission: document_view and
 document_upload default to owner/manager/rental employee; document_archive defaults

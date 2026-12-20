@@ -1,0 +1,172 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Service;
+
+use App\Entity\Reservation;
+use App\Entity\Utilisateur;
+use App\Entity\Voiture;
+use App\Security\Workspace\WorkspaceAccess;
+use App\Security\Workspace\WorkspaceRequestContext;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\QueryBuilder;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+
+/** Read-only, explicit agency scope. No lifecycle synchronization or implicit global pricing. */
+final class WorkspaceOperationalReads
+{
+    public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context) {}
+
+    private function access(Utilisateur $user, Request $request, string $permission): WorkspaceAccess
+    {
+        $access = $this->context->selectedAgency($user, $request);
+        if (!$access->allows($permission)) throw new AccessDeniedHttpException('Operation viewing permission is required.');
+        return $access;
+    }
+
+    public function vehicles(Utilisateur $user, Request $request): array
+    {
+        $access = $this->access($user, $request, 'vehicle.view');
+        $qb = $this->em->getRepository(Voiture::class)->createQueryBuilder('v')
+            ->where('v.bureau = :agency')->setParameter('agency', $access->bureau);
+        $search = trim($request->query->getString('search'));
+        if ($search !== '') $qb->andWhere('(v.marque LIKE :search OR v.modele LIKE :search OR v.immatriculation LIKE :search)')->setParameter('search', '%'.$search.'%');
+        foreach (['voitureStatus' => 'voitureStatus', 'typeCarburant' => 'typeCarburant'] as $key => $field) {
+            $value = $request->query->getString($key);
+            if ($value !== '') $qb->andWhere('v.'.$field.' = :'.$key)->setParameter($key, $value);
+        }
+        $period = $this->period($request);
+        $availability = $request->query->getString('availability', 'all');
+        if (!in_array($availability, ['all', 'disponible', 'reservee'], true) || ($availability !== 'all' && !$period)) throw new BadRequestHttpException('Availability requires a valid date range.');
+        $booked = [];
+        if ($period) {
+            [$start, $end] = $period;
+            $busy = $this->em->createQueryBuilder()->select('DISTINCT IDENTITY(r.voiture) AS id')->from(Reservation::class, 'r')
+                ->join('r.voiture', 'busyVehicle')->where('busyVehicle.bureau = :agency')
+                ->andWhere('r.deletedAt IS NULL')->andWhere('(r.bureau IS NULL OR r.bureau = :agency)')
+                ->andWhere('r.dateDebut < :end AND r.dateFin > :start')
+                ->andWhere('r.reservationStatus IN (:blocking)')->setParameter('agency', $access->bureau)
+                ->setParameter('start', $start)->setParameter('end', $end)
+                ->setParameter('blocking', ['confirmed', 'confirmee', 'in_progress', 'en_cours']);
+            $booked = array_map('intval', array_column($busy->getQuery()->getScalarResult(), 'id'));
+            if ($availability !== 'all') {
+                if ($booked) $qb->andWhere($availability === 'reservee' ? 'v.id IN (:busy)' : 'v.id NOT IN (:busy)')->setParameter('busy', $booked);
+                elseif ($availability === 'reservee') $qb->andWhere('1 = 0');
+            }
+        }
+        $sort = $request->query->getString('sort', 'id');
+        if (!in_array($sort, ['id', 'marque', 'modele', 'annee', 'prixJour', 'creeAu'], true)) $sort = 'id';
+        $direction = strtoupper($request->query->getString('direction', 'ASC')) === 'DESC' ? 'DESC' : 'ASC';
+        $qb->orderBy('v.'.$sort, $direction);
+        if ($sort !== 'id') $qb->addOrderBy('v.id', 'ASC');
+        return $this->page($qb, 'v', $request, fn(Voiture $v) => $this->vehicleData($v, $period ? (in_array($v->getId(), $booked, true) ? 'reservee' : 'disponible') : null));
+    }
+
+    public function vehicle(Utilisateur $user, Request $request, int $id): array
+    {
+        $access = $this->access($user, $request, 'vehicle.view');
+        $vehicle = $this->em->getRepository(Voiture::class)->findOneBy(['id' => $id, 'bureau' => $access->bureau]);
+        if (!$vehicle) throw new NotFoundHttpException('Voiture introuvable');
+        return $this->vehicleData($vehicle);
+    }
+
+    private function vehicleData(Voiture $v, ?string $availability = null): array
+    {
+        return ['id' => $v->getId(), 'bureau' => $v->getBureau()->getId(), 'marque' => $v->getMarque(), 'modele' => $v->getModele(),
+            'version' => $v->getVersion(), 'immatriculation' => $v->getImmatriculation(), 'annee' => $v->getAnnee(),
+            'typeCarburant' => $v->getTypeCarburant(), 'transmission' => $v->getTransmission(), 'couleur' => $v->getCouleur(),
+            'places' => $v->getPlaces(), 'categorie' => $v->getCategorie(), 'climatisation' => $v->isClimatisation(),
+            'kilometrageActuel' => $v->getKilometrageActuel(), 'prixJour' => $v->getPrixJour(),
+            'voitureStatus' => $v->getVoitureStatus(), 'image' => $v->getImagePath(), 'availabilityForPeriod' => $availability];
+    }
+
+    private function rentalQuery(WorkspaceAccess $access): QueryBuilder
+    {
+        // Inconsistent cross-agency customer/bureau links must never expose identity
+        // through a vehicle-scoped reservation, including counts and search results.
+        return $this->em->getRepository(Reservation::class)->createQueryBuilder('r')->select('r', 'v', 'c')
+            ->innerJoin('r.voiture', 'v')->leftJoin('r.client', 'c')
+            ->where('v.bureau = :agency')->andWhere('(r.bureau IS NULL OR r.bureau = :agency)')
+            ->andWhere('(r.client IS NULL OR (c.bureau = :agency AND c.deletedAt IS NULL))')
+            ->setParameter('agency', $access->bureau);
+    }
+
+    public function rentals(Utilisateur $user, Request $request): array
+    {
+        $access = $this->access($user, $request, 'rental.view'); $qb = $this->rentalQuery($access);
+        foreach (['clientId' => 'c.id', 'voitureId' => 'v.id'] as $key => $field) {
+            if ($request->query->has($key)) {
+                if ($key === 'voitureId' && !$access->allows('vehicle.view')) throw new AccessDeniedHttpException('Vehicle viewing permission is required.');
+                if ($key === 'clientId' && !$access->allows('customer.view')) throw new AccessDeniedHttpException('Customer viewing permission is required.');
+                $id = $request->query->getInt($key);
+                if ($id <= 0) throw new BadRequestHttpException('Invalid record filter.');
+                $qb->andWhere($field.' = :'.$key)->setParameter($key, $id);
+            }
+        }
+        $status = $request->query->getString('status');
+        if ($status !== '') $qb->andWhere('r.reservationStatus = :status')->setParameter('status', $status);
+        $search = trim($request->query->getString('search'));
+        if ($search !== '') {
+            $fields = $access->allows('vehicle.view') ? ['v.immatriculation LIKE :search', 'v.marque LIKE :search', 'v.modele LIKE :search'] : [];
+            if ($access->allows('customer.view')) $fields = array_merge($fields, ['c.nom LIKE :search', 'c.prenom LIKE :search', 'c.telephone LIKE :search']);
+            if ($fields) $qb->andWhere('('.implode(' OR ', $fields).')')->setParameter('search', '%'.$search.'%');
+            else $qb->andWhere('1 = 0');
+        }
+        if ($period = $this->period($request)) $qb->andWhere('r.dateDebut < :end AND r.dateFin > :start')->setParameter('start', $period[0])->setParameter('end', $period[1]);
+        $qb->orderBy('r.dateDebut', 'DESC')->addOrderBy('r.id', 'DESC');
+        return $this->page($qb, 'r', $request, fn(Reservation $r) => $this->rentalData($r, $access));
+    }
+
+    public function rental(Utilisateur $user, Request $request, int $id): array
+    {
+        $access = $this->access($user, $request, 'rental.view');
+        $rental = $this->rentalQuery($access)->andWhere('r.id = :id')->setParameter('id', $id)->getQuery()->getOneOrNullResult();
+        if (!$rental) throw new NotFoundHttpException('Réservation introuvable');
+        return $this->rentalData($rental, $access);
+    }
+
+    private function rentalData(Reservation $r, WorkspaceAccess $access): array
+    {
+        $client = $r->getClient(); $canCustomer = $access->allows('customer.view'); $canMoney = $access->allows('report.financial_view');
+        return ['id' => $r->getId(), 'client' => $canCustomer && $client ? ['id' => $client->getId(), 'nom' => $client->getNom(),
+                'prenom' => $client->getPrenom(), 'telephone' => $client->getTelephone()] : null,
+            'voiture' => $access->allows('vehicle.view') ? ['id' => $r->getVoiture()->getId(), 'marque' => $r->getVoiture()->getMarque(),
+                'modele' => $r->getVoiture()->getModele(), 'immatriculation' => $r->getVoiture()->getImmatriculation()] : null,
+            'dateDebut' => $r->getDateDebut()?->format('Y-m-d\\TH:i'), 'dateFin' => $r->getDateFin()?->format('Y-m-d\\TH:i'),
+            'reservationStatus' => $r->getReservationStatus(), 'amountsVisible' => $canMoney, 'customerDetailsVisible' => $canCustomer,
+            ...($canCustomer ? ['lieuLivraison' => $r->getLieuLivraison(), 'lieuRetour' => $r->getLieuRetour()] : []),
+            ...($canMoney ? ['total' => $r->getTotal(), 'montantPaye' => $r->getMontantPaye(),
+                'prixParJour' => $r->getPrixParJour(), 'paymentStatus' => $r->getPaymentStatus()] : [])];
+    }
+
+    private function page(QueryBuilder $qb, string $alias, Request $request, callable $serialize): array
+    {
+        $page = max(1, $request->query->getInt('page', 1)); $limit = min(200, max(1, $request->query->getInt('limit', 20)));
+        $total = (int) (clone $qb)->select('COUNT('.$alias.'.id)')->resetDQLPart('orderBy')->getQuery()->getSingleScalarResult();
+        $rows = $qb->setFirstResult(($page - 1) * $limit)->setMaxResults($limit)->getQuery()->getResult();
+        $pages = max(1, (int) ceil($total / $limit));
+        return ['data' => array_map($serialize, $rows), 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit,
+            'totalPages' => $pages, 'hasNextPage' => $page < $pages, 'hasPrevPage' => $page > 1]];
+    }
+
+    private function period(Request $request): ?array
+    {
+        $start = $request->query->getString('dateDebut'); $end = $request->query->getString('dateFin');
+        if ($start === '' && $end === '') return null;
+        $parse = static function (string $value): \DateTimeImmutable {
+            foreach (['Y-m-d', 'Y-m-d\\TH:i', 'Y-m-d\\TH:i:s'] as $format) {
+                $date = \DateTimeImmutable::createFromFormat('!'.$format, $value);
+                if ($date && $date->format($format) === $value) return $date;
+            }
+            throw new BadRequestHttpException('Use valid dates in YYYY-MM-DD or local ISO datetime format.');
+        };
+        if ($start === '' || $end === '') throw new BadRequestHttpException('Both period dates are required.');
+        $from = $parse($start); $to = $parse($end);
+        if ($to <= $from) throw new BadRequestHttpException('The period end must be after its start.');
+        return [$from, $to];
+    }
+}

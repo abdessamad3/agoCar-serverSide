@@ -8,6 +8,8 @@ namespace App\Security\Workspace;
 final class PermissionCatalog
 {
     private const DEFAULTS = [
+        'vehicle.view' => ['owner', 'manager', 'accountant', 'employee', 'mechanic'],
+        'rental.view' => ['owner', 'manager', 'accountant', 'employee'],
         'customer.document_view' => ['owner', 'manager', 'employee'],
         'customer.document_upload' => ['owner', 'manager', 'employee'],
         'customer.document_archive' => ['owner', 'manager'],
