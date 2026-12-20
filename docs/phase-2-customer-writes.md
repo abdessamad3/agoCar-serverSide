@@ -1,5 +1,8 @@
 # Phase 2.4 — scoped customer creation and editing
 
+Historical scope of 2.4; [increment 2.5](phase-2-customer-documents.md) subsequently
+converts private customer document operations. Other pending work remains pending.
+
 POST `/api/client` and PUT `/api/client/{id}` now use a dedicated workspace
 writer after platform activation. Both require explicit X-Company-ID and
 X-Agency-ID, persisted agency membership and the corresponding `customer.create`

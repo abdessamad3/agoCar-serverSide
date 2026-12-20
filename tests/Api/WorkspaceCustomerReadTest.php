@@ -175,11 +175,11 @@ final class WorkspaceCustomerReadTest extends ApiTestCase
         $this->httpClient->request('GET', '/api/client?hasDebt=true'); $this->assertResponseIsSuccessful(); $this->assertSame([], $this->data());
     }
 
-    public function testUnconvertedCustomerDeletionDocumentsAndSummaryStayClosed(): void
+    public function testUnconvertedCustomerDeletionAndSummaryStayClosed(): void
     {
         $s = $this->scope(); $customer = $this->customer('Protected', $s['agency']);
         foreach ([['DELETE', '/api/client/'.$customer->getId()],
-            ['GET', '/api/client/'.$customer->getId().'/documents'], ['GET', '/api/client/'.$customer->getId().'/financial-summary']] as [$method, $path]) {
+            ['GET', '/api/client/'.$customer->getId().'/financial-summary']] as [$method, $path]) {
             $this->httpClient->request($method, $path); $this->assertResponseStatusCodeSame(403);
         }
         $this->assertSame('Protected', $this->db()->fetchOne('SELECT nom FROM client WHERE id = ?', [$customer->getId()]));

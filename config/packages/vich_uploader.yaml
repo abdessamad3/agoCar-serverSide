@@ -1,4 +1,6 @@
 vich_uploader:
+    # Uploads use API controllers; Symfony Form is not installed or used.
+    form: false
     db_driver: orm
 
     mappings:
@@ -11,9 +13,11 @@ vich_uploader:
             upload_destination: '%kernel.project_dir%/public/uploads/logos'
             namer: vich_uploader.namer_uniqid
         client_document:
-            uri_prefix: /uploads/client-documents
-            upload_destination: '%kernel.project_dir%/public/uploads/client-documents'
+            uri_prefix: /private/client-documents
+            upload_destination: '%customer_document_storage%'
             namer: vich_uploader.namer_uniqid
+            delete_on_remove: false
+            delete_on_update: false
         depense_document:
             uri_prefix: /uploads/depense-documents
             upload_destination: '%kernel.project_dir%/public/uploads/depense-documents'

@@ -4,6 +4,8 @@
 # Put parameters here that don't need to change on each machine where the app is deployed
 # https://symfony.com/doc/current/best_practices.html#use-parameters-for-application-configuration
 parameters:
+    customer_document_storage_default: '%kernel.project_dir%/var/private/client-documents'
+    customer_document_storage: '%env(default:customer_document_storage_default:CUSTOMER_DOCUMENT_STORAGE)%'
     mailer.sender: '%env(MAILER_SENDER)%'
     mailer.recipient: '%env(MAILER_RECIPIENT)%'
 
@@ -48,3 +50,8 @@ services:
     App\Controller\Api\AuthController:
         arguments:
             $loginLimiter: '@limiter.login'
+
+    App\Service\PrivateCustomerDocumentStorage:
+        arguments:
+            $directory: '%customer_document_storage%'
+            $publicDirectory: '%kernel.project_dir%/public'

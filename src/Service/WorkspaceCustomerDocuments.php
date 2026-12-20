@@ -1,0 +1,131 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Service;
+
+use App\Entity\AgencyMembership;
+use App\Entity\Client;
+use App\Entity\ClientDocument;
+use App\Entity\Utilisateur;
+use App\Security\Workspace\WorkspaceAccess;
+use App\Security\Workspace\WorkspaceAccessResolver;
+use App\Security\Workspace\WorkspaceRequestContext;
+use Doctrine\DBAL\LockMode;
+use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+
+final class WorkspaceCustomerDocuments
+{
+    private const MIMES = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'application/pdf' => 'pdf'];
+    public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context,
+        private WorkspaceAccessResolver $resolver, private PrivateCustomerDocumentStorage $storage,
+        private ActivityLogService $activity) {}
+
+    public static function metadata(ClientDocument $doc): array
+    {
+        return ['id' => $doc->getId(), 'documentType' => $doc->getDocumentType(),
+            'originalName' => $doc->getOriginalName(), 'uploadedAt' => $doc->getUploadedAt()?->format('Y-m-d H:i:s'),
+            'url' => '/api/client/'.$doc->getClient()->getId().'/documents/'.$doc->getId().'/download'];
+    }
+
+    public function listing(Utilisateur $user, Request $request, int $id): array
+    {
+        [, $client] = $this->resolve($user, $request, $id, 'customer.document_view');
+        return array_map(self::metadata(...), $this->em->getRepository(ClientDocument::class)->findBy(['client' => $client], ['id' => 'DESC']));
+    }
+
+    public function download(Utilisateur $user, Request $request, int $id, int $docId): BinaryFileResponse
+    {
+        [, $client] = $this->resolve($user, $request, $id, 'customer.document_view');
+        return $this->storage->response($this->document($client, $docId));
+    }
+
+    public function upload(Utilisateur $user, Request $request, int $id): array
+    {
+        [$access, $client] = $this->resolve($user, $request, $id, 'customer.document_upload');
+        if (array_diff(array_keys($request->request->all()), ['documentType']) || array_diff(array_keys($request->files->all()), ['file'])) {
+            throw new BadRequestHttpException('Unsupported document fields.');
+        }
+        if ((int) $request->headers->get('Content-Length', '0') > 12 * 1024 * 1024) throw new HttpException(413, 'Upload request is too large.');
+        $file = $request->files->get('file');
+        if ($file instanceof UploadedFile && in_array($file->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+            throw new HttpException(413, 'Maximum file size is 10 MB.');
+        }
+        if (!$file instanceof UploadedFile || !$file->isValid()) throw new BadRequestHttpException('A valid upload is required.');
+        if ($file->getSize() > 10 * 1024 * 1024) throw new HttpException(413, 'Maximum file size is 10 MB.');
+        if ($file->getSize() === 0) throw new BadRequestHttpException('Empty uploads are not allowed.');
+        $extension = self::MIMES[$file->getMimeType()] ?? null;
+        if (!$extension) throw new HttpException(415, 'Use JPG, PNG, WEBP or PDF.');
+        $type = $request->request->get('documentType', 'autre');
+        if (!is_string($type) || !in_array($type, ['cin', 'passeport', 'permis', 'autre'], true)) throw new BadRequestHttpException('Invalid document type.');
+        $name = null;
+        try {
+            return $this->em->wrapInTransaction(function () use ($user, $access, $client, $file, $extension, $type, &$name): array {
+                $this->recheck($user, $access, $client, 'customer.document_upload');
+                $name = $this->storage->put($file, $extension);
+                if ($type !== 'autre') {
+                    foreach ($this->em->getRepository(ClientDocument::class)->findBy(['client' => $client, 'documentType' => $type]) as $old) {
+                        $old->setDeletedAt(new \DateTimeImmutable());
+                        $this->activity->logArchive('ClientDocument', $old->getId(), self::metadata($old), $access->bureau);
+                    }
+                }
+                $doc = (new ClientDocument())->setClient($client)->setDocumentType($type)->setDocumentName($name)
+                    ->setOriginalName(PrivateCustomerDocumentStorage::safeOriginalName($file->getClientOriginalName()))
+                    ->setUploadedAt(new \DateTimeImmutable());
+                $this->em->persist($doc); $this->em->flush();
+                $this->activity->logCreate('ClientDocument', $doc->getId(), self::metadata($doc), $access->bureau);
+                return self::metadata($doc);
+            });
+        } catch (\Throwable $failure) {
+            if ($name !== null) $this->storage->discard($name);
+            throw $failure;
+        }
+    }
+
+    public function archive(Utilisateur $user, Request $request, int $id, int $docId): void
+    {
+        [$access, $client] = $this->resolve($user, $request, $id, 'customer.document_archive');
+        $this->em->wrapInTransaction(function () use ($user, $access, $client, $docId): void {
+            $this->recheck($user, $access, $client, 'customer.document_archive');
+            $doc = $this->document($client, $docId);
+            $doc->setDeletedAt(new \DateTimeImmutable());
+            $this->activity->logArchive('ClientDocument', $doc->getId(), self::metadata($doc), $access->bureau);
+        });
+    }
+
+    private function resolve(Utilisateur $user, Request $request, int $id, string $permission): array
+    {
+        $access = $this->context->selectedAgency($user, $request);
+        if (!$access->allows($permission)) throw new AccessDeniedHttpException('Document permission is required.');
+        $client = $this->em->getRepository(Client::class)->findOneBy(['id' => $id, 'bureau' => $access->bureau]);
+        if (!$client) throw new NotFoundHttpException('Client introuvable');
+        return [$access, $client];
+    }
+
+    private function document(Client $client, int $id): ClientDocument
+    {
+        $doc = $this->em->getRepository(ClientDocument::class)->findOneBy(['id' => $id, 'client' => $client]);
+        if (!$doc) throw new NotFoundHttpException('Document not found.');
+        return $doc;
+    }
+
+    private function recheck(Utilisateur $user, WorkspaceAccess $access, Client $client, string $permission): void
+    {
+        $this->em->lock($user, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($user);
+        $this->em->lock($access->bureau, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($access->bureau);
+        $this->em->refresh($access->membership);
+        $assignment = $this->em->getRepository(AgencyMembership::class)->findOneBy(['membership' => $access->membership, 'bureau' => $access->bureau]);
+        if ($assignment) $this->em->refresh($assignment);
+        $current = $this->resolver->resolve($user, $access->membership->getCompany()->getId(), $access->bureau->getId());
+        if (!$current->allows($permission)) throw new AccessDeniedHttpException('Document permission is required.');
+        $this->em->lock($client, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($client);
+        if ($client->getBureau()?->getId() !== $current->bureau->getId() || $client->getDeletedAt() !== null) throw new NotFoundHttpException('Client introuvable');
+    }
+}

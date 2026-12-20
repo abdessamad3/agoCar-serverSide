@@ -4,6 +4,9 @@ namespace App\Controller\Api;
 
 use App\Entity\Client;
 use App\Service\WorkspaceCustomerWriter;
+use App\Service\WorkspaceCustomerDocuments;
+use App\Service\PrivateCustomerDocumentStorage;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use App\Security\Workspace\WorkspaceAccess;
 use App\Security\Workspace\WorkspaceMode;
 use App\Security\Workspace\WorkspaceRequestContext;
@@ -38,6 +41,8 @@ class ClientController extends AbstractController
         private WorkspaceMode $workspaceMode,
         private WorkspaceRequestContext $workspaceContext,
         private WorkspaceCustomerWriter $customerWriter,
+        private WorkspaceCustomerDocuments $customerDocuments,
+        private PrivateCustomerDocumentStorage $documentStorage,
     ) {}
 
     private function readWorkspace(Request $request): ?WorkspaceAccess
@@ -443,25 +448,35 @@ class ClientController extends AbstractController
         return $this->json(['message' => 'Client supprimé'], 200);
     }
 
-    #[Route('/{id}/documents', name: 'documents_list', methods: ['GET'])]
-    public function listDocuments(Client $client, ClientDocumentRepository $repo): JsonResponse
+    #[Route('/{id}/documents', name: 'documents_list', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['GET'])]
+    public function listDocuments(int $id, Request $request, ClientDocumentRepository $repo, ClientRepository $clients): JsonResponse
     {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) {
+            return $this->json($this->customerDocuments->listing($this->getUser(), $request, $id));
+        }
+        $client = $clients->find($id);
+        if (!$client) throw $this->createNotFoundException('Client introuvable');
         $this->assertBureauAccess($client);
         $docs = $repo->findBy(['client' => $client], ['uploadedAt' => 'DESC']);
         $data = array_map(fn(ClientDocument $d) => [
             'id'           => $d->getId(),
             'documentType' => $d->getDocumentType(),
             'originalName' => $d->getOriginalName(),
-            'url'          => '/uploads/client-documents/' . $d->getDocumentName(),
+            'url'          => '/api/client/'.$client->getId().'/documents/'.$d->getId().'/download',
             'uploadedAt'   => $d->getUploadedAt()?->format('Y-m-d H:i:s'),
         ], $docs);
 
         return $this->json($data);
     }
 
-    #[Route('/{id}/documents', name: 'documents_upload', methods: ['POST'])]
-    public function uploadDocument(Client $client, Request $request, EntityManagerInterface $em, ClientDocumentRepository $repo): JsonResponse
+    #[Route('/{id}/documents', name: 'documents_upload', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['POST'])]
+    public function uploadDocument(int $id, Request $request, EntityManagerInterface $em, ClientDocumentRepository $repo, ClientRepository $clients): JsonResponse
     {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) {
+            return $this->json($this->customerDocuments->upload($this->getUser(), $request, $id), 201);
+        }
+        $client = $clients->find($id);
+        if (!$client) throw $this->createNotFoundException('Client introuvable');
         $this->assertBureauAccess($client);
         $file = $request->files->get('file');
         if (!$file) {
@@ -495,8 +510,9 @@ class ClientController extends AbstractController
         $doc = new ClientDocument();
         $doc->setClient($client);
         $doc->setDocumentType($type);
-        $doc->setOriginalName($file->getClientOriginalName());
-        $doc->setDocumentFile($file);
+        $doc->setOriginalName(PrivateCustomerDocumentStorage::safeOriginalName($file->getClientOriginalName()));
+        $extension = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'application/pdf' => 'pdf'][$file->getMimeType()];
+        $doc->setDocumentName($this->documentStorage->put($file, $extension));
         $doc->setUploadedAt(new \DateTimeImmutable());
 
         $em->persist($doc);
@@ -506,24 +522,44 @@ class ClientController extends AbstractController
             'id'           => $doc->getId(),
             'documentType' => $doc->getDocumentType(),
             'originalName' => $doc->getOriginalName(),
-            'url'          => '/uploads/client-documents/' . $doc->getDocumentName(),
+            'url'          => '/api/client/'.$client->getId().'/documents/'.$doc->getId().'/download',
             'uploadedAt'   => $doc->getUploadedAt()?->format('Y-m-d H:i:s'),
         ], 201);
     }
 
-    #[Route('/{id}/documents/{docId}', name: 'documents_delete', methods: ['DELETE'])]
-    public function deleteDocument(Client $client, int $docId, ClientDocumentRepository $repo, EntityManagerInterface $em): JsonResponse
+    #[Route('/{id}/documents/{docId}', name: 'documents_delete', requirements: ['id' => '[1-9][0-9]{0,9}', 'docId' => '[1-9][0-9]{0,9}'], methods: ['DELETE'])]
+    public function deleteDocument(int $id, int $docId, Request $request, ClientDocumentRepository $repo, EntityManagerInterface $em, ClientRepository $clients): JsonResponse
     {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) {
+            $this->customerDocuments->archive($this->getUser(), $request, $id, $docId);
+            return $this->json(null, 204);
+        }
+        $client = $clients->find($id);
+        if (!$client) throw $this->createNotFoundException('Client introuvable');
         $this->assertBureauAccess($client);
         $doc = $repo->find($docId);
         if (!$doc || $doc->getClient()->getId() !== $client->getId()) {
             return $this->json(['error' => 'Document not found'], 404);
         }
 
-        $em->remove($doc);
+        $doc->setDeletedAt(new \DateTimeImmutable());
         $em->flush();
 
         return $this->json(['message' => 'Document supprimé'], 204);
+    }
+
+    #[Route('/{id}/documents/{docId}/download', name: 'documents_download', requirements: ['id' => '[1-9][0-9]{0,9}', 'docId' => '[1-9][0-9]{0,9}'], methods: ['GET'])]
+    public function downloadDocument(int $id, int $docId, Request $request, ClientRepository $clients, ClientDocumentRepository $documents): BinaryFileResponse
+    {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) {
+            return $this->customerDocuments->download($this->getUser(), $request, $id, $docId);
+        }
+        $client = $clients->find($id);
+        if (!$client) throw $this->createNotFoundException('Client introuvable');
+        $this->assertBureauAccess($client);
+        $doc = $documents->findOneBy(['id' => $docId, 'client' => $client]);
+        if (!$doc) throw $this->createNotFoundException('Document not found.');
+        return $this->documentStorage->response($doc);
     }
 
     private function applyData(Client $client, array $data, bool $partial = false): void

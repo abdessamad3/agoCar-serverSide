@@ -1,0 +1,2 @@
+parameters:
+    customer_document_storage: '%kernel.project_dir%/var/test-customer-documents'
