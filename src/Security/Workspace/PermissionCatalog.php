@@ -8,6 +8,8 @@ namespace App\Security\Workspace;
 final class PermissionCatalog
 {
     private const DEFAULTS = [
+        'customer.create' => ['owner', 'manager', 'employee'],
+        'customer.update' => ['owner', 'manager', 'employee'],
         'customer.view' => ['owner', 'manager', 'accountant', 'employee'],
         'rental.price_override' => ['owner', 'manager'],
         'payment.refund' => ['owner'],

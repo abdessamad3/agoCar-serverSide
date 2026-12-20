@@ -6,6 +6,9 @@ use App\Repository\ClientRepository;
 use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: ClientRepository::class)]
+#[ORM\UniqueConstraint(name: 'uniq_customer_agency_cin', columns: ['bureau_id', 'cin'])]
+#[ORM\UniqueConstraint(name: 'uniq_customer_agency_passport', columns: ['bureau_id', 'passeport'])]
+#[ORM\UniqueConstraint(name: 'uniq_customer_agency_license', columns: ['bureau_id', 'permis_conduite'])]
 class Client
 {
     #[ORM\Id]
@@ -22,13 +25,13 @@ class Client
     #[ORM\Column(length: 180, nullable: true)]
     private ?string $email = null;
 
-    #[ORM\Column(length: 20, nullable: true, unique: true)]
+    #[ORM\Column(length: 20, nullable: true)]
     private ?string $cin = null;
 
-    #[ORM\Column(length: 30, nullable: true, unique: true)]
+    #[ORM\Column(length: 30, nullable: true)]
     private ?string $passeport = null;
 
-    #[ORM\Column(length: 50, nullable: true, unique: true)]
+    #[ORM\Column(length: 50, nullable: true)]
     private ?string $permisConduite = null;
 
     #[ORM\Column(length: 50, nullable: true)]

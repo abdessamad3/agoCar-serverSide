@@ -3,6 +3,7 @@
 namespace App\Controller\Api;
 
 use App\Entity\Client;
+use App\Service\WorkspaceCustomerWriter;
 use App\Security\Workspace\WorkspaceAccess;
 use App\Security\Workspace\WorkspaceMode;
 use App\Security\Workspace\WorkspaceRequestContext;
@@ -36,6 +37,7 @@ class ClientController extends AbstractController
         private PaiementRepository $paiementRepo,
         private WorkspaceMode $workspaceMode,
         private WorkspaceRequestContext $workspaceContext,
+        private WorkspaceCustomerWriter $customerWriter,
     ) {}
 
     private function readWorkspace(Request $request): ?WorkspaceAccess
@@ -366,6 +368,10 @@ class ClientController extends AbstractController
     #[Route('', name: 'create', methods: ['POST'])]
     public function create(Request $request, EntityManagerInterface $em): JsonResponse
     {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) {
+            $client = $this->customerWriter->save($this->getUser(), $request);
+            return $this->json(['message' => 'Client créé', 'id' => $client->getId()], 201);
+        }
         $data = json_decode($request->getContent(), true) ?? [];
 
         if ($dupField = $this->findDuplicateField($em, $data, null)) {
@@ -388,9 +394,15 @@ class ClientController extends AbstractController
         return $this->json(['message' => 'Client créé', 'id' => $client->getId()], 201);
     }
 
-    #[Route('/{id}', name: 'update', methods: ['PUT'])]
-    public function update(Client $client, Request $request, EntityManagerInterface $em): JsonResponse
+    #[Route('/{id}', name: 'update', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['PUT'])]
+    public function update(int $id, Request $request, EntityManagerInterface $em): JsonResponse
     {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) {
+            $this->customerWriter->save($this->getUser(), $request, $id);
+            return $this->json(['message' => 'Client mis à jour']);
+        }
+        $client = $em->find(Client::class, $id);
+        if (!$client) throw $this->createNotFoundException('Client introuvable');
         $this->assertBureauAccess($client);
         $data = json_decode($request->getContent(), true) ?? [];
 

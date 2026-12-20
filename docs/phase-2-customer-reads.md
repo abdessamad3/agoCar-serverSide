@@ -1,5 +1,8 @@
 # Phase 2.3 — agency-scoped customer reads
 
+Historical scope of 2.3; [increment 2.4](phase-2-customer-writes.md) subsequently
+converts customer creation/editing. Other listed pending work remains pending.
+
 Extends the Phase 2.2 boundary with GET `/api/client`, `/api/client/{id}` and
 `/api/client/debtors`. In workspace mode both X-Company-ID and X-Agency-ID are
 required and resolved against current persisted membership. Query parameters
