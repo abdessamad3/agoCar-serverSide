@@ -72,6 +72,12 @@ class ReservationLifecycleManager
             return;
         }
 
+        // Workspace requests have no accepted final price. A later reviewed
+        // confirmation workflow must finalize them before releasing this marker.
+        if ($reservation->getWorkspaceDraftVersion() !== null) {
+            throw new InvalidReservationTransitionException($fromStatus, $toStatus, $reservation->getId() ?? 0);
+        }
+
         $allowed = self::VALID_TRANSITIONS[$fromStatus] ?? [];
         if (!in_array($toStatus, $allowed, true)) {
             throw new InvalidReservationTransitionException($fromStatus, $toStatus, $reservation->getId() ?? 0);

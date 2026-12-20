@@ -1,5 +1,8 @@
 # Phase 2.6 — agency-scoped fleet and reservation reads
 
+Historical scope of 2.6; [increment 2.7](phase-2-reservation-drafts.md) subsequently
+adds explicitly unpriced pending requests. Other operational actions remain pending.
+
 Converts GET `/api/voiture`, `/api/voiture/{id}`, `/api/reservation` and
 `/api/reservation/{id}` after workspace activation. Both company and agency
 headers are mandatory, with current persisted membership and explicit permissions.

@@ -68,13 +68,13 @@ final class MembershipProvisioner
             ksort($accounts);
             foreach ($accounts as $account) {
                 $this->em->lock($account, LockMode::PESSIMISTIC_WRITE);
-                $this->em->refresh($account);
+                $this->em->refresh($account, LockMode::PESSIMISTIC_WRITE);
             }
             $this->assertPlatformActor($actor);
             $this->assertTenantTarget($target);
             foreach ($updates as [$bureau]) {
                 $this->em->lock($bureau, LockMode::PESSIMISTIC_WRITE);
-                $this->em->refresh($bureau);
+                $this->em->refresh($bureau, LockMode::PESSIMISTIC_WRITE);
                 if ($bureau->getCompany()?->getId() !== $company->getId()) throw new NotFoundHttpException('Agency not found in this company.');
             }
             $member = $this->em->getRepository(CompanyMembership::class)->findOneBy(['company' => $company, 'utilisateur' => $target]);
@@ -111,7 +111,7 @@ final class MembershipProvisioner
 
     private function assertTenantTarget(Utilisateur $target): void
     {
-        $roles = json_decode($this->em->getConnection()->fetchOne('SELECT roles FROM utilisateur WHERE id = ?', [$target->getId()]), true);
+        $roles = json_decode($this->em->getConnection()->fetchOne('SELECT roles FROM utilisateur WHERE id = ?'.($this->em->getConnection()->isTransactionActive() ? ' FOR UPDATE' : ''), [$target->getId()]), true);
         if (is_array($roles) && in_array('ROLE_PLATFORM_ADMIN', $roles, true)) {
             throw new AccessDeniedHttpException('Platform accounts require explicit support access, not tenant-role provisioning.');
         }
@@ -120,7 +120,7 @@ final class MembershipProvisioner
     private function assertPlatformActor(Utilisateur $actor): void
     {
         // Check authoritative state even if an existing ORM identity/token is stale.
-        $state = $this->em->getConnection()->fetchAssociative('SELECT actif, roles FROM utilisateur WHERE id = ?', [$actor->getId()]);
+        $state = $this->em->getConnection()->fetchAssociative('SELECT actif, roles FROM utilisateur WHERE id = ?'.($this->em->getConnection()->isTransactionActive() ? ' FOR UPDATE' : ''), [$actor->getId()]);
         $roles = $state ? json_decode($state['roles'], true) : [];
         if (!$state || !(bool) $state['actif'] || !is_array($roles) || !in_array('ROLE_PLATFORM_ADMIN', $roles, true)) {
             throw new AccessDeniedHttpException('Platform administration permission is required.');

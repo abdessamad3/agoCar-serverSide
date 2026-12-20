@@ -4,6 +4,7 @@ namespace App\Controller\Api;
 
 use App\Security\Workspace\WorkspaceMode;
 use App\Service\WorkspaceOperationalReads;
+use App\Service\WorkspaceReservationDrafts;
 
 use App\Entity\DeuxiemeChauffeur;
 use App\Entity\Paiement;
@@ -42,6 +43,7 @@ class ReservationController extends AbstractController
     public function __construct(
         private WorkspaceMode $workspaceMode,
         private WorkspaceOperationalReads $workspaceReads,
+        private WorkspaceReservationDrafts $workspaceDrafts,
         private PaiementRepository    $paiementRepo,
         private VoitureStatusService  $statusService,
         private ActivityLogService    $activityLog,
@@ -244,6 +246,9 @@ class ReservationController extends AbstractController
         ComplianceService $complianceService,
         ReservationRepository $reservationRepo
     ): JsonResponse {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) {
+            return $this->json($this->workspaceDrafts->save($this->getUser(), $request), 201);
+        }
         $data = json_decode($request->getContent(), true) ?? [];
 
         $client  = $clientRepo->find($data['clientId']);
@@ -454,9 +459,9 @@ class ReservationController extends AbstractController
         ]);
     }
 
-    #[Route('/{id}', name: 'update', methods: ['PUT'])]
+    #[Route('/{id}', name: 'update', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['PUT'])]
     public function update(
-        Reservation $reservation,
+        int $id,
         Request $request,
         EntityManagerInterface $em,
         ClientRepository $clientRepo,
@@ -464,6 +469,11 @@ class ReservationController extends AbstractController
         ReservationRepository $reservationRepo,
         AccessoireRepository $accessoireRepo
     ): JsonResponse {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) {
+            return $this->json($this->workspaceDrafts->save($this->getUser(), $request, $id));
+        }
+        $reservation = $reservationRepo->find($id);
+        if (!$reservation) throw $this->createNotFoundException('Réservation introuvable');
         $this->assertBureauAccess($reservation);
         $data       = json_decode($request->getContent(), true) ?? [];
 

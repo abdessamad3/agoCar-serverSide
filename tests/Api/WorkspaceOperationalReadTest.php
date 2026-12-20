@@ -195,7 +195,7 @@ final class WorkspaceOperationalReadTest extends ApiTestCase
         $this->assertSame($before, $this->db()->fetchAssociative('SELECT voiture_status, reservation_status FROM voiture WHERE id = ?', [$s['car']->getId()]));
         $this->assertSame(0, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM activity_log'));
         foreach ([['POST', '/api/voiture'], ['PUT', '/api/voiture/'.$s['car']->getId()], ['DELETE', '/api/voiture/'.$s['car']->getId()],
-            ['POST', '/api/reservation'], ['PUT', '/api/reservation/'.$s['rental']->getId()], ['GET', '/api/voiture/'.$s['car']->getId().'/financial-summary']] as [$method, $url]) {
+            ['GET', '/api/voiture/'.$s['car']->getId().'/financial-summary']] as [$method, $url]) {
             $this->httpClient->request($method, $url); $this->assertResponseStatusCodeSame(403);
         }
     }

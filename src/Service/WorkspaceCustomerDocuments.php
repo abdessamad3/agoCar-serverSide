@@ -118,14 +118,14 @@ final class WorkspaceCustomerDocuments
 
     private function recheck(Utilisateur $user, WorkspaceAccess $access, Client $client, string $permission): void
     {
-        $this->em->lock($user, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($user);
-        $this->em->lock($access->bureau, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($access->bureau);
-        $this->em->refresh($access->membership);
+        $this->em->refresh($user, LockMode::PESSIMISTIC_WRITE);
+        $this->em->refresh($access->bureau, LockMode::PESSIMISTIC_WRITE);
+        $this->em->refresh($access->membership, LockMode::PESSIMISTIC_WRITE);
         $assignment = $this->em->getRepository(AgencyMembership::class)->findOneBy(['membership' => $access->membership, 'bureau' => $access->bureau]);
-        if ($assignment) $this->em->refresh($assignment);
+        if ($assignment) $this->em->refresh($assignment, LockMode::PESSIMISTIC_WRITE);
         $current = $this->resolver->resolve($user, $access->membership->getCompany()->getId(), $access->bureau->getId());
         if (!$current->allows($permission)) throw new AccessDeniedHttpException('Document permission is required.');
-        $this->em->lock($client, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($client);
+        $this->em->refresh($client, LockMode::PESSIMISTIC_WRITE);
         if ($client->getBureau()?->getId() !== $current->bureau->getId() || $client->getDeletedAt() !== null) throw new NotFoundHttpException('Client introuvable');
     }
 }

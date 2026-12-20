@@ -131,8 +131,13 @@ final class WorkspaceOperationalReads
 
     private function rentalData(Reservation $r, WorkspaceAccess $access): array
     {
-        $client = $r->getClient(); $canCustomer = $access->allows('customer.view'); $canMoney = $access->allows('report.financial_view');
-        return ['id' => $r->getId(), 'client' => $canCustomer && $client ? ['id' => $client->getId(), 'nom' => $client->getNom(),
+        $client = $r->getClient(); $canCustomer = $access->allows('customer.view'); $canMoney = $access->allows('report.financial_view') && $r->getWorkspaceDraftVersion() === null;
+        $canQuote = $r->getWorkspaceDraftVersion() !== null && ($access->allows('report.financial_view')
+            || ($access->allows('customer.view') && $access->allows('vehicle.view') && ($access->allows('rental.create') || $access->allows('rental.update'))));
+        return ['id' => $r->getId(), 'draftVersion' => $r->getWorkspaceDraftVersion(),
+            'pricingStatus' => $r->getWorkspaceDraftVersion() !== null ? 'review_required' : 'legacy_record',
+            ...($canQuote
+                ? ['provisionalPricing' => WorkspaceReservationDrafts::quote($r->getPrixParJour(), $r->getDateDebut(), $r->getDateFin())] : []), 'client' => $canCustomer && $client ? ['id' => $client->getId(), 'nom' => $client->getNom(),
                 'prenom' => $client->getPrenom(), 'telephone' => $client->getTelephone()] : null,
             'voiture' => $access->allows('vehicle.view') ? ['id' => $r->getVoiture()->getId(), 'marque' => $r->getVoiture()->getMarque(),
                 'modele' => $r->getVoiture()->getModele(), 'immatriculation' => $r->getVoiture()->getImmatriculation()] : null,

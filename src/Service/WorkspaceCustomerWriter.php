@@ -45,13 +45,13 @@ final class WorkspaceCustomerWriter
             return $this->em->wrapInTransaction(function () use ($access, $permission, $user, $data, $id): Client {
                 // Provisioning also locks the target user before its agencies. Refresh
                 // membership state under that same lock order before authorizing a write.
-                $this->em->lock($user, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($user);
-                $this->em->lock($access->bureau, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($access->bureau);
-                $this->em->refresh($access->membership);
+                $this->em->refresh($user, LockMode::PESSIMISTIC_WRITE);
+                $this->em->refresh($access->bureau, LockMode::PESSIMISTIC_WRITE);
+                $this->em->refresh($access->membership, LockMode::PESSIMISTIC_WRITE);
                 $assignment = $this->em->getRepository(AgencyMembership::class)->findOneBy([
                     'membership' => $access->membership, 'bureau' => $access->bureau,
                 ]);
-                if ($assignment) $this->em->refresh($assignment);
+                if ($assignment) $this->em->refresh($assignment, LockMode::PESSIMISTIC_WRITE);
                 $current = $this->resolver->resolve($user, $access->membership->getCompany()->getId(), $access->bureau->getId());
                 if (!$current->allows($permission)) throw new AccessDeniedHttpException('Customer writing permission is required.');
                 $client = $id === null ? new Client() : $this->em->getRepository(Client::class)->findOneBy([
@@ -59,7 +59,7 @@ final class WorkspaceCustomerWriter
                 ]);
                 if (!$client) throw new NotFoundHttpException('Client introuvable');
                 if ($id !== null) {
-                    $this->em->lock($client, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($client);
+                    $this->em->refresh($client, LockMode::PESSIMISTIC_WRITE);
                     if ($client->getBureau()?->getId() !== $current->bureau->getId() || $client->getDeletedAt() !== null) {
                         throw new NotFoundHttpException('Client introuvable');
                     }

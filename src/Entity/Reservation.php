@@ -18,6 +18,13 @@ use App\Entity\Paiement;
 #[ORM\Index(columns: ['utilisateur_id'],     name: 'idx_reservation_utilisateur')]
 class Reservation
 {
+    /** Non-null only for explicitly managed, unpriced workspace requests. */
+    #[ORM\Column(nullable: true)]
+    private ?int $workspaceDraftVersion = null;
+
+    public function getWorkspaceDraftVersion(): ?int { return $this->workspaceDraftVersion; }
+    public function setWorkspaceDraftVersion(?int $version): static { $this->workspaceDraftVersion = $version; return $this; }
+
     public const PAYMENT_UNPAID   = 'unpaid';
     public const PAYMENT_PARTIAL  = 'partial';
     public const PAYMENT_PAID     = 'paid';
