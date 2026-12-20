@@ -1,5 +1,8 @@
 # Phase 2.2 — audited enrollment and the legacy access boundary
 
+Historical scope of 2.2; [increment 2.3](phase-2-customer-reads.md) subsequently
+converts the three customer read actions. Other operational actions remain pending.
+
 This increment does not finish Phase 2. It provides an explicit provisioning
 path, permanently retires legacy global-role authority once workspace mode is
 activated, and converts the company/agency read directories. Unconverted

@@ -28,7 +28,7 @@ final class PlatformMembershipTest extends ApiTestCase
         $this->assertSame([], json_decode($audit['before_state'], true));
         $this->assertSame(['employee'], json_decode($audit['after_state'], true)['agencies'][0]['roles']);
         $this->authenticate($targetToken);
-        $this->httpClient->request('GET', '/api/client'); $this->assertResponseStatusCodeSame(403);
+        $this->httpClient->request('GET', '/api/reservation'); $this->assertResponseStatusCodeSame(403);
         $this->httpClient->request('GET', '/api/workspaces/'.$company->getId().'/agencies/'.$agency->getId().'/access');
         $this->assertResponseIsSuccessful();
         $this->assertNotContains('rental.price_override', $this->data()['permissions']);
@@ -96,7 +96,7 @@ final class PlatformMembershipTest extends ApiTestCase
         $this->putMembership($company, $target, ['reason' => 'Suspend', 'active' => false]); $this->assertResponseIsSuccessful();
         $this->authenticate($targetToken);
         $this->httpClient->request('GET', '/api/workspaces/'.$company->getId().'/agencies/'.$agency->getId().'/access'); $this->assertResponseStatusCodeSame(404);
-        $this->httpClient->request('GET', '/api/client'); $this->assertResponseStatusCodeSame(403);
+        $this->httpClient->request('GET', '/api/reservation'); $this->assertResponseStatusCodeSame(403);
         $this->assertSame(2, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM workspace_access_change'));
         $this->assertSame(1, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM company_membership'));
     }

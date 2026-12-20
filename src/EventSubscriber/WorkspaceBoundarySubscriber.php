@@ -22,6 +22,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
         \App\Controller\Api\ErrorLogController::class => ['reportClientError'],
     ];
     private const READ_DIRECTORIES = [
+        \App\Controller\Api\ClientController::class => ['list', 'show', 'debtors'],
         \App\Controller\Api\CompanyController::class => ['list', 'show'],
         \App\Controller\Api\BureauController::class => ['list', 'show'],
     ];

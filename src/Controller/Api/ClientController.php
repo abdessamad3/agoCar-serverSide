@@ -3,6 +3,9 @@
 namespace App\Controller\Api;
 
 use App\Entity\Client;
+use App\Security\Workspace\WorkspaceAccess;
+use App\Security\Workspace\WorkspaceMode;
+use App\Security\Workspace\WorkspaceRequestContext;
 use App\Entity\ClientDocument;
 use App\Entity\Paiement;
 use App\Entity\Reservation;
@@ -21,7 +24,7 @@ use Symfony\Component\Routing\Annotation\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[Route('/api/client', name: 'app_api_client_')]
-#[IsGranted('ROLE_USER')]
+#[IsGranted('WORKSPACE_OR_LEGACY_STAFF')]
 class ClientController extends AbstractController
 {
     use BureauAwareTrait;
@@ -31,7 +34,17 @@ class ClientController extends AbstractController
         private ActivityLogService $activityLog,
         private ReservationRepository $reservationRepo,
         private PaiementRepository $paiementRepo,
+        private WorkspaceMode $workspaceMode,
+        private WorkspaceRequestContext $workspaceContext,
     ) {}
+
+    private function readWorkspace(Request $request): ?WorkspaceAccess
+    {
+        if (!$this->workspaceMode->isEnabled() && !$this->getUser()->isScopedAccessEnabled()) return null;
+        $access = $this->workspaceContext->selectedAgency($this->getUser(), $request);
+        if (!$access->allows('customer.view')) throw $this->createAccessDeniedException('Customer viewing permission is required.');
+        return $access;
+    }
 
     /** Bureau-locked staff/managers may only touch clients belonging to their own
      *  bureau. True admins (getEffectiveBureauId() === null) are unrestricted. */
@@ -63,7 +76,7 @@ class ClientController extends AbstractController
         return $expiration !== null && $expiration <= new \DateTimeImmutable('today');
     }
 
-    private function serializeClient(Client $c, ?float $outstandingDebt = null): array
+    private function serializeClient(Client $c, ?float $outstandingDebt = null, bool $includeFinancial = true): array
     {
         return [
             'id'                   => $c->getId(),
@@ -94,14 +107,16 @@ class ClientController extends AbstractController
             'adresseMaroc'         => $c->getAdresseMaroc(),
             'adresseEtranger'      => $c->getAdresseEtranger(),
             'creeAu'               => $c->getCreeAu()?->format('Y-m-d H:i:s'),
-            'outstandingDebt'      => $outstandingDebt ?? 0.0,
+            ...($includeFinancial ? ['outstandingDebt' => $outstandingDebt ?? 0.0] : []),
         ];
     }
 
     #[Route('', name: 'list', methods: ['GET'])]
     public function list(Request $request, EntityManagerInterface $em): JsonResponse
     {
+        $access               = $this->readWorkspace($request);
         $bureauId             = $this->getEffectiveBureauId();
+        $canReadFinancial     = $access === null || $access->allows('report.financial_view');
         $page                 = $this->getPageParam($request);
         $search               = trim((string) $request->query->get('search', ''));
         $nationalite          = trim((string) $request->query->get('nationalite', ''));
@@ -111,7 +126,9 @@ class ClientController extends AbstractController
 
         $qb = $em->createQueryBuilder()->select('c')->from(Client::class, 'c')->orderBy('c.id', 'DESC');
 
-        if ($bureauId) {
+        if ($access) {
+            $qb->andWhere('c.bureau = :customerBureau')->setParameter('customerBureau', $bureauId);
+        } elseif ($bureauId) {
             $this->applyBureauVisibility($qb, $em, $bureauId);
         }
         if ($search) {
@@ -122,14 +139,20 @@ class ClientController extends AbstractController
             $qb->andWhere('c.nationalite = :nat')->setParameter('nat', $nationalite);
         }
         if ($hasDebt) {
-            $this->applyHasDebtFilter($qb, $em);
+            if (!$canReadFinancial) throw $this->createAccessDeniedException('Financial viewing permission is required.');
+            $this->applyHasDebtFilter($qb, $em, $access ? $bureauId : null);
         }
         if ($hasActiveReservation) {
-            $sub = $em->createQueryBuilder()
+            $activeQb = $em->createQueryBuilder()
                 ->select('1')->from(Reservation::class, 'ra')
                 ->where('ra.client = c')
-                ->andWhere('ra.reservationStatus IN (:activeStatuses)')
-                ->getDQL();
+                ->andWhere('ra.reservationStatus IN (:activeStatuses)');
+            if ($access) {
+                $activeQb->innerJoin('ra.voiture', 'activeVehicle')
+                    ->andWhere('activeVehicle.bureau = :activeBureau')->andWhere('ra.deletedAt IS NULL');
+                $qb->setParameter('activeBureau', $bureauId);
+            }
+            $sub = $activeQb->getDQL();
             $qb->andWhere($qb->expr()->exists($sub))
                ->setParameter('activeStatuses', ['confirmed', 'in_progress']);
         }
@@ -144,10 +167,12 @@ class ClientController extends AbstractController
 
         [$clients, $total] = $this->paginateQb($qb, $page);
 
-        $debts = $this->reservationRepo->getOutstandingDebtForClients(array_map(fn($c) => $c->getId(), $clients));
+        $debts = $canReadFinancial ? $this->reservationRepo->getOutstandingDebtForClients(
+            array_map(fn($c) => $c->getId(), $clients), $access ? $bureauId : null
+        ) : [];
 
         return $this->json([
-            'data' => array_map(fn($c) => $this->serializeClient($c, $debts[$c->getId()] ?? null), $clients),
+            'data' => array_map(fn($c) => $this->serializeClient($c, $debts[$c->getId()] ?? null, $canReadFinancial), $clients),
             'meta' => $this->paginateMeta($total, $page),
         ]);
     }
@@ -171,7 +196,7 @@ class ClientController extends AbstractController
      *  those two alone would flag a client as having debt again right after being refunded on
      *  an already-settled reservation -- add the refund back first (mirrors
      *  Reservation::getBalance()). Shared by list() and debtors(). */
-    private function applyHasDebtFilter(\Doctrine\ORM\QueryBuilder $qb, EntityManagerInterface $em): void
+    private function applyHasDebtFilter(\Doctrine\ORM\QueryBuilder $qb, EntityManagerInterface $em, ?int $bureauId = null): void
     {
         $refundSub = $em->createQueryBuilder()
             ->select('COALESCE(SUM(ABS(pd.montant)), 0)')
@@ -181,14 +206,17 @@ class ClientController extends AbstractController
             ->andWhere('pd.montant < 0')
             ->getDQL();
 
-        $sub = $em->createQueryBuilder()
+        $debtQb = $em->createQueryBuilder()
             ->select('1')->from(Reservation::class, 'rd')
             ->where('rd.client = c')
             ->andWhere('rd.deletedAt IS NULL')
             ->andWhere('rd.reservationStatus NOT IN (:cancelStatuses)')
-            ->andWhere("(rd.total - COALESCE(rd.montantPaye, 0)) > ($refundSub)")
-            ->getDQL();
-        $qb->andWhere($qb->expr()->exists($sub))
+            ->andWhere("(rd.total - COALESCE(rd.montantPaye, 0)) > ($refundSub)");
+        if ($bureauId !== null) {
+            $debtQb->innerJoin('rd.voiture', 'filterDebtVehicle')->andWhere('filterDebtVehicle.bureau = :filterDebtBureau');
+            $qb->setParameter('filterDebtBureau', $bureauId);
+        }
+        $qb->andWhere($qb->expr()->exists($debtQb->getDQL()))
            ->setParameter('cancelStatuses', ['cancelled', 'annulee', 'annule']);
     }
 
@@ -202,22 +230,26 @@ class ClientController extends AbstractController
     #[Route('/debtors', name: 'debtors', methods: ['GET'])]
     public function debtors(Request $request, EntityManagerInterface $em): JsonResponse
     {
+        $access = $this->readWorkspace($request);
+        if ($access && !$access->allows('report.financial_view')) throw $this->createAccessDeniedException('Financial viewing permission is required.');
         $bureauId = $this->getEffectiveBureauId();
         $page     = $this->getPageParam($request);
         $search   = trim((string) $request->query->get('search', ''));
 
         $idQb = $em->createQueryBuilder()->select('c.id')->from(Client::class, 'c');
-        if ($bureauId) {
+        if ($access) {
+            $idQb->andWhere('c.bureau = :customerBureau')->setParameter('customerBureau', $bureauId);
+        } elseif ($bureauId) {
             $this->applyBureauVisibility($idQb, $em, $bureauId);
         }
         if ($search) {
             $idQb->andWhere('c.nom LIKE :s OR c.prenom LIKE :s OR c.cin LIKE :s OR c.telephone LIKE :s')
                  ->setParameter('s', "%$search%");
         }
-        $this->applyHasDebtFilter($idQb, $em);
+        $this->applyHasDebtFilter($idQb, $em, $access ? $bureauId : null);
 
         $clientIds = array_column($idQb->getQuery()->getScalarResult(), 'id');
-        $debts     = $this->reservationRepo->getOutstandingDebtForClients($clientIds);
+        $debts     = $this->reservationRepo->getOutstandingDebtForClients($clientIds, $access ? $bureauId : null);
 
         // Rank by debt descending (ties broken by client id descending, i.e. newest first --
         // matches list()'s default order) BEFORE paginating, so the ranking and the
@@ -261,9 +293,21 @@ class ClientController extends AbstractController
         ]);
     }
 
-    #[Route('/{id}', name: 'show', methods: ['GET'], requirements: ['id' => '\d+'])]
-    public function show(Client $client): JsonResponse
+    #[Route('/{id}', name: 'show', methods: ['GET'], requirements: ['id' => '[1-9][0-9]{0,9}'])]
+    public function show(int $id, Request $request, ClientRepository $repo): JsonResponse
     {
+        $access = $this->readWorkspace($request);
+        if ($access) {
+            $client = $repo->findOneBy(['id' => $id, 'bureau' => $access->bureau]);
+            if (!$client) throw $this->createNotFoundException('Client introuvable');
+            $financial = $access->allows('report.financial_view');
+            $debts = $financial ? $this->reservationRepo->getOutstandingDebtForClients([$id], $access->bureau->getId()) : [];
+            return $this->json(array_merge($this->serializeClient($client, $debts[$id] ?? null, $financial), [
+                'editAu' => $client->getEditAu()?->format('Y-m-d H:i:s'),
+            ]));
+        }
+        $client = $repo->find($id);
+        if (!$client) throw $this->createNotFoundException('Client introuvable');
         $this->assertBureauAccess($client);
         $debt = $this->reservationRepo->getClientOutstandingDebt($client->getId());
 

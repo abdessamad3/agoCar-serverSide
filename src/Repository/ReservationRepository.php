@@ -84,11 +84,9 @@ class ReservationRepository extends ServiceEntityRepository
         return self::sumOwed($rows);
     }
 
-    /** Same as getClientOutstandingDebt() but for several clients at once (one query instead of
-     *  one-per-row) — for list views that need to show a debt badge per client. Debt is a
-     *  property of the client, not the bureau, so this is intentionally NOT bureau-filtered —
-     *  callers pass the client IDs already visible on the page (already bureau-scoped upstream). */
-    public function getOutstandingDebtForClients(array $clientIds): array
+    /** Batched legacy balances, or strictly agency-scoped balances for workspace reads.
+     * Client visibility alone cannot scope related reservations from other agencies. */
+    public function getOutstandingDebtForClients(array $clientIds, ?int $bureauId = null): array
     {
         if (!$clientIds) {
             return [];
@@ -101,6 +99,10 @@ class ReservationRepository extends ServiceEntityRepository
             ->andWhere('r.client IN (:clientIds)')
             ->setParameter('cancelled', ['annule', 'annulee', 'cancelled'])
             ->setParameter('clientIds', $clientIds);
+        if ($bureauId !== null) {
+            $qb->innerJoin('r.voiture', 'debtVehicle')
+                ->andWhere('debtVehicle.bureau = :debtBureau')->setParameter('debtBureau', $bureauId);
+        }
 
         $byClient = [];
         foreach ($qb->getQuery()->getArrayResult() as $row) {

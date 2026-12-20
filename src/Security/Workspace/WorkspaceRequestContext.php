@@ -13,6 +13,11 @@ final class WorkspaceRequestContext
 {
     public function __construct(private WorkspaceAccessResolver $access) {}
 
+    public function selectedAgency(Utilisateur $user, Request $request): WorkspaceAccess
+    {
+        return $this->agency($user, $request, $this->positiveHeader($request, 'X-Agency-ID'));
+    }
+
     public function companyId(Request $request): int
     {
         return $this->positiveHeader($request, 'X-Company-ID');
