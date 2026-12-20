@@ -66,7 +66,7 @@ final class WorkspaceOperationalReadTest extends ApiTestCase
     {
         $s = $this->scope();
         $this->db()->update('reservation', ['date_debut' => '2027-01-03 10:00:00', 'date_fin' => '2027-01-04 10:00:00'], ['id' => $s['rental']->getId()]);
-        $q = '/api/voiture?availability=disponible&dateDebut=2027-01-04T10:00&dateFin=2027-01-05T10:00';
+        $q = '/api/voiture?availability=disponible&dateDebut=2027-01-04T11:00&dateFin=2027-01-05T11:00';
         $this->httpClient->request('GET', $q); $this->assertResponseIsSuccessful(); $this->assertCount(1, $this->data());
         $overlap = '/api/voiture?availability=disponible&dateDebut=2027-01-03&dateFin=2027-01-05';
         foreach (['pending', 'cancelled', 'in_progress'] as $status) {
@@ -76,6 +76,43 @@ final class WorkspaceOperationalReadTest extends ApiTestCase
         }
         $this->db()->update('reservation', ['deleted_at' => '2026-01-01 00:00:00'], ['id' => $s['rental']->getId()]);
         $this->httpClient->request('GET', $overlap); $this->assertResponseIsSuccessful(); $this->assertCount(1, $this->data());
+    }
+
+    #[DataProvider('preparationWindows')]
+    public function testPreparationUsesTheEntireIntervalBeforeFilteringAndPagination(string $start, string $end, bool $busy): void
+    {
+        $s = $this->scope(); $free = $this->makeVoiture($s['agency'], 'PREP-FREE');
+        $this->db()->update('reservation', ['date_debut' => '2030-01-03 10:00:00', 'date_fin' => '2030-01-04 10:00:00'], ['id' => $s['rental']->getId()]);
+        $url = '/api/voiture?dateDebut='.$start.'&dateFin='.$end;
+        $this->httpClient->request('GET', $url.'&availability=reservee'); $this->assertResponseIsSuccessful();
+        $this->assertSame($busy ? [$s['car']->getId()] : [], array_column($this->data(), 'id'));
+        $this->httpClient->request('GET', $url.'&availability=disponible&limit=1'); $this->assertResponseIsSuccessful();
+        $this->assertSame($busy ? 1 : 2, $this->body()['meta']['total']);
+        if ($busy) $this->assertSame($free->getId(), $this->data()[0]['id']);
+    }
+    public static function preparationWindows(): iterable
+    {
+        yield ['2030-01-04T10:59:59', '2030-01-05T10:00', true];
+        yield ['2030-01-04T11:00', '2030-01-05T10:00', false];
+        yield ['2030-01-02T10:00', '2030-01-03T09:00:01', true];
+        yield ['2030-01-02T10:00', '2030-01-03T09:00', false];
+    }
+    #[DataProvider('preparationPolicies')]
+    public function testPreparationResolvesDelegatedCompanyAndAgencyOverridesWithoutExposingSettings(?int $companyValue, ?int $agencyValue, bool $revoked, bool $busy): void
+    {
+        $s = $this->scope(['mechanic']); $p = new \App\Entity\RentalPolicy($s['company']); $p->setPlatformValues(['preparationMinutes' => 120]);
+        if ($companyValue !== null) $p->setCompanyValues(['preparationMinutes' => $companyValue]);
+        if ($revoked) $p->setDelegation([]);
+        $this->em->persist($p);
+        if ($agencyValue !== null) { $a = new \App\Entity\AgencyRentalPolicy($s['agency']); $a->setValues(['preparationMinutes' => $agencyValue]); $this->em->persist($a); }
+        $this->em->flush();
+        $this->db()->update('reservation', ['date_debut' => '2030-01-03 10:00:00', 'date_fin' => '2030-01-04 10:00:00'], ['id' => $s['rental']->getId()]);
+        $this->httpClient->request('GET', '/api/voiture?availability=reservee&dateDebut=2030-01-04T11:00&dateFin=2030-01-05T10:00'); $this->assertResponseIsSuccessful();
+        $this->assertSame($busy ? [$s['car']->getId()] : [], array_column($this->data(), 'id')); $this->assertArrayNotHasKey('policySnapshot', $this->body());
+    }
+    public static function preparationPolicies(): iterable
+    {
+        yield [null, null, false, true]; yield [0, null, false, false]; yield [90, 30, false, false]; yield [0, 0, true, true];
     }
 
     #[DataProvider('invalidPeriods')]

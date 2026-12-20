@@ -1,4 +1,6 @@
 # Phase 2.7 — scoped pending reservation requests
+[Increment 2.12](phase-2-preparation-availability.md) applies the same preparation interval to pending request writes.
+
 
 Historical scope of 2.7; [increment 2.8](phase-2-seasonal-pricing.md) subsequently
 adds scoped seasonal catalogue/preview. [Increment 2.10](phase-2-rental-quote-preview.md) adds a separate policy/seasonal booking candidate. Final price approval remains pending.

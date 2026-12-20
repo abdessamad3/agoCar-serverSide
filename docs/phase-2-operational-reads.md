@@ -1,4 +1,6 @@
 # Phase 2.6 — agency-scoped fleet and reservation reads
+[Increment 2.12](phase-2-preparation-availability.md) adds preparation-aware whole-period fleet availability.
+
 
 Historical scope of 2.6; [increment 2.7](phase-2-reservation-drafts.md) subsequently
 adds explicitly unpriced pending requests. Other operational actions remain pending.

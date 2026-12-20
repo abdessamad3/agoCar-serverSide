@@ -1,4 +1,6 @@
 # Phase 2.9 — versioned rental-policy governance (verified)
+[Increment 2.12](phase-2-preparation-availability.md) operationally integrates preparation in fleet filtering and pending writes; the API reports partial integration.
+
 
 [Increment 2.10](phase-2-rental-quote-preview.md) consumes these settings in a
 read-only booking candidate; operational enforcement/acceptance remain pending.

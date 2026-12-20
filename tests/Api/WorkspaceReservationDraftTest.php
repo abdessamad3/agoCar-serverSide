@@ -134,13 +134,34 @@ final class WorkspaceReservationDraftTest extends ApiTestCase
         yield [['dateDebut' => 'tomorrow']]; yield [['lieuRetour' => ['array']]]; yield [['expectedVersion' => 1]];
     }
 
-    public function testConfirmedOverlapIsRejectedButBackToBackIsAccepted(): void
+    public function testConfirmedOverlapIsRejectedButPreparationBoundaryIsAccepted(): void
     {
         $s = $this->scope(); $confirmed = $this->makeReservation($s['car'], $s['client'], 'confirmee');
         $this->db()->update('reservation', ['date_debut' => '2027-01-10 10:00:00', 'date_fin' => '2027-01-12 10:00:00'], ['id' => $confirmed->getId()]);
         $this->write('POST', '/api/reservation', $this->dataFor($s)); $this->assertResponseStatusCodeSame(409);
-        $data = $this->dataFor($s); $data['dateDebut'] = '2027-01-12T10:00'; $data['dateFin'] = '2027-01-13T10:00';
+        $data = $this->dataFor($s); $data['dateDebut'] = '2027-01-12T10:59:59'; $data['dateFin'] = '2027-01-13T10:00';
+        $this->write('POST', '/api/reservation', $data); $this->assertResponseStatusCodeSame(409);
+        $data['dateDebut'] = '2027-01-12T11:00'; $data['dateFin'] = '2027-01-13T10:00';
         $this->write('POST', '/api/reservation', $data); $this->assertResponseStatusCodeSame(201);
+    }
+
+    public function testCommittedBookingChangeCannotBeMissedByAnOlderSnapshot(): void
+    {
+        $s = $this->scope(); $confirmed = $this->makeReservation($s['car'], $s['client'], 'confirmed');
+        $first = $this->db(); $second = \Doctrine\DBAL\DriverManager::getConnection($first->getParams());
+        \App\Tests\Support\TestDatabaseGuard::assertSafe($second, 'test'); $first->beginTransaction();
+        try {
+            $old = $first->fetchOne('SELECT date_fin FROM reservation WHERE id = ?', [$confirmed->getId()]);
+            $second->update('reservation', ['date_debut' => '2027-01-09 10:00:00', 'date_fin' => '2027-01-10 10:00:00'], ['id' => $confirmed->getId()]);
+            $this->assertSame($old, $first->fetchOne('SELECT date_fin FROM reservation WHERE id = ?', [$confirmed->getId()]));
+            $data = $this->dataFor($s); $data['dateDebut'] = '2027-01-10T10:59:59';
+            $request = \Symfony\Component\HttpFoundation\Request::create('/api/reservation', 'POST', server: [
+                'HTTP_X_COMPANY_ID' => $s['company']->getId(), 'HTTP_X_AGENCY_ID' => $s['agency']->getId(),
+            ], content: json_encode($data));
+            try { self::getContainer()->get(\App\Service\WorkspaceReservationDrafts::class)->save($s['user'], $request); $this->fail('Committed preparation conflict was missed.'); }
+            catch (\Symfony\Component\HttpKernel\Exception\ConflictHttpException) { $this->assertTrue(true); }
+        } finally { while ($first->isTransactionActive()) $first->rollBack(); $second->close(); }
+        $this->assertSame(1, (int) $first->fetchOne('SELECT COUNT(*) FROM reservation'));
     }
 
     public function testPermissionDenialAndRevocationApplyWithSameJwt(): void

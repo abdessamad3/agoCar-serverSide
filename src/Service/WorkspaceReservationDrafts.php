@@ -26,7 +26,7 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 final class WorkspaceReservationDrafts
 {
     public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context,
-        private WorkspaceAccessResolver $resolver, private ActivityLogService $activity) {}
+        private WorkspaceAccessResolver $resolver, private ActivityLogService $activity, private WorkspaceRentalPolicies $policies, private WorkspaceVehicleAvailability $availability) {}
 
     public function save(Utilisateur $user, Request $request, ?int $id = null): array
     {
@@ -43,6 +43,7 @@ final class WorkspaceReservationDrafts
             if ($assignment) $this->em->refresh($assignment, LockMode::PESSIMISTIC_WRITE);
             $current = $this->resolver->resolve($user, $access->membership->getCompany()->getId(), $access->bureau->getId());
             $this->authorize($current, $permission);
+            $policy = $this->policies->lockedPricingSnapshot($current);
             $reservation = $id === null ? new Reservation() : $this->em->getRepository(Reservation::class)->createQueryBuilder('r')
                 ->select('r', 'sourceVehicle', 'sourceClient')->innerJoin('r.voiture', 'sourceVehicle')->innerJoin('r.client', 'sourceClient')
                 ->where('r.id = :id')->andWhere('r.deletedAt IS NULL')->andWhere('sourceVehicle.bureau = :agency AND sourceVehicle.deletedAt IS NULL')
@@ -78,12 +79,9 @@ final class WorkspaceReservationDrafts
             $before = $this->snapshot($reservation);
             $rate = $id === null || $vehicleId !== $reservation->getVoiture()?->getId() ? $vehicle->getPrixJour() : $reservation->getPrixParJour();
             $quote = self::quote($rate, $start, $end);
-            $occupied = $this->em->getRepository(Reservation::class)->createQueryBuilder('r')->select('COUNT(r.id)')
-                ->where('r.voiture = :vehicle')->andWhere('r.deletedAt IS NULL')->andWhere('r.id <> :id')
-                ->andWhere('r.dateDebut < :end AND r.dateFin > :start')->andWhere('r.reservationStatus IN (:blocking)')
-                ->setParameter('vehicle', $vehicle)->setParameter('id', $id ?? 0)->setParameter('start', $start)->setParameter('end', $end)
-                ->setParameter('blocking', ['confirmed', 'confirmee', 'in_progress', 'en_cours'])->getQuery()->getSingleScalarResult();
-            if ((int) $occupied > 0) throw new ConflictHttpException('This vehicle has a confirmed booking in that interval.');
+            if ($this->availability->blocked($current, $start, $end, $policy['effective'], true, $vehicle->getId())) {
+                throw new ConflictHttpException('This vehicle is booked or needs preparation in that interval.');
+            }
             $reservation->setClient($client)->setVoiture($vehicle)->setDateDebut($start)->setDateFin($end)->setPrixParJour($quote['prixParJour']);
             foreach (['lieuLivraison', 'lieuRetour'] as $field) if (array_key_exists($field, $data)) $reservation->{'set'.ucfirst($field)}($data[$field]);
             if ($id === null) {

@@ -70,7 +70,7 @@ final class WorkspaceRentalPolicies
         return ['effective' => $values, 'sources' => $sources, 'companyVersion' => $company?->getVersion() ?? 0,
             'agencyVersion' => $agency?->getVersion() ?? 0, 'platformValues' => $raw['platformValues'], 'companyOverrides' => $raw['companyValues'],
             'agencyOverrides' => $agency?->getValues() ?? [], 'editableBounds' => $bounds, 'inactiveOverrides' => $inactive,
-            'status' => 'configuration_only'];
+            'status' => 'partially_integrated', 'enforcedIn' => ['preparationMinutes' => ['fleet_period_filter', 'pending_request_write']]];
     }
     /** Internal booking review: caller must lock/revalidate the workspace first. */
     public function lockedPricingSnapshot(WorkspaceAccess $access): array
@@ -79,6 +79,12 @@ final class WorkspaceRentalPolicies
         $company = $access->membership->getCompany(); $this->em->refresh($company, LockMode::PESSIMISTIC_WRITE);
         $result = $this->result($this->companyRow($company, true), $this->agencyRow($access, true));
         return array_intersect_key($result, array_flip(['effective', 'sources', 'companyVersion', 'agencyVersion']));
+    }
+
+    /** Internal operational rules; callers expose availability, not policy configuration. */
+    public function availabilityValues(WorkspaceAccess $access): array
+    {
+        return $this->result($this->companyRow($access->membership->getCompany()), $this->agencyRow($access))['effective'];
     }
 
     public function read(Utilisateur $user, Request $request): array

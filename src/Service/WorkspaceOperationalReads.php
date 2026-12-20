@@ -19,7 +19,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 /** Read-only, explicit agency scope. No lifecycle synchronization or implicit global pricing. */
 final class WorkspaceOperationalReads
 {
-    public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context) {}
+    public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context, private WorkspaceRentalPolicies $policies, private WorkspaceVehicleAvailability $availability) {}
 
     private function access(Utilisateur $user, Request $request, string $permission): WorkspaceAccess
     {
@@ -45,14 +45,7 @@ final class WorkspaceOperationalReads
         $booked = [];
         if ($period) {
             [$start, $end] = $period;
-            $busy = $this->em->createQueryBuilder()->select('DISTINCT IDENTITY(r.voiture) AS id')->from(Reservation::class, 'r')
-                ->join('r.voiture', 'busyVehicle')->where('busyVehicle.bureau = :agency')
-                ->andWhere('r.deletedAt IS NULL')->andWhere('(r.bureau IS NULL OR r.bureau = :agency)')
-                ->andWhere('r.dateDebut < :end AND r.dateFin > :start')
-                ->andWhere('r.reservationStatus IN (:blocking)')->setParameter('agency', $access->bureau)
-                ->setParameter('start', $start)->setParameter('end', $end)
-                ->setParameter('blocking', ['confirmed', 'confirmee', 'in_progress', 'en_cours']);
-            $booked = array_map('intval', array_column($busy->getQuery()->getScalarResult(), 'id'));
+            $booked = $this->availability->blocked($access, $start, $end, $this->policies->availabilityValues($access));
             if ($availability !== 'all') {
                 if ($booked) $qb->andWhere($availability === 'reservee' ? 'v.id IN (:busy)' : 'v.id NOT IN (:busy)')->setParameter('busy', $booked);
                 elseif ($availability === 'reservee') $qb->andWhere('1 = 0');
