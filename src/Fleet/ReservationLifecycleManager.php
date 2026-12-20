@@ -72,8 +72,8 @@ class ReservationLifecycleManager
             return;
         }
 
-        // Workspace requests have no accepted final price. A later reviewed
-        // confirmation workflow must finalize them before releasing this marker.
+        // Workspace requests require the dedicated scoped confirmation workflow.
+        // Staff price acceptance alone must not release this lifecycle marker.
         if ($reservation->getWorkspaceDraftVersion() !== null) {
             throw new InvalidReservationTransitionException($fromStatus, $toStatus, $reservation->getId() ?? 0);
         }

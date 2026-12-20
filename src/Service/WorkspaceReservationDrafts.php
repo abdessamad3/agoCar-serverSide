@@ -55,7 +55,8 @@ final class WorkspaceReservationDrafts
                     || $reservation->getVoiture()?->getBureau()?->getId() !== $current->bureau->getId()
                     || ($reservation->getBureau() !== null && $reservation->getBureau()->getId() !== $current->bureau->getId())
                     || $reservation->getClient()?->getBureau()?->getId() !== $current->bureau->getId()) throw new NotFoundHttpException('Réservation introuvable');
-                if ($reservation->getWorkspaceDraftVersion() === null || $reservation->getReservationStatus() !== 'pending'
+                if ($this->em->getConnection()->fetchOne('SELECT id FROM rental_price_acceptance WHERE reservation_id = ? LIMIT 1 FOR UPDATE', [$id])
+                    || $reservation->getWorkspaceDraftVersion() === null || $reservation->getReservationStatus() !== 'pending'
                     || $reservation->getTotal() !== '0.00' || (float) $reservation->getMontantPaye() !== 0.0
                     || (bool) $this->em->getConnection()->fetchOne('SELECT EXISTS (SELECT 1 FROM paiement WHERE reservation_id = ?)', [$id])) {
                     throw new ConflictHttpException('This record requires its dedicated operational workflow.');

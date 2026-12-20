@@ -8,6 +8,7 @@ namespace App\Security\Workspace;
 final class PermissionCatalog
 {
     private const DEFAULTS = [
+        'rental.price_accept' => ['owner', 'manager', 'employee'],
         'policy.view' => ['owner', 'manager', 'accountant', 'employee'],
         'policy.manage' => ['owner', 'manager'],
         'pricing.view' => ['owner', 'manager', 'accountant', 'employee'],

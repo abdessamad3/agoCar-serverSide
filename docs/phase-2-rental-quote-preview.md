@@ -1,5 +1,8 @@
 # Phase 2.10 — policy and seasonal booking-price review (verified)
 
+Historical 2.10 boundary: [increment 2.11](phase-2-price-acceptance.md) adds explicit
+staff acceptance and saved evidence; confirmation remains pending.
+
 POST `/api/reservation/{id}/pricing-preview` takes only expectedVersion. It reviews
 an existing, agency-owned, unpriced pending request; it never posts a charge,
 collects money, confirms/cancels a booking, changes a vehicle status or rewrites

@@ -18,12 +18,21 @@ use App\Entity\Paiement;
 #[ORM\Index(columns: ['utilisateur_id'],     name: 'idx_reservation_utilisateur')]
 class Reservation
 {
-    /** Non-null only for explicitly managed, unpriced workspace requests. */
+    /** Workspace review/version boundary, retained until the scoped confirmation workflow releases it. */
     #[ORM\Column(nullable: true)]
     private ?int $workspaceDraftVersion = null;
 
     public function getWorkspaceDraftVersion(): ?int { return $this->workspaceDraftVersion; }
     public function setWorkspaceDraftVersion(?int $version): static { $this->workspaceDraftVersion = $version; return $this; }
+
+    #[ORM\OneToOne(mappedBy: 'reservation', targetEntity: RentalPriceAcceptance::class)]
+    private ?RentalPriceAcceptance $priceAcceptance = null;
+    public function getPriceAcceptance(): ?RentalPriceAcceptance { return $this->priceAcceptance; }
+    public function recordPriceAcceptance(RentalPriceAcceptance $acceptance): void
+    {
+        if ($this->priceAcceptance !== null) throw new \LogicException('The accepted price cannot be replaced.');
+        $this->priceAcceptance = $acceptance;
+    }
 
     public const PAYMENT_UNPAID   = 'unpaid';
     public const PAYMENT_PARTIAL  = 'partial';
