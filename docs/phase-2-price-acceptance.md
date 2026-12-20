@@ -1,5 +1,9 @@
 # Phase 2.11 — explicit accepted booking-price snapshots (verified)
 
+[Increment 2.13](phase-2-rental-follow-ups.md) adds separately permissioned
+staff-written customer decisions bound to the saved price. Confirmation remains pending.
+
+
 POST `/api/reservation/{id}/accept-price` requires expectedVersion, the complete
 reviewedQuote returned by pricing-preview, and a nonempty reason (max 1,000
 characters). Its result is accepted_pending_confirmation. This is staff price

@@ -8,6 +8,9 @@ namespace App\Security\Workspace;
 final class PermissionCatalog
 {
     private const DEFAULTS = [
+        'rental.follow_up_view' => ['owner', 'manager', 'employee'],
+        'rental.follow_up_record' => ['owner', 'manager', 'employee'],
+        'rental.customer_validate' => ['owner', 'manager', 'employee'],
         'rental.price_accept' => ['owner', 'manager', 'employee'],
         'policy.view' => ['owner', 'manager', 'accountant', 'employee'],
         'policy.manage' => ['owner', 'manager'],
