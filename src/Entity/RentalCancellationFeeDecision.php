@@ -36,6 +36,9 @@ class RentalCancellationFeeDecision
         $this->decidedAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
     }
     public function getId(): ?int { return $this->id; }
+    public function getAssessedAmount(): string { return $this->assessedAmount; }
+    public function getApprovedAmount(): string { return $this->approvedAmount; }
+    public function getAction(): string { return $this->action; }
     public function getSourceVersion(): int { return $this->sourceVersion; }
     public function matchesScope(int $company, int $agency): bool { return $this->companyId === $company && $this->bureauId === $agency; }
     public function matchesSource(Reservation $reservation): bool
@@ -56,6 +59,9 @@ class RentalCancellationFeeDecision
             'assessedAmount' => $this->assessedAmount, 'approvedAmount' => $this->approvedAmount,
             'outstandingFeeDebt' => $this->approvedAmount, 'feePendingReview' => '0.00', 'financialReviewRequired' => false,
             'feeDebtPosted' => $this->approvedAmount !== '0.00', 'cashRefundRecorded' => false,
-            'decidedAt' => $this->decidedAt->format(DATE_ATOM)];
+            'decidedAt' => $this->decidedAt->format(DATE_ATOM),
+            'basis' => $this->cancellation->isPaidSettlement() ? 'difference_after_advance' : 'unpaid_fee',
+            'retainedAdvanceAmount' => $this->cancellation->isPaidSettlement() ? $this->cancellation->reviewedSettlement()['retainedFromAdvance'] : '0.00',
+            'waivedAmount' => $this->action === 'waive' ? $this->assessedAmount : '0.00'];
     }
 }

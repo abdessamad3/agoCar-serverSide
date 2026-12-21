@@ -176,6 +176,14 @@ final class WorkspaceCancellationFeeDecisionTest extends ApiTestCase
         $this->assertSame($kind==='decision'?1:0,(int)$first->fetchOne('SELECT COUNT(*) FROM rental_cancellation_fee_decision'));
     }
     public static function committedStates(): iterable {foreach(['payment','delivery','version','decision'] as $kind)yield [$kind];}
+    #[DataProvider('feeIncomeActions')]
+    public function testUnpaidFeeIncomeOnlyAppearsAfterDecisionWithoutCashCollection(string $action,string $income,string $waived): void
+    {
+        $s=$this->scope();$this->httpClient->request('GET','/api/workspaces/cancellation-fees');$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['summary']['recognizedFeeIncome']);$this->assertSame([],$this->data());
+        $this->decide($s,['action'=>$action]);$this->assertResponseIsSuccessful();$this->assertSame('unpaid_fee',$this->body()['basis']);$this->httpClient->request('GET','/api/workspaces/cancellation-fees');$this->assertResponseIsSuccessful();$this->assertSame($income,$this->body()['summary']['recognizedFeeIncome']);$this->assertSame($waived,$this->body()['summary']['waivedDifferences']);$this->assertSame('0.00',$this->body()['summary']['newCashMovement']);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));
+        $this->httpClient->request('GET','/api/reservation/'.$s['r']->getId());$this->assertResponseIsSuccessful();$this->assertSame($action==='approve'?'cancellation_fee_due':'cancelled_settled',$this->body()['paymentStatus']);
+    }
+    public static function feeIncomeActions(): iterable {yield ['approve','500.00','0.00'];yield ['waive','0.00','500.00'];}
     public function testDowngradeCannotDiscardFeeDecisions(): void
     {
         $s=$this->scope();$this->decide($s);$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261221152529.php';$m=new \DoctrineMigrations\Version20261221152529($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$m->down(new \Doctrine\DBAL\Schema\Schema());

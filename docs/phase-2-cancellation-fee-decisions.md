@@ -94,3 +94,10 @@ Logs: `/workspace/phase-2-logs/cancellation-fee-decision-focused.log`,
 `cancellation-fee-decision-full.log`, `cancellation-fee-decision-dev-migration.log`,
 `cancellation-fee-decision-dev-schema.log`, `cancellation-fee-decision-dev-container.log`.
 Original V3 and frontend unchanged; no remote push or production deployment.
+
+
+Increment 2.24 adds [paid fee-difference decisions and management recognition](phase-2-paid-fees-income.md).
+Only the remaining difference becomes approved debt or is waived; retained
+advance fees are counted once. Earlier unpaid-only/recognition limits describe
+the original increment. Fee collection, correction and full financial integration
+remain pending.

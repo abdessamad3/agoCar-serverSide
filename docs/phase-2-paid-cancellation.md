@@ -112,3 +112,10 @@ Increment 2.23 adds [actual full refunds and controlled PDF receipts](phase-2-re
 including linked negative payment/account entries and current derived refund
 state. Earlier limits describe the original increment. Partial refunds, paid-fee
 decisions, customer credit and other remaining operations are still pending.
+
+
+Increment 2.24 adds [paid fee-difference decisions and management recognition](phase-2-paid-fees-income.md).
+Only the remaining difference becomes approved debt or is waived; retained
+advance fees are counted once. Earlier unpaid-only/recognition limits describe
+the original increment. Fee collection, correction and full financial integration
+remain pending.

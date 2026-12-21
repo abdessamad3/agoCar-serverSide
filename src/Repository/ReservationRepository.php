@@ -137,7 +137,7 @@ class ReservationRepository extends ServiceEntityRepository
             ->andWhere('feeVehicle.deletedAt IS NULL AND feeClient.deletedAt IS NULL')
             ->andWhere('feeDecision.clientId = feeClient.id AND feeDecision.vehicleId = feeVehicle.id')
             ->andWhere('(feeReservation.bureau IS NULL OR feeReservation.bureau = :feeBureau)')
-            ->andWhere('feeVehicle.bureau = :feeBureau AND feeClient.bureau = :feeBureau')
+            ->andWhere('feeClient.bureau = :feeBureau')
             ->andWhere('feeDecision.bureauId = :feeBureau AND feeCancellation.bureauId = :feeBureau')
             ->andWhere('feeDecision.companyId = IDENTITY(feeAgency.company) AND feeCancellation.companyId = feeDecision.companyId')
             ->setParameter('feeBureau', $bureauId);

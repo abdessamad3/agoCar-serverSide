@@ -347,6 +347,79 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         $this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/refund-receipt-history?limit=1');$this->assertResponseIsSuccessful();$this->assertSame(1,$this->body()['meta']['total']);$this->assertSame($s['user']->getId(),$this->data()[0]['actorUserId']);$this->assertFalse($this->data()[0]['extraCopy']);$this->assertNotSame('',$this->data()[0]['requestedAt']);
         $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['otherAgency']->getId());$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/refund-receipt-history');$this->assertResponseStatusCodeSame(404);
     }
+    private function paidFeeDecision(array $s,string $action='approve'): void
+    {
+        $this->post('/api/reservation/'.$s['r']->getId().'/cancellation-fee-decision',['expectedVersion'=>6,'cancellationId'=>$s['cancelId'],'action'=>$action,'reason'=>'Owner reviewed the remaining agreed fee']);
+    }
+    #[DataProvider('paidFeeActions')]
+    public function testPaidFeeDecisionOnlyApprovesOrWaivesDifferenceAndNeverCollectsAgain(string $action,string $approved,string $income,string $waived): void
+    {
+        $s=$this->prepareRefund('500.00');$payments=$this->db()->fetchAllAssociative('SELECT * FROM paiement');$entries=$this->db()->fetchAllAssociative('SELECT * FROM financial_account_entry');$assessment=$this->db()->fetchOne('SELECT assessment FROM rental_cancellation WHERE id=?',[$s['cancelId']]);
+        $this->httpClient->request('GET','/api/workspaces/cancellation-fees');$this->assertResponseIsSuccessful();$this->assertSame('300.00',$this->body()['summary']['recognizedFeeIncome']);$this->assertSame(1,$this->body()['meta']['total']);
+        $this->paidFeeDecision($s,$action);$this->assertResponseIsSuccessful();$decision=$this->body();$this->assertSame('200.00',$decision['assessedAmount']);$this->assertSame($approved,$decision['approvedAmount']);$this->assertSame('difference_after_advance',$decision['basis']);$this->assertSame('300.00',$decision['retainedAdvanceAmount']);$this->assertSame($waived,$decision['waivedAmount']);
+        $this->assertSame($payments,$this->db()->fetchAllAssociative('SELECT * FROM paiement'));$this->assertSame($entries,$this->db()->fetchAllAssociative('SELECT * FROM financial_account_entry'));$this->assertSame($assessment,$this->db()->fetchOne('SELECT assessment FROM rental_cancellation WHERE id=?',[$s['cancelId']]));
+        $this->httpClient->request('GET','/api/reservation/'.$s['r']->getId());$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['cancellation']['feePendingReview']);$this->assertSame($income,$this->body()['cancellation']['recognizedCancellationFees']);$this->assertSame($action==='approve'?'cancellation_fee_due':'cancelled_settled',$this->body()['paymentStatus']);$this->assertFalse($this->body()['cancellation']['financialReviewRequired']);$this->assertSame('300.00',$this->body()['montantPaye']);
+        $this->httpClient->request('GET','/api/client/debtors');$this->assertResponseIsSuccessful();if($action==='approve'){$this->assertSame(200.0,(float)$this->data()[0]['outstandingDebt']);$this->assertSame(200.0,(float)$this->data()[0]['cancellationFeeDebt']);}else $this->assertSame([],$this->data());
+        $this->httpClient->request('GET','/api/workspaces/cancellation-fees?limit=1');$this->assertResponseIsSuccessful();$this->assertSame($income,$this->body()['summary']['recognizedFeeIncome']);$this->assertSame('300.00',$this->body()['summary']['retainedAdvanceIncome']);$this->assertSame($approved,$this->body()['summary']['approvedDifferenceIncome']);$this->assertSame($waived,$this->body()['summary']['waivedDifferences']);$this->assertSame('0.00',$this->body()['summary']['newCashMovement']);$this->assertSame(2,$this->body()['meta']['total']);$this->assertCount(1,$this->data());
+        $this->paidFeeDecision($s,$action);$this->assertResponseIsSuccessful();$this->assertSame($decision,$this->body());$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_cancellation_fee_decision'));
+    }
+    public static function paidFeeActions(): iterable {yield ['approve','200.00','500.00','0.00'];yield ['waive','0.00','300.00','200.00'];}
+    public function testFeeRecognitionUsesCancellationAndDecisionPeriodsWithoutRewritingEarlierIncome(): void
+    {
+        $s=$this->prepareRefund('500.00');$this->paidFeeDecision($s);$this->assertResponseIsSuccessful();$this->db()->update('rental_cancellation',['cancelled_at'=>'2026-10-01 10:00:00'],['id'=>$s['cancelId']]);$this->db()->update('rental_cancellation_fee_decision',['decided_at'=>'2026-11-01 10:00:00'],['cancellation_id'=>$s['cancelId']]);
+        $this->httpClient->request('GET','/api/workspaces/cancellation-fees?'.http_build_query(['from'=>'2026-10-01T00:00:00Z','to'=>'2026-11-01T00:00:00Z']));$this->assertResponseIsSuccessful();$this->assertSame('300.00',$this->body()['summary']['recognizedFeeIncome']);$this->assertSame('retained_advance',$this->data()[0]['type']);
+        $this->httpClient->request('GET','/api/workspaces/cancellation-fees?'.http_build_query(['from'=>'2026-11-01T11:00:00+01:00','to'=>'2026-11-01T11:00:01+01:00']));$this->assertResponseIsSuccessful();$this->assertSame('200.00',$this->body()['summary']['recognizedFeeIncome']);$this->assertSame('fee_approved',$this->data()[0]['type']);
+        $this->httpClient->request('GET','/api/workspaces/cancellation-fees?'.http_build_query(['from'=>'2026-02-01T00:00:00Z','to'=>'2026-03-01T00:00:00Z']));$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['summary']['recognizedFeeIncome']);$this->assertSame([],$this->data());
+    }
+    public function testFeeApprovalAndIncomeStayInOriginalAgencyAfterInternalVehicleTransfer(): void
+    {
+        $s=$this->prepareRefund('500.00');$this->db()->update('voiture',['bureau_id'=>$s['otherAgency']->getId()],['id'=>$s['car']->getId()]);$this->paidFeeDecision($s);$this->assertResponseIsSuccessful();
+        $this->httpClient->request('GET','/api/client/debtors');$this->assertResponseIsSuccessful();$this->assertSame(200.0,(float)$this->data()[0]['outstandingDebt']);
+        $this->httpClient->request('GET','/api/workspaces/cancellation-fees');$this->assertResponseIsSuccessful();$this->assertSame('500.00',$this->body()['summary']['recognizedFeeIncome']);
+        $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['otherAgency']->getId());$this->httpClient->request('GET','/api/workspaces/cancellation-fees');$this->assertResponseIsSuccessful();$this->assertSame([],$this->data());$this->assertSame('0.00',$this->body()['summary']['recognizedFeeIncome']);
+    }
+    #[DataProvider('invalidPaidFeeEvidence')]
+    public function testPaidFeeDecisionRejectsChangedCashOrIncompleteEvidence(string $kind): void
+    {
+        $s=$this->prepareRefund('500.00');
+        if($kind==='cache')$this->db()->update('reservation',['montant_paye'=>'299.00'],['id'=>$s['r']->getId()]);
+        elseif($kind==='opening')$this->db()->delete('financial_account_entry',['account_id'=>$s['cash'],'entry_key'=>'opening']);
+        else $this->db()->insert('paiement',['reservation_id'=>$s['r']->getId(),'montant'=>'0.00','statut'=>'pending','date_paiement'=>'2026-02-01','cree_au'=>'2026-02-01']);
+        $this->paidFeeDecision($s);$this->assertResponseStatusCodeSame(409);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_cancellation_fee_decision'));
+    }
+    public static function invalidPaidFeeEvidence(): iterable {yield ['cache'];yield ['opening'];yield ['legacy'];}
+    public function testPaidFeeDifferenceNeedsOwnerAuthorityAndRespectsLaterRevocation(): void
+    {
+        $s=$this->prepareRefund('500.00');$this->db()->update('company_membership',['owner'=>0],['id'=>$s['member']->getId()]);$this->paidFeeDecision($s);$this->assertResponseStatusCodeSame(403);
+        $this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['rental.cancellation_fee_decide'])],['id'=>$s['assignment']->getId()]);$this->paidFeeDecision($s);$this->assertResponseIsSuccessful();
+        $this->db()->update('agency_membership',['denied_permissions'=>json_encode(['rental.cancellation_fee_decide'])],['id'=>$s['assignment']->getId()]);$this->paidFeeDecision($s);$this->assertResponseStatusCodeSame(403);
+    }
+    public function testPaidFeeDecisionAuditFailureKeepsPendingDifferenceWithoutDebt(): void
+    {
+        $s=$this->prepareRefund('500.00');$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $e):void{foreach($e->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $x)if($x instanceof ActivityLog)throw new \RuntimeException('Audit unavailable');}});
+        $request=Request::create('/fee-decision','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode(['expectedVersion'=>6,'cancellationId'=>$s['cancelId'],'action'=>'approve','reason'=>'Owner reviewed the remaining agreed fee']));
+        try{self::getContainer()->get(\App\Service\WorkspaceCancellationFeeDecision::class)->decide($user,$request,$s['r']->getId());$this->fail('Audit ignored');}catch(\RuntimeException $e){$this->assertSame('Audit unavailable',$e->getMessage());}
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_cancellation_fee_decision'));$this->assertSame(6,(int)$this->db()->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['r']->getId()]));
+    }
+    public function testRefundDoesNotReduceAlreadyRetainedCancellationFeeIncome(): void
+    {
+        $s=$this->prepareRefund('100.00');$this->actualRefund($s);$this->assertResponseIsSuccessful();$this->httpClient->request('GET','/api/workspaces/cancellation-fees');$this->assertResponseIsSuccessful();$this->assertSame('100.00',$this->body()['summary']['recognizedFeeIncome']);$this->assertSame(1,$this->body()['meta']['total']);
+    }
+    #[DataProvider('feeReportPermissions')]
+    public function testFeeIncomeReportRespectsRelatedRecordDenials(string $permission): void
+    {
+        $s=$this->prepareRefund('500.00');$this->db()->update('agency_membership',['denied_permissions'=>json_encode([$permission])],['id'=>$s['assignment']->getId()]);$this->httpClient->request('GET','/api/workspaces/cancellation-fees');$this->assertResponseStatusCodeSame(403);
+    }
+    public static function feeReportPermissions(): iterable {foreach(['report.financial_view','rental.view','customer.view','vehicle.view','pricing.view','policy.view'] as $p)yield [$p];}
+    #[DataProvider('badFeeReportPeriods')]
+    public function testFeeIncomeReportPeriodMustBeExplicitAndOrdered(array $period): void
+    {
+        $this->scope();$this->httpClient->request('GET','/api/workspaces/cancellation-fees?'.http_build_query($period));$this->assertResponseStatusCodeSame(400);
+    }
+    public static function badFeeReportPeriods(): iterable
+    {
+        yield [['from'=>'2026-01-01T00:00:00Z']];yield [['from'=>'2026-01-01','to'=>'2026-02-01']];yield [['from'=>'2026-02-30T00:00:00Z','to'=>'2026-03-01T00:00:00Z']];yield [['from'=>'2026-02-01T00:00:00Z','to'=>'2026-02-01T00:00:00Z']];
+    }
     public function testAuditFailureRollsBackPaymentEntryReceiptAndPaidCache(): void
     {
         $s=$this->scope();$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$entries=(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry');
