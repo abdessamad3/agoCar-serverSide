@@ -15,6 +15,12 @@ report.financial_view. Declaring company-initiated cancellation additionally
 requires rental.cancel_company, defaulted to owner/manager rather than employee.
 Root platform authority does not confer tenant business access.
 
+Increment 2.18 corrects confirmed-cancellation defaults to V3 decision 141:
+rental.cancel_confirmed is required for a confirmed request, including retries,
+and defaults only to owner/manager. Employees require an explicit grant.
+See [financial preview](phase-2-cancellation-settlement-preview.md) for the
+read-only review of recorded advances; paid cancellation execution stays blocked.
+
 Only workspace pending/confirmed requests before delivery are eligible. The
 service rejects any nonzero paid amount, any payment history (including zero or
 archived rows), delivery/return evidence, inconsistent confirmed agreements,

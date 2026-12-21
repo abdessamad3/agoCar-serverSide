@@ -82,9 +82,13 @@ final class WorkspaceRentalCancellationTest extends ApiTestCase
         $s = $this->scope($stage, ['cancellationRulesEnabled' => true, 'cancellationFeeValue' => '100.00']); $this->cancel($s); $this->assertResponseStatusCodeSame(409); $this->assertSame(0, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM rental_cancellation'));
     }
     public static function feePendingStages(): iterable { yield ['accepted']; yield ['review']; }
-    public function testEmployeeCanCancelCustomerRequestButNeedsExplicitCompanyDecisionGrant(): void
+    public function testEmployeeNeedsExplicitGrantToCancelConfirmedRequest(): void
     {
-        $s = $this->scope('confirmed', [], ['employee']); $this->cancel($s, ['initiator' => 'company']); $this->assertResponseStatusCodeSame(403); $this->cancel($s); $this->assertResponseIsSuccessful();
+        $s = $this->scope('confirmed', [], ['employee']); $this->cancel($s, ['initiator' => 'company']); $this->assertResponseStatusCodeSame(403); $this->cancel($s); $this->assertResponseStatusCodeSame(403);
+        $this->db()->update('agency_membership', ['allowed_permissions'=>json_encode(['rental.cancel_confirmed'])], ['id'=>$s['assignment']->getId()]);
+        $this->cancel($s); $this->assertResponseIsSuccessful();
+        $this->db()->update('agency_membership', ['denied_permissions'=>json_encode(['rental.cancel_confirmed'])], ['id'=>$s['assignment']->getId()]);
+        $this->cancel($s); $this->assertResponseStatusCodeSame(403);
     }
     public function testExactRetriesDoNotDuplicateOrReapplyCancellation(): void
     {
@@ -189,6 +193,108 @@ final class WorkspaceRentalCancellationTest extends ApiTestCase
         $this->assertSame($change==='cancellation'?1:0,(int)$first->fetchOne('SELECT COUNT(*) FROM rental_cancellation'));
     }
     public static function committedChanges(): iterable { yield ['payment'];yield ['delivery'];yield ['version'];yield ['cancellation']; }
+
+
+    private function seedCollected(array $s, string $amount = '300.00'): void
+    {
+        $this->db()->insert('paiement', ['reservation_id'=>$s['r']->getId(),'montant'=>$amount,'date_paiement'=>'2026-01-01','cree_au'=>'2026-01-01','statut'=>'payee','mode_paiement'=>'especes']);
+        $this->db()->update('reservation',['montant_paye'=>$amount],['id'=>$s['r']->getId()]);
+    }
+    private function cancellationPreview(array $s, array $override = []): void
+    {
+        $this->post('/api/reservation/'.$s['r']->getId().'/cancellation-preview',array_replace(['expectedVersion'=>$s['version'],'initiator'=>'customer'],$override));
+    }
+    #[DataProvider('settlementExamples')]
+    public function testFinancialPreviewSeparatesPossibleRefundFromActualCashMovement(string $fee, string $initiator, string $refund, string $difference): void
+    {
+        $s=$this->scope('confirmed',['cancellationRulesEnabled'=>true,'cancellationFeeValue'=>$fee]); $this->seedCollected($s);
+        $before=$this->db()->fetchAssociative('SELECT * FROM reservation WHERE id = ?',[$s['r']->getId()]);
+        $payment=$this->db()->fetchAllAssociative('SELECT * FROM paiement');$audit=(int)$this->db()->fetchOne('SELECT COUNT(*) FROM activity_log');
+        $this->cancellationPreview($s,['initiator'=>$initiator]);$this->assertResponseIsSuccessful();$r=$this->body();
+        $this->assertSame($refund,$r['refundableAmount']);$this->assertSame($difference,$r['feeDifferencePendingReview']);
+        $this->assertSame('300.00',$r['reconciledCollectedAmount']);$this->assertTrue($r['advisoryOnly']);
+        foreach(['executionAvailable','cancellationRecorded','feeDebtPosted','cashRefundRecorded'] as $key)$this->assertFalse($r[$key]);
+        $this->assertStringContainsString('no-store',$this->httpClient->getResponse()->headers->get('Cache-Control'));
+        $this->assertSame($before,$this->db()->fetchAssociative('SELECT * FROM reservation WHERE id = ?',[$s['r']->getId()]));
+        $this->assertSame($payment,$this->db()->fetchAllAssociative('SELECT * FROM paiement'));$this->assertSame($audit,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM activity_log'));
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_cancellation'));
+        $this->cancel($s);$this->assertResponseStatusCodeSame(409);
+    }
+    public static function settlementExamples(): iterable
+    {
+        yield ['100.00','customer','200.00','0.00']; yield ['500.00','customer','0.00','200.00']; yield ['500.00','company','300.00','0.00'];
+    }
+    public function testPreviewUsesFrozenAgreementAndFlagsUnreconciledPayments(): void
+    {
+        $s=$this->scope('confirmed',['cancellationRulesEnabled'=>true,'cancellationFeeValue'=>'100.00']);$this->seedCollected($s);
+        $this->db()->update('rental_policy',['platform_values'=>json_encode(['cancellationFeeValue'=>'500.00'])],['company_id'=>$s['company']->getId()]);
+        $this->cancellationPreview($s);$this->assertResponseIsSuccessful();$this->assertSame('100.00',$this->body()['calculatedFee']);
+        $this->db()->update('reservation',['montant_paye'=>'400.00'],['id'=>$s['r']->getId()]);
+        $this->cancellationPreview($s);$this->assertResponseIsSuccessful();$this->assertSame('payment_reconciliation_required',$this->body()['reviewStatus']);
+        $this->assertNull($this->body()['refundableAmount']);$this->assertContains('paid_total_does_not_match_payment_history',$this->body()['reconciliationIssues']);
+    }
+    #[DataProvider('previewDenials')]
+    public function testFinancialPreviewRequiresEveryPermissionAndCurrentMembership(string $permission): void
+    {
+        $s=$this->scope();$this->db()->update('agency_membership',['denied_permissions'=>json_encode([$permission])],['id'=>$s['assignment']->getId()]);
+        $this->cancellationPreview($s);$this->assertResponseStatusCodeSame(403);
+    }
+    public static function previewDenials(): iterable
+    {
+        foreach(['rental.cancel','rental.cancel_confirmed','rental.view','customer.view','vehicle.view','pricing.view','policy.view','report.financial_view'] as $p)yield [$p];
+    }
+    public function testFinancialPreviewDoesNotGrantRefundOrCancellationRights(): void
+    {
+        $s=$this->scope();$this->seedCollected($s);$this->cancellationPreview($s);$this->assertResponseIsSuccessful();$this->assertFalse($this->body()['refundPermissionGranted']);
+        $this->db()->update('company_membership',['active'=>0],['id'=>$s['member']->getId()]);$this->cancellationPreview($s);$this->assertResponseStatusCodeSame(404);
+    }
+    public function testPendingEmployeeCanStillCancelUnconfirmedUnpaidRequest(): void
+    {
+        $s=$this->scope('unpriced',[],['employee']);$this->cancel($s);$this->assertResponseIsSuccessful();
+    }
+    public function testFinancialPreviewRejectsChangedForeignDeliveredOrCancelledRecords(): void
+    {
+        $s=$this->scope();$this->cancellationPreview($s,['expectedVersion'=>3]);$this->assertResponseStatusCodeSame(409);
+        $foreign=$s;$foreign['r']=$s['fr'];$this->cancellationPreview($foreign);$this->assertResponseStatusCodeSame(404);
+        $this->cancel($s);$this->assertResponseIsSuccessful();$this->cancellationPreview($s);$this->assertResponseStatusCodeSame(409);
+    }
+    #[DataProvider('invalidPreviewPayloads')]
+    public function testFinancialPreviewInputCannotRequestFinancialExecution(array $payload,int $status): void
+    {
+        $s=$this->scope();$this->cancellationPreview($s,$payload);$this->assertResponseStatusCodeSame($status);
+    }
+    public static function invalidPreviewPayloads(): iterable
+    {
+        yield [['reason'=>'Cancel now'],422];yield [['refundAmount'=>'300.00'],422];yield [['initiator'=>'no_show'],422];yield [['expectedVersion'=>'4'],422];
+    }
+    #[DataProvider('ineligiblePreviewRecords')]
+    public function testFinancialPreviewRejectsPendingDeliveredAndInconsistentRelationships(string $kind): void
+    {
+        $s=$this->scope($kind==='pending'?'accepted':'confirmed');
+        if($kind==='delivery')$this->db()->insert('vehicle_delivery',['reservation_id'=>$s['r']->getId(),'cree_au'=>'2026-01-01']);
+        if($kind==='foreign_client')$this->db()->update('client',['bureau_id'=>$s['foreign']->getId()],['id'=>$s['client']->getId()]);
+        $this->cancellationPreview($s);$this->assertResponseStatusCodeSame($kind==='foreign_client'?404:409);
+    }
+    public static function ineligiblePreviewRecords(): iterable {yield ['pending'];yield ['delivery'];yield ['foreign_client'];}
+    public function testFinancialPreviewRequiresVersionEvenThoughItIsAdvisory(): void
+    {
+        $s=$this->scope();$this->post('/api/reservation/'.$s['r']->getId().'/cancellation-preview',['initiator'=>'customer']);$this->assertResponseStatusCodeSame(428);
+    }
+    public function testPreviewCurrentPaymentReadWinsAgainstAnOlderTransactionSnapshot(): void
+    {
+        $s=$this->scope();$first=$this->db();$second=\Doctrine\DBAL\DriverManager::getConnection($first->getParams());
+        \App\Tests\Support\TestDatabaseGuard::assertSafe($second,'test');$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(\App\Entity\Utilisateur::class,$s['user']->getId());
+        $first->beginTransaction();
+        try {
+            $this->assertSame('0.00',$first->fetchOne('SELECT montant_paye FROM reservation WHERE id = ?',[$s['r']->getId()]));
+            $second->beginTransaction();$second->insert('paiement',['reservation_id'=>$s['r']->getId(),'montant'=>'300.00','date_paiement'=>'2026-01-01','cree_au'=>'2026-01-01','statut'=>'payee']);
+            $second->update('reservation',['montant_paye'=>'300.00'],['id'=>$s['r']->getId()]);$second->commit();
+            $this->assertSame('0.00',$first->fetchOne('SELECT montant_paye FROM reservation WHERE id = ?',[$s['r']->getId()]));
+            $request=Request::create('/preview','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode(['expectedVersion'=>4,'initiator'=>'customer']));
+            $r=self::getContainer()->get(\App\Service\WorkspaceRentalCancellation::class)->preview($user,$request,$s['r']->getId());
+            $this->assertSame('300.00',$r['refundableAmount']);$this->assertSame(1,$r['paymentRecordCount']);$this->assertFalse($r['cashRefundRecorded']);
+        } finally {while($first->isTransactionActive())$first->rollBack();$second->close();}
+    }
 
     public function testDowngradeCannotDiscardCancellationEvidence(): void
     {
