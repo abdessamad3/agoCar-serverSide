@@ -1,0 +1,138 @@
+<?php
+
+declare(strict_types=1);
+namespace App\Tests\Api;
+
+use App\Entity\ActivityLog;
+use App\Entity\Utilisateur;
+use App\Tests\Support\WorkspaceFixtures;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\HttpFoundation\Request;
+
+final class WorkspaceRentalPaymentTest extends ApiTestCase
+{
+    use WorkspaceFixtures;
+    private function post(string $url,array $d): void {$this->httpClient->request('POST',$url,server:['CONTENT_TYPE'=>'application/json'],content:json_encode((object)$d));}
+    private function body(): array {return json_decode($this->httpClient->getResponse()->getContent(),true);}
+    private function scope(string $role='manager'): array
+    {
+        $company=$this->company('Payments');$agency=$this->agency($company,'Local');$otherAgency=$this->agency($company,'Other agency');$foreign=$this->agency($this->company('Foreign'),'Foreign');
+        $user=$this->makeUser('payments@test.local',['ROLE_USER'],$foreign);$member=$this->member($company,$user,true);$assignment=$this->assign($member,$agency,['manager']);$this->assign($member,$otherAgency,['accountant']);
+        $client=$this->makeClientEntity('Paying customer');$client->setBureau($agency);$fc=$this->makeClientEntity('Foreign');$fc->setBureau($foreign);
+        $car=$this->makeVoiture($agency,'PAY-LOCAL');$car->setPrixJour('300.00');$foreignCar=$this->makeVoiture($foreign,'PAY-FOREIGN');$r=$this->makeReservation($car,$client,'pending');$fr=$this->makeReservation($foreignCar,$fc);
+        $r->setBureau($agency)->setWorkspaceDraftVersion(1)->setPrixParJour('300.00')->setTotal('0.00')->setMontantPaye('0.00')->setDateDebut(new \DateTimeImmutable('2030-01-10 10:00'))->setDateFin(new \DateTimeImmutable('2030-01-12 10:00'));$this->em->flush();
+        $this->authenticate($this->token($user));$this->httpClient->setServerParameter('HTTP_X_COMPANY_ID',(string)$company->getId());$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$agency->getId());
+        $this->post('/api/financial-accounts',['requestKey'=>'cash-open-0001','name'=>'Cash','kind'=>'cash','openingAmount'=>'1000.00','openedAt'=>'2026-01-01T00:00:00Z','reason'=>'Existing funds']);$this->assertResponseIsSuccessful();$cash=$this->body()['id'];
+        $this->post('/api/financial-accounts',['requestKey'=>'bank-open-0001','name'=>'Bank','kind'=>'bank','openingAmount'=>'3000.00','openedAt'=>'2026-01-01T00:00:00Z','reason'=>'Existing funds']);$this->assertResponseIsSuccessful();$bank=$this->body()['id'];
+        $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$otherAgency->getId());$this->post('/api/financial-accounts',['requestKey'=>'other-bank-0001','name'=>'Other bank','kind'=>'bank','openedAt'=>'2026-01-01T00:00:00Z','reason'=>'Existing funds']);$this->assertResponseIsSuccessful();$otherAccount=$this->body()['id'];$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$agency->getId());
+        $url='/api/reservation/'.$r->getId();$this->post($url.'/pricing-preview',['expectedVersion'=>1]);$this->assertResponseIsSuccessful();$review=$this->body();$this->post($url.'/accept-price',['expectedVersion'=>1,'reviewedQuote'=>$review,'reason'=>'Price reviewed']);$this->assertResponseIsSuccessful();$price=$this->body()['id'];
+        $this->post($url.'/follow-ups',['expectedVersion'=>2,'outcome'=>'customer_approved','acceptedPriceId'=>$price]);$this->assertResponseStatusCodeSame(201);$decision=$this->body()['id'];
+        $this->post($url.'/confirm',['expectedVersion'=>3,'acceptedPriceId'=>$price,'customerDecisionId'=>$decision,'reason'=>'Confirm']);$this->assertResponseIsSuccessful();
+        $this->db()->update('company_membership',['owner'=>0],['id'=>$member->getId()]);$this->db()->update('agency_membership',['roles'=>json_encode([$role])],['id'=>$assignment->getId()]);
+        return compact('company','agency','otherAgency','foreign','user','member','assignment','client','car','r','fr','cash','bank','otherAccount','price');
+    }
+    private function payload(array $s,array $extra=[]): array {return array_replace(['expectedVersion'=>4,'requestKey'=>'payment-request-0001','accountId'=>$s['cash'],'amount'=>'300.00','receivedAt'=>'2026-02-01T10:00:00Z','reason'=>'Customer advance received'],$extra);}
+    private function pay(array $s,array $extra=[]): void {$this->post('/api/reservation/'.$s['r']->getId().'/payments',$this->payload($s,$extra));}
+    public function testPartialAndFinalPaymentsAllocateToCashAndBankWithoutChangingAgreedPrice(): void
+    {
+        $s=$this->scope();$price=$this->db()->fetchOne('SELECT snapshot FROM rental_price_acceptance WHERE id = ?',[$s['price']]);$this->pay($s);$this->assertResponseIsSuccessful();$first=$this->body();$this->assertSame('300.00',$first['outstandingAfterPayment']);$this->assertSame(5,$first['requestVersion']);
+        $this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseIsSuccessful();$this->assertSame('1300.00',$this->body()['recordedBalance']);$this->assertSame(2,$this->body()['entryCount']);
+        $this->httpClient->request('GET','/api/client/debtors');$this->assertResponseIsSuccessful();$this->assertSame(300.0,(float)$this->data()[0]['outstandingDebt']);
+        $this->pay($s,['expectedVersion'=>5,'requestKey'=>'payment-request-0002','accountId'=>$s['bank']]);$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['outstandingAfterPayment']);
+        $this->pay($s);$this->assertResponseIsSuccessful();$this->assertSame($first,$this->body());
+        $this->assertSame(['total'=>'600.00','montant_paye'=>'600.00','workspace_draft_version'=>6,'reservation_status'=>'confirmed'],$this->db()->fetchAssociative('SELECT total,montant_paye,workspace_draft_version,reservation_status FROM reservation WHERE id = ?',[$s['r']->getId()]));
+        $this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_payment_receipt'));$this->assertSame($price,$this->db()->fetchOne('SELECT snapshot FROM rental_price_acceptance WHERE id = ?',[$s['price']]));
+        $this->httpClient->request('GET','/api/financial-accounts/'.$s['bank']);$this->assertSame('3300.00',$this->body()['recordedBalance']);$this->httpClient->request('GET','/api/client/debtors');$this->assertSame([],$this->data());
+        $this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/payments?limit=1');$this->assertResponseIsSuccessful();$this->assertCount(1,$this->data());$this->assertSame(2,$this->body()['meta']['total']);$this->assertSame(6,$this->body()['requestVersion']);
+    }
+    public function testEmployeeCanSelectReceivingAccountAndPayWithoutSeeingItsBalance(): void
+    {
+        $s=$this->scope('employee');$this->httpClient->request('GET','/api/financial-accounts/receiving-options');$this->assertResponseIsSuccessful();$this->assertSame([$s['cash'],$s['bank']],array_column($this->data(),'id'));$this->assertSame(['id','name','kind'],array_keys($this->data()[0]));
+        $this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseStatusCodeSame(403);$this->pay($s);$this->assertResponseIsSuccessful();$this->assertArrayNotHasKey('recordedBalance',$this->body());
+        $this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/payments');$this->assertResponseIsSuccessful();$this->assertSame('300.00',$this->data()[0]['amount']);
+    }
+    public function testOpeningRetryAfterPaymentKeepsMovementAndDoesNotOpenTwice(): void
+    {
+        $s=$this->scope();$this->pay($s);$this->assertResponseIsSuccessful();$this->db()->update('company_membership',['owner'=>1],['id'=>$s['member']->getId()]);
+        $this->post('/api/financial-accounts',['requestKey'=>'cash-open-0001','name'=>'Cash','kind'=>'cash','openingAmount'=>'1000.00','openedAt'=>'2026-01-01T00:00:00Z','reason'=>'Existing funds']);$this->assertResponseIsSuccessful();$this->assertSame('1300.00',$this->body()['recordedBalance']);$this->assertSame(2,$this->body()['entryCount']);
+    }
+    public function testIdempotencyAndLiveRevocationPreventDuplicateActualCollection(): void
+    {
+        $s=$this->scope();$this->pay($s);$this->assertResponseIsSuccessful();$first=$this->body();$audit=(int)$this->db()->fetchOne('SELECT COUNT(*) FROM activity_log');$this->pay($s,['amount'=>'300','receivedAt'=>'2026-02-01T11:00:00+01:00']);$this->assertResponseIsSuccessful();$this->assertSame($first,$this->body());$this->assertSame($audit,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM activity_log'));
+        $this->pay($s,['reason'=>'Different collection']);$this->assertResponseStatusCodeSame(409);$this->db()->update('agency_membership',['denied_permissions'=>json_encode(['payment.record'])],['id'=>$s['assignment']->getId()]);$this->pay($s);$this->assertResponseStatusCodeSame(403);
+        $this->db()->update('company_membership',['active'=>0],['id'=>$s['member']->getId()]);$this->pay($s);$this->assertResponseStatusCodeSame(404);
+    }
+    #[DataProvider('permissions')]
+    public function testRequiredAuthorityCannotBeBypassed(string $permission): void
+    {
+        $s=$this->scope();$this->db()->update('agency_membership',['denied_permissions'=>json_encode([$permission])],['id'=>$s['assignment']->getId()]);$this->pay($s);$this->assertResponseStatusCodeSame(403);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));
+    }
+    public static function permissions(): iterable {foreach(['payment.record','rental.view','customer.view','vehicle.view','pricing.view'] as $p)yield [$p];}
+    #[DataProvider('badPayloads')]
+    public function testStrictFinancialPayload(array $extra,int $status): void
+    {
+        $s=$this->scope();$this->pay($s,$extra);$this->assertResponseStatusCodeSame($status);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));
+    }
+    public static function badPayloads(): iterable
+    {
+        yield [['amount'=>'0.00'],422];yield [['amount'=>'-1.00'],422];yield [['amount'=>1.5],422];yield [['amount'=>'1.001'],422];yield [['amount'=>'601.00'],409];yield [['expectedVersion'=>3],409];yield [['expectedVersion'=>'4'],422];yield [['accountId'=>'1'],422];yield [['requestKey'=>'x'],422];yield [['reason'=>''],422];yield [['receivedAt'=>'2999-01-01T10:00:00Z'],422];yield [['receivedAt'=>'2026-02-30T10:00:00Z'],422];yield [['receivedAt'=>'2025-01-01T10:00:00Z'],409];yield [['statut'=>'payee'],422];yield [['companyId'=>1],422];yield [['refundAmount'=>'1.00'],422];
+    }
+    public function testMissingVersionForeignRentalAndOtherAgencyAccountCannotReceivePayment(): void
+    {
+        $s=$this->scope();$d=$this->payload($s);unset($d['expectedVersion']);$this->post('/api/reservation/'.$s['r']->getId().'/payments',$d);$this->assertResponseStatusCodeSame(428);
+        $this->pay($s,['accountId'=>$s['otherAccount']]);$this->assertResponseStatusCodeSame(404);$s['r']=$s['fr'];$this->pay($s);$this->assertResponseStatusCodeSame(404);
+    }
+    #[DataProvider('invalidHistory')]
+    public function testUnsupportedCachedLegacyOrChangedHistoryIsNotChargedAgain(string $kind): void
+    {
+        $s=$this->scope();
+        if($kind==='cache')$this->db()->update('reservation',['montant_paye'=>'1.00'],['id'=>$s['r']->getId()]);
+        elseif($kind==='legacy')$this->db()->insert('paiement',['reservation_id'=>$s['r']->getId(),'montant'=>'0.00','statut'=>'pending','date_paiement'=>'2026-02-01','cree_au'=>'2026-02-01']);
+        elseif($kind==='pending')$this->db()->update('reservation',['reservation_status'=>'pending'],['id'=>$s['r']->getId()]);
+        else{$this->pay($s);$this->assertResponseIsSuccessful();$this->db()->update('paiement',['montant'=>'299.00'],['id'=>$this->body()['paymentId']]);}
+        $this->pay($s,['requestKey'=>'new-payment-request']);$this->assertResponseStatusCodeSame(409);
+    }
+    public static function invalidHistory(): iterable {foreach(['cache','legacy','pending','changed'] as $k)yield [$k];}
+    public function testPaidRentalCannotUseUnpaidCancellationOrReprice(): void
+    {
+        $s=$this->scope();$this->pay($s);$this->assertResponseIsSuccessful();$this->post('/api/reservation/'.$s['r']->getId().'/cancel',['expectedVersion'=>5,'initiator'=>'customer','reason'=>'Customer cancelled']);$this->assertResponseStatusCodeSame(409);
+        $this->post('/api/reservation/'.$s['r']->getId().'/cancellation-preview',['expectedVersion'=>5,'initiator'=>'customer']);$this->assertResponseIsSuccessful();$this->assertSame('300.00',$this->body()['refundableAmount']);$this->assertFalse($this->body()['cashRefundRecorded']);
+    }
+    #[DataProvider('committedPayments')]
+    public function testCurrentCommittedPaymentEvidenceAndRevocationWinAgainstOldSnapshot(string $kind): void
+    {
+        $s=$this->scope();$first=$this->db();$second=\Doctrine\DBAL\DriverManager::getConnection($first->getParams());\App\Tests\Support\TestDatabaseGuard::assertSafe($second,'test');
+        $em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$first->beginTransaction();
+        try{
+            $this->assertSame(4,(int)$first->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['r']->getId()]));$second->beginTransaction();
+            if($kind==='revocation')$second->update('agency_membership',['active'=>0],['id'=>$s['assignment']->getId()]);
+            else{
+                $d=$this->payload($s);$second->insert('paiement',['reservation_id'=>$s['r']->getId(),'montant'=>'300.00','statut'=>'payee','mode_paiement'=>'especes','date_paiement'=>'2026-02-01 10:00:00','cree_au'=>'2026-12-21 12:00:00']);$payment=(int)$second->lastInsertId();
+                $second->insert('financial_account_entry',['account_id'=>$s['cash'],'company_id'=>$s['company']->getId(),'bureau_id'=>$s['agency']->getId(),'entry_key'=>'payment:'.$payment,'kind'=>'rental_payment','amount'=>'300.00','occurred_at'=>'2026-02-01 10:00:00','recorded_at'=>'2026-12-21 12:00:00','actor_user_id'=>$s['user']->getId(),'reason'=>$d['reason']]);$entry=(int)$second->lastInsertId();
+                $confirmation=(int)$second->fetchOne('SELECT id FROM rental_confirmation WHERE reservation_id=?',[$s['r']->getId()]);
+                $second->insert('rental_payment_receipt',['reservation_id'=>$s['r']->getId(),'payment_id'=>$payment,'ledger_entry_id'=>$entry,'account_id'=>$s['cash'],'accepted_price_id'=>$s['price'],'confirmation_id'=>$confirmation,'company_id'=>$s['company']->getId(),'bureau_id'=>$s['agency']->getId(),'client_id'=>$s['client']->getId(),'vehicle_id'=>$s['car']->getId(),'actor_user_id'=>$s['user']->getId(),'source_version'=>4,'request_key'=>$kind==='retry'?$d['requestKey']:'other-committed-key','amount'=>'300.00','outstanding_after_payment'=>'300.00','received_at'=>'2026-02-01 10:00:00','recorded_at'=>'2026-12-21 12:00:00','reason'=>$d['reason']]);
+                $second->update('reservation',['montant_paye'=>'300.00','workspace_draft_version'=>5],['id'=>$s['r']->getId()]);
+            }
+            $second->commit();$this->assertSame(4,(int)$first->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['r']->getId()]));
+            $request=Request::create('/payments','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($this->payload($s)));
+            try{$result=self::getContainer()->get(\App\Service\WorkspaceRentalPayments::class)->record($user,$request,$s['r']->getId());if($kind!=='retry')$this->fail('Committed state ignored');$this->assertSame($payment,$result['paymentId']);}
+            catch(\Symfony\Component\HttpKernel\Exception\ConflictHttpException $e){if($kind!=='stale')throw $e;$this->assertStringContainsString('current confirmed',$e->getMessage());}
+            catch(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException $e){if($kind!=='revocation')throw $e;$this->assertNotSame('',$e->getMessage());}
+        }finally{while($first->isTransactionActive())$first->rollBack();$second->close();}
+        $this->assertSame($kind==='revocation'?0:1,(int)$first->fetchOne('SELECT COUNT(*) FROM paiement'));
+    }
+    public static function committedPayments(): iterable {yield ['retry'];yield ['stale'];yield ['revocation'];}
+    public function testDowngradeCannotDiscardActualCollectionEvidence(): void
+    {
+        $s=$this->scope();$this->pay($s);$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261221174007.php';
+        $migration=new \DoctrineMigrations\Version20261221174007($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$migration->down(new \Doctrine\DBAL\Schema\Schema());
+    }
+    public function testAuditFailureRollsBackPaymentEntryReceiptAndPaidCache(): void
+    {
+        $s=$this->scope();$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$entries=(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry');
+        $em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $e):void{foreach($e->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $x)if($x instanceof ActivityLog)throw new \RuntimeException('Audit unavailable');}});
+        $request=Request::create('/payments','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($this->payload($s)));
+        try{self::getContainer()->get(\App\Service\WorkspaceRentalPayments::class)->record($user,$request,$s['r']->getId());$this->fail('Audit ignored');}catch(\RuntimeException $e){$this->assertSame('Audit unavailable',$e->getMessage());}
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_payment_receipt'));$this->assertSame($entries,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));$this->assertSame('0.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id = ?',[$s['r']->getId()]));
+    }
+}

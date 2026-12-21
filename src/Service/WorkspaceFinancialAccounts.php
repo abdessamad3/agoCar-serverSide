@@ -24,7 +24,7 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 final class WorkspaceFinancialAccounts
 {
     public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context,
-        private WorkspaceAccessResolver $resolver, private ActivityLogService $activity) {}
+        private WorkspaceAccessResolver $resolver, private ActivityLogService $activity, private FinancialAccountLedger $ledger) {}
 
     private function authorize(WorkspaceAccess $access, bool $write = false): void
     {
@@ -85,23 +85,9 @@ final class WorkspaceFinancialAccounts
     /** Current reads on writes avoid accepting stale/missing opening evidence on retry. */
     private function balances(array $accounts, WorkspaceAccess $access, bool $lock = false): array
     {
-        if (!$accounts) return [];
-        $ids = array_map(fn(FinancialAccount $a) => $a->getId(), $accounts); $db = $this->em->getConnection();
-        if ($lock) $db->fetchFirstColumn('SELECT id FROM financial_account_entry WHERE account_id IN (?) ORDER BY id FOR UPDATE', [$ids], [ArrayParameterType::INTEGER]);
-        // FOR UPDATE makes this aggregate a current read too, even after a pre-existing snapshot.
-        $rows = $db->fetchAllAssociative('SELECT account_id, SUM(amount) AS balance, COUNT(*) AS entries, SUM(CASE WHEN kind = ? AND entry_key = ? THEN 1 ELSE 0 END) AS openings, SUM(CASE WHEN company_id <> ? OR bureau_id <> ? THEN 1 ELSE 0 END) AS invalid_scope FROM financial_account_entry WHERE account_id IN (?) GROUP BY account_id'.($lock ? ' FOR UPDATE' : ''), ['opening_balance', 'opening', $access->membership->getCompany()->getId(), $access->bureau->getId(), $ids], [\PDO::PARAM_STR, \PDO::PARAM_STR, \PDO::PARAM_INT, \PDO::PARAM_INT, ArrayParameterType::INTEGER]);
-        $result = [];
-        foreach ($rows as $row) {
-            if ((int)$row['invalid_scope'] !== 0 || (int)$row['openings'] !== 1 || (int)$row['entries'] !== 1) throw new ConflictHttpException('Financial account ledger requires scope/opening review.');
-            $result[(int)$row['account_id']] = ['recordedBalance' => $row['balance'], 'entryCount' => (int)$row['entries']];
-        }
-        foreach ($accounts as $account) {
-            $id = $account->getId();
-            if (!isset($result[$id])) throw new ConflictHttpException('Financial account opening evidence is missing.');
-            if ($result[$id]['recordedBalance'] !== $account->getOpeningAmount()) throw new ConflictHttpException('Financial account opening amount requires review.');
-        }
-        return $result;
+        return $this->ledger->balances($accounts, $access, $lock);
     }
+
     private function serialize(FinancialAccount $a, WorkspaceAccess $access, bool $lock = false): array
     {
         return $a->data() + $this->balances([$a], $access, $lock)[$a->getId()];
@@ -118,6 +104,15 @@ final class WorkspaceFinancialAccounts
         $rows = $q->orderBy('a.id', 'ASC')->setFirstResult(($page - 1) * $limit)->setMaxResults($limit)->getQuery()->getResult();
         $balances = $this->balances($rows, $access);
         return ['data' => array_map(fn(FinancialAccount $a) => $a->data() + $balances[$a->getId()], $rows), 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]];
+    }
+    public function receivingOptions(Utilisateur $user, Request $request): array
+    {
+        $access = $this->context->selectedAgency($user, $request);
+        if (!$access->allows('payment.record')) throw new AccessDeniedHttpException('Payment recording permission is required.');
+        $q = $this->query($access)->select('a.id', 'a.name', 'a.kind')->orderBy('a.id', 'ASC');
+        $page = max(1, $request->query->getInt('page', 1)); $limit = min(100, max(1, $request->query->getInt('limit', 20)));
+        $total = (int)(clone $q)->select('COUNT(a.id)')->getQuery()->getSingleScalarResult();
+        return ['data' => $q->setFirstResult(($page - 1) * $limit)->setMaxResults($limit)->getQuery()->getArrayResult(), 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]];
     }
     public function show(Utilisateur $user, Request $request, int $id): array
     {

@@ -5,7 +5,7 @@ namespace App\Entity;
 
 use Doctrine\ORM\Mapping as ORM;
 
-/** Append-only ledger evidence; this constructor records only the account opening. */
+/** Append-only opening and customer collection ledger evidence. */
 #[ORM\Entity(readOnly: true)]
 #[ORM\UniqueConstraint(name: 'uniq_financial_entry_key', columns: ['account_id', 'entry_key'])]
 class FinancialAccountEntry
@@ -29,12 +29,18 @@ class FinancialAccountEntry
         $this->amount = $account->getOpeningAmount(); $this->occurredAt = $account->getOpenedAt(); $this->reason = $account->getOpeningReason();
         $this->actorUserId = $actor; $this->recordedAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
     }
+    public static function rentalPayment(FinancialAccount $account, Paiement $payment, int $actor, string $reason): self
+    {
+        if ($payment->getId() === null || $payment->getMontant() === null || \App\Service\WorkspacePricingMoney::cents($payment->getMontant(), false) <= 0) throw new \LogicException('A persisted positive payment is required.');
+        $entry = new self($account, $actor); $entry->entryKey = 'payment:'.$payment->getId(); $entry->kind = 'rental_payment';
+        $entry->amount = $payment->getMontant(); $entry->occurredAt = $payment->getDatePaiement(); $entry->reason = $reason; return $entry;
+    }
     public function getId(): ?int { return $this->id; }
     public function data(): array
     {
         return ['id' => $this->id, 'accountId' => $this->account->getId(), 'kind' => $this->kind, 'amount' => $this->amount,
             'occurredAt' => $this->occurredAt->format(DATE_ATOM), 'recordedAt' => $this->recordedAt->format(DATE_ATOM),
             'actorUserId' => $this->actorUserId, 'agencyId' => $this->bureauId, 'reason' => $this->reason,
-            'affectsRentalRevenue' => false, 'customerPaymentRecorded' => false];
+            'affectsRentalRevenue' => false, 'customerPaymentRecorded' => $this->kind === 'rental_payment'];
     }
 }

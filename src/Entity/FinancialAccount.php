@@ -30,6 +30,7 @@ class FinancialAccount
         $this->createdAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
     }
     public function getId(): ?int { return $this->id; }
+    public function getKind(): string { return $this->kind; }
     public function getCompanyId(): int { return $this->companyId; }
     public function getBureau(): Bureau { return $this->bureau; }
     public function getOpeningAmount(): string { return $this->openingAmount; }

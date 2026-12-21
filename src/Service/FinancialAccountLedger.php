@@ -1,0 +1,43 @@
+<?php
+
+declare(strict_types=1);
+namespace App\Service;
+use App\Entity\FinancialAccount;
+use App\Security\Workspace\WorkspaceAccess;
+use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+
+/** Internal integrity check. Callers authorize and lock the account before writes. */
+final class FinancialAccountLedger
+{
+    public function __construct(private EntityManagerInterface $em) {}
+    public function balances(array $accounts, WorkspaceAccess $access, bool $lock=false): array
+    {
+        if (!$accounts) return [];
+        if ($lock && !$this->em->getConnection()->isTransactionActive()) throw new \LogicException('Ledger locking requires a transaction.');
+        foreach ($accounts as $a) if ($a->getBureau()->getId()!==$access->bureau->getId() || $a->getCompanyId()!==$access->membership->getCompany()->getId()) throw new ConflictHttpException('Financial ledger scope mismatch.');
+        $ids=array_map(fn(FinancialAccount $a)=>$a->getId(),$accounts);$db=$this->em->getConnection();
+        $sql="SELECT e.account_id, SUM(e.amount) AS balance, COUNT(*) AS entries,
+            SUM(CASE WHEN e.kind='opening_balance' AND e.entry_key='opening' THEN 1 ELSE 0 END) AS openings,
+            SUM(CASE WHEN e.kind='opening_balance' AND e.entry_key='opening' THEN e.amount ELSE 0 END) AS opening_amount,
+            SUM(CASE WHEN e.company_id<>a.company_id OR e.bureau_id<>a.bureau_id THEN 1
+                WHEN e.kind='opening_balance' AND e.entry_key='opening' AND rp.id IS NULL AND e.occurred_at=a.opened_at THEN 0
+                WHEN e.kind='rental_payment' AND rp.id IS NOT NULL AND rp.account_id=a.id AND rp.company_id=a.company_id AND rp.bureau_id=a.bureau_id
+                    AND rp.amount=e.amount AND p.montant=e.amount AND rp.received_at=e.occurred_at AND p.date_paiement=rp.received_at AND e.amount>0 AND p.statut='payee' AND p.deleted_at IS NULL AND p.credit_id IS NULL
+                    AND p.reservation_id=rp.reservation_id AND e.entry_key=CONCAT('payment:',p.id) THEN 0 ELSE 1 END) AS invalid
+            FROM financial_account_entry e JOIN financial_account a ON a.id=e.account_id
+            LEFT JOIN rental_payment_receipt rp ON rp.ledger_entry_id=e.id LEFT JOIN paiement p ON p.id=rp.payment_id
+            WHERE e.account_id IN (?) GROUP BY e.account_id".($lock?' FOR UPDATE':'');
+        $rows=$db->fetchAllAssociative($sql,[$ids],[ArrayParameterType::INTEGER]);$result=[];$opening=[];
+        foreach($rows as $row){
+            if((int)$row['invalid']!==0 || (int)$row['openings']!==1)throw new ConflictHttpException('Financial account ledger requires scope/opening/payment review.');
+            $result[(int)$row['account_id']]=['recordedBalance'=>$row['balance'],'entryCount'=>(int)$row['entries']];$opening[(int)$row['account_id']]=$row['opening_amount'];
+        }
+        foreach($accounts as $a){
+            if(!isset($result[$a->getId()]))throw new ConflictHttpException('Financial account opening evidence is missing.');
+            if($opening[$a->getId()]!==$a->getOpeningAmount())throw new ConflictHttpException('Financial account opening amount requires review.');
+        }
+        return $result;
+    }
+}
