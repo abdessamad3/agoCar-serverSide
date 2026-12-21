@@ -15,7 +15,7 @@ use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException, BadReques
 final class WorkspaceRentalPayments
 {
     public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context, private WorkspaceAccessResolver $resolver,
-        private WorkspaceAcceptedPrices $prices, private FinancialAccountLedger $ledger, private ActivityLogService $activity) {}
+        private WorkspaceAcceptedPrices $prices, private FinancialAccountLedger $ledger, private ActivityLogService $activity, private WorkspaceRentalPaymentHistory $history) {}
     private function authorize(WorkspaceAccess $a, bool $write): void
     {
         foreach(['rental.view','customer.view','vehicle.view','pricing.view'] as $p)if(!$a->allows($p))throw new AccessDeniedHttpException('Rental payment permission is required.');
@@ -44,22 +44,6 @@ final class WorkspaceRentalPayments
         if(!$date||$date->format('Y-m-d\TH:i:sP')!==$text||$date>new \DateTimeImmutable())throw new UnprocessableEntityHttpException('Use a valid receipt time that has already occurred.');
         $d['receivedAt']=$date->setTimezone(new \DateTimeZone('UTC'));if((int)$d['receivedAt']->format('Y')<1000||(int)$d['receivedAt']->format('Y')>9999)throw new UnprocessableEntityHttpException('Receipt time is outside storage limits.');return $d;
     }
-    /** Current payment history must be fully represented by scoped receipt and ledger evidence. */
-    private function collected(Reservation $r, WorkspaceAccess $a): int
-    {
-        $rows=$this->em->getConnection()->fetchAllAssociative('SELECT p.id,p.montant,p.statut,p.deleted_at,p.credit_id,
-            rp.id AS receipt_id,rp.reservation_id AS proof_reservation,rp.company_id,rp.bureau_id,rp.client_id,rp.vehicle_id,rp.amount,rp.account_id,
-            a.company_id AS account_company,a.bureau_id AS account_agency,rp.received_at,p.date_paiement,e.occurred_at,e.amount AS ledger_amount,e.kind,e.entry_key,e.company_id AS ledger_company,e.bureau_id AS ledger_agency,e.account_id AS ledger_account
-            FROM paiement p LEFT JOIN rental_payment_receipt rp ON rp.payment_id=p.id LEFT JOIN financial_account_entry e ON e.id=rp.ledger_entry_id LEFT JOIN financial_account a ON a.id=rp.account_id
-            WHERE p.reservation_id=? ORDER BY p.id FOR UPDATE',[$r->getId()]);$sum=0;
-        foreach($rows as $row){
-            if(!$row['receipt_id']||(int)$row['proof_reservation']!==$r->getId()||(int)$row['account_company']!==$a->membership->getCompany()->getId()||(int)$row['account_agency']!==$a->bureau->getId()||$row['received_at']!==$row['date_paiement']||$row['received_at']!==$row['occurred_at']||$row['statut']!=='payee'||$row['deleted_at']!==null||$row['credit_id']!==null||(int)$row['company_id']!==$a->membership->getCompany()->getId()||(int)$row['bureau_id']!==$a->bureau->getId()
-                ||(int)$row['client_id']!==$r->getClient()->getId()||(int)$row['vehicle_id']!==$r->getVoiture()->getId()||$row['montant']!==$row['amount']||$row['ledger_amount']!==$row['amount']
-                ||$row['kind']!=='rental_payment'||$row['entry_key']!=='payment:'.$row['id']||(int)$row['ledger_company']!==(int)$row['company_id']||(int)$row['ledger_agency']!==(int)$row['bureau_id']||(int)$row['ledger_account']!==(int)$row['account_id'])throw new ConflictHttpException('Payment history requires scoped ledger reconciliation.');
-            $amount=WorkspacePricingMoney::cents($row['amount'],false);if($amount<=0||$sum>WorkspacePricingMoney::MAX-$amount)throw new ConflictHttpException('Payment history exceeds supported monetary limits.');$sum+=$amount;
-        }
-        if($sum!==WorkspacePricingMoney::cents($r->getMontantPaye()??'0.00',false))throw new ConflictHttpException('Recorded paid total does not match scoped payment history.');return $sum;
-    }
     public function record(Utilisateur $user,Request $request,int $id): array
     {
         $a=$this->context->selectedAgency($user,$request);$this->authorize($a,true);$d=$this->payload($request);
@@ -70,7 +54,7 @@ final class WorkspaceRentalPayments
             $account=$this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->where('a.id=:id AND a.bureau=:agency AND a.companyId=:company')
                 ->setParameter('id',$d['accountId'])->setParameter('agency',$current->bureau)->setParameter('company',$current->membership->getCompany()->getId())->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
             if(!$account)throw new NotFoundHttpException('Financial account not found.');$this->em->refresh($account,LockMode::PESSIMISTIC_WRITE);
-            $balance=$this->ledger->balances([$account],$current,true)[$account->getId()]['recordedBalance'];$paid=$this->collected($r,$current);
+            $balance=$this->ledger->balances([$account],$current,true)[$account->getId()]['recordedBalance'];$paid=$this->history->review($r,$current)['collectedCents'];
             $existing=$this->em->getRepository(RentalPaymentReceipt::class)->createQueryBuilder('p')->where('p.bureauId=:agency AND p.requestKey=:key')->setParameter('agency',$current->bureau->getId())->setParameter('key',$d['requestKey'])->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
             if($existing){$this->em->refresh($existing,LockMode::PESSIMISTIC_WRITE);if($existing->matches($id,$d)&&$existing->matchesSource($r,$current->membership->getCompany()->getId(),$current->bureau->getId()))return $existing->data();throw new ConflictHttpException('This request key already identifies a different payment.');}
             if($r->getWorkspaceDraftVersion()!==$d['expectedVersion']||$r->getReservationStatus()!=='confirmed'||$r->getWorkspaceCancellation()!==null)throw new ConflictHttpException('Use the current confirmed workspace rental payment workflow.');

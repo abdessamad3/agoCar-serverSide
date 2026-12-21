@@ -39,6 +39,8 @@ class RentalCancellation
         if ($this->feeDecision !== null) throw new \LogicException('The retained fee decision cannot be replaced.');
         $this->feeDecision = $decision;
     }
+    public function isPaidSettlement(): bool { return ($this->assessment['paidSettlement'] ?? false) === true; }
+    public function reviewedSettlement(): array { return $this->assessment['reviewedSettlement'] ?? []; }
     public function getId(): ?int { return $this->id; }
     public function getReservationId(): int { return $this->reservation->getId(); }
     public function getSourceVersion(): int { return $this->sourceVersion; }
@@ -51,7 +53,8 @@ class RentalCancellation
             'sourceVersion' => $this->sourceVersion, 'requestVersion' => $this->sourceVersion + 1, 'initiator' => $this->initiator, 'reason' => $this->reason,
             'cancelledAt' => $this->cancelledAt->format(DATE_ATOM), 'originalStatus' => $this->originalStatus, 'originalPostedTotal' => $this->originalPostedTotal,
             'acceptedPriceId' => $this->acceptedPrice?->getId(), 'confirmationId' => $this->confirmation?->getId(), 'calculatedFee' => $this->assessment['calculatedFee'],
-            'feePendingReview' => $this->assessment['calculatedFee'], 'financialReviewRequired' => $this->assessment['financialReviewRequired'],
-            'feeDebtPosted' => false, 'amountToRefund' => '0.00', 'cashRefundRecorded' => false];
+            'feePendingReview' => $this->isPaidSettlement() ? $this->reviewedSettlement()['feeDifferencePendingReview'] : $this->assessment['calculatedFee'], 'financialReviewRequired' => $this->assessment['financialReviewRequired'],
+            'feeDebtPosted' => false, 'amountToRefund' => $this->isPaidSettlement() ? $this->reviewedSettlement()['amountToRefund'] : '0.00', 'cashRefundRecorded' => false,
+            ...($this->isPaidSettlement() ? ['paidSettlement' => true, 'originalCollectedAmount' => $this->reviewedSettlement()['originalCollectedAmount'], 'retainedFromAdvance' => $this->reviewedSettlement()['retainedFromAdvance'], 'refundStatus' => $this->reviewedSettlement()['amountToRefund'] === '0.00' ? 'none_due' : 'due', 'reviewedSettlement' => $this->reviewedSettlement()] : [])];
     }
 }

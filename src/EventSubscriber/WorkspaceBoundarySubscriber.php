@@ -18,7 +18,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
     private const CONVERTED = [
         \App\Controller\Api\RentalPaymentController::class => ['record'],
         \App\Controller\Api\FinancialAccountController::class => ['open'],
-        \App\Controller\Api\RentalCancellationController::class => ['cancel', 'preview', 'decideFee'],
+        \App\Controller\Api\RentalCancellationController::class => ['cancel', 'preview', 'decideFee', 'paidPreview', 'cancelPaid'],
         \App\Controller\Api\RentalAgreementRevisionController::class => ['revise'],
         \App\Controller\Api\RentalConfirmationController::class => ['confirm'],
         \App\Controller\Api\RentalFollowUpController::class => ['record'],

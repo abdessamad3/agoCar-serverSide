@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Entity\AgencyMembership;
+use App\Entity\FinancialAccount;
 use App\Entity\RentalCancellation;
 use App\Entity\RentalConfirmation;
 use App\Entity\Reservation;
@@ -26,7 +27,7 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 final class WorkspaceRentalCancellation
 {
     public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context, private WorkspaceAccessResolver $resolver,
-        private WorkspaceAcceptedPrices $prices, private RentalCancellationFees $fees, private ReservationLifecycleManager $lifecycle, private RentalCancellationSettlement $settlement) {}
+        private WorkspaceAcceptedPrices $prices, private RentalCancellationFees $fees, private ReservationLifecycleManager $lifecycle, private RentalCancellationSettlement $settlement, private WorkspaceRentalPaymentHistory $history, private FinancialAccountLedger $ledger) {}
     private function authorize(WorkspaceAccess $a, string $initiator): void
     {
         foreach (['rental.cancel', 'rental.view', 'customer.view', 'vehicle.view', 'pricing.view', 'policy.view', ...($initiator === 'company' ? ['rental.cancel_company'] : [])] as $permission) {
@@ -34,15 +35,16 @@ final class WorkspaceRentalCancellation
         }
         if (!$a->allows('rental.update') && !$a->allows('report.financial_view')) throw new AccessDeniedHttpException('Agreement quote viewing permission is required.');
     }
-    private function payload(Request $request, bool $preview): array
+    private function payload(Request $request, bool $preview, bool $paid): array
     {
         try { $d = json_decode($request->getContent(), true, 512, JSON_THROW_ON_ERROR); } catch (\JsonException) { throw new BadRequestHttpException('Invalid JSON.'); }
         if (!is_array($d) || !str_starts_with(ltrim($request->getContent()), '{')) throw new BadRequestHttpException('A JSON object is required.');
-        if (array_diff(array_keys($d), $preview ? ['expectedVersion', 'initiator'] : ['expectedVersion', 'initiator', 'reason'])) throw new UnprocessableEntityHttpException('Unsupported cancellation fields.');
+        if (array_diff(array_keys($d), $preview ? ['expectedVersion', 'initiator'] : ($paid ? ['expectedVersion', 'initiator', 'reason', 'reviewedSettlement'] : ['expectedVersion', 'initiator', 'reason']))) throw new UnprocessableEntityHttpException('Unsupported cancellation fields.');
         if (!array_key_exists('expectedVersion', $d)) throw new HttpException(428, 'The current request version is required.');
         if (!is_int($d['expectedVersion']) || $d['expectedVersion'] < 1 || !in_array($d['initiator'] ?? null, ['customer', 'company'], true)) throw new UnprocessableEntityHttpException('A positive version and explicit cancellation initiator are required.');
         if (!$preview && (!is_string($d['reason'] ?? null) || trim($d['reason']) === '' || mb_strlen($d['reason']) > 1000)) throw new UnprocessableEntityHttpException('A cancellation reason of 1 to 1000 characters is required.');
-        return ['expectedVersion' => $d['expectedVersion'], 'initiator' => $d['initiator'], 'reason' => $preview ? '' : trim($d['reason'])];
+        if ($paid && !$preview && (!is_array($d['reviewedSettlement'] ?? null) || array_is_list($d['reviewedSettlement']))) throw new UnprocessableEntityHttpException('The reviewed paid cancellation settlement is required.');
+        return [...($paid && !$preview ? ['reviewedSettlement' => $d['reviewedSettlement']] : []), 'expectedVersion' => $d['expectedVersion'], 'initiator' => $d['initiator'], 'reason' => $preview ? '' : trim($d['reason'])];
     }
     public function cancel(Utilisateur $user, Request $request, int $id): array
     {
@@ -52,15 +54,23 @@ final class WorkspaceRentalCancellation
     {
         return $this->process($user, $request, $id, true);
     }
-    private function process(Utilisateur $user, Request $request, int $id, bool $preview): array
+    public function paidPreview(Utilisateur $user, Request $request, int $id): array
     {
-        $a = $this->context->selectedAgency($user, $request); $this->authorize($a, 'customer'); $d = $this->payload($request, $preview); $this->authorize($a, $d['initiator']);
-        if ($preview && !$a->allows('report.financial_view')) throw new AccessDeniedHttpException('Financial review permission is required.');
-        return $this->em->wrapInTransaction(function () use ($a, $user, $d, $id, $preview): array {
+        return $this->process($user, $request, $id, true, true);
+    }
+    public function cancelPaid(Utilisateur $user, Request $request, int $id): array
+    {
+        return $this->process($user, $request, $id, false, true);
+    }
+    private function process(Utilisateur $user, Request $request, int $id, bool $preview, bool $paid = false): array
+    {
+        $a = $this->context->selectedAgency($user, $request); $this->authorize($a, 'customer'); $d = $this->payload($request, $preview, $paid); $this->authorize($a, $d['initiator']);
+        if (($preview || $paid) && !$a->allows('report.financial_view')) throw new AccessDeniedHttpException('Financial review permission is required.');
+        return $this->em->wrapInTransaction(function () use ($a, $user, $d, $id, $preview, $paid): array {
             $this->em->refresh($user, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($a->bureau, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($a->membership, LockMode::PESSIMISTIC_WRITE);
             $assignment = $this->em->getRepository(AgencyMembership::class)->findOneBy(['membership' => $a->membership, 'bureau' => $a->bureau]); if ($assignment) $this->em->refresh($assignment, LockMode::PESSIMISTIC_WRITE);
             $current = $this->resolver->resolve($user, $a->membership->getCompany()->getId(), $a->bureau->getId()); $this->authorize($current, $d['initiator']);
-            if ($preview && !$current->allows('report.financial_view')) throw new AccessDeniedHttpException('Financial review permission is required.');
+            if (($preview || $paid) && !$current->allows('report.financial_view')) throw new AccessDeniedHttpException('Financial review permission is required.');
             $r = $this->em->getRepository(Reservation::class)->createQueryBuilder('r')->select('r', 'v', 'c')->innerJoin('r.voiture', 'v')->innerJoin('r.client', 'c')
                 ->where('r.id = :id AND r.deletedAt IS NULL AND v.bureau = :agency AND v.deletedAt IS NULL AND c.bureau = :agency AND c.deletedAt IS NULL')
                 ->andWhere('(r.bureau IS NULL OR r.bureau = :agency)')->setParameter('id', $id)->setParameter('agency', $current->bureau)->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
@@ -70,15 +80,15 @@ final class WorkspaceRentalCancellation
             if ($existing) {
                 if ($preview) throw new ConflictHttpException('This request is already cancelled; review its retained evidence.');
                 $this->em->refresh($existing, LockMode::PESSIMISTIC_WRITE);
-                if ($existing->matchesScope($current->membership->getCompany()->getId(), $current->bureau->getId()) && $existing->matches($d) && $r->getReservationStatus() === 'annulee'
+                if ($existing->isPaidSettlement() === $paid && (!$paid || $this->canonical($existing->reviewedSettlement()) === $this->canonical($d['reviewedSettlement'])) && $existing->matchesScope($current->membership->getCompany()->getId(), $current->bureau->getId()) && $existing->matches($d) && $r->getReservationStatus() === 'annulee'
                     && $r->getWorkspaceDraftVersion() === $existing->getSourceVersion() + 1 && $r->getTotal() === '0.00') return $existing->data();
                 throw new ConflictHttpException('Cancellation already exists; reload its current workflow.');
             }
             $db = $this->em->getConnection();
             if ($r->getWorkspaceDraftVersion() === null || $r->getWorkspaceDraftVersion() !== $d['expectedVersion'] || !in_array($r->getReservationStatus(), ['pending', 'confirmed'], true)) throw new ConflictHttpException('Use the current pre-delivery workspace cancellation workflow.');
-            if (!$preview && (WorkspacePricingMoney::cents($r->getMontantPaye() ?? '0.00', false) !== 0 || $db->fetchOne('SELECT id FROM paiement WHERE reservation_id = ? LIMIT 1 FOR UPDATE', [$id]))) throw new ConflictHttpException('Payment history requires financial cancellation/refund review.');
+            if (!$preview && !$paid && (WorkspacePricingMoney::cents($r->getMontantPaye() ?? '0.00', false) !== 0 || $db->fetchOne('SELECT id FROM paiement WHERE reservation_id = ? LIMIT 1 FOR UPDATE', [$id]))) throw new ConflictHttpException('Payment history requires financial cancellation/refund review.');
             foreach (['vehicle_delivery', 'vehicle_return_inspection'] as $table) if ($db->fetchOne('SELECT id FROM '.$table.' WHERE reservation_id = ? LIMIT 1 FOR UPDATE', [$id])) throw new ConflictHttpException('Delivery/return evidence requires the operational termination workflow.');
-            if ($preview && $r->getReservationStatus() !== 'confirmed') throw new ConflictHttpException('Financial cancellation preview requires a confirmed agreement.');
+            if (($preview || $paid) && $r->getReservationStatus() !== 'confirmed') throw new ConflictHttpException('Financial cancellation preview requires a confirmed agreement.');
             $price = $this->prices->current($r, $current, true); $confirmation = null;
             if ($r->getReservationStatus() === 'confirmed') {
                 $confirmation = $this->em->getRepository(RentalConfirmation::class)->createQueryBuilder('x')->where('x.reservation = :r')->setParameter('r', $r)->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
@@ -103,6 +113,27 @@ final class WorkspaceRentalCancellation
                 }
             }
             $assessment = $this->fees->assess($confirmation ? $price->getSnapshot() : null, $d['initiator']);
+            if ($paid) {
+                $history = $this->history->review($r, $current);
+                if ($history['collectedCents'] <= 0) throw new ConflictHttpException('A reconciled positive workspace advance is required.');
+                $ids = array_values(array_unique(array_column($history['payments'], 'accountId'))); sort($ids);
+                $accounts = $this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->where('a.id IN (:ids) AND a.bureau = :agency AND a.companyId = :company')->setParameter('ids', $ids)
+                    ->setParameter('agency', $current->bureau)->setParameter('company', $current->membership->getCompany()->getId())->orderBy('a.id', 'ASC')->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getResult();
+                if (count($accounts) !== count($ids)) throw new ConflictHttpException('Review the scoped receiving accounts.');
+                foreach ($accounts as $account) $this->em->refresh($account, LockMode::PESSIMISTIC_WRITE);
+                $this->ledger->balances($accounts, $current, true);
+                $fee = WorkspacePricingMoney::cents($assessment['calculatedFee'], false); $collected = $history['collectedCents'];
+                $reviewed = ['reservationId' => $id, 'requestVersion' => $r->getWorkspaceDraftVersion(), 'initiator' => $d['initiator'], 'currency' => 'MAD',
+                    'acceptedPriceId' => $price->getId(), 'confirmationId' => $confirmation->getId(), 'originalAgreedTotal' => $r->getTotal(),
+                    'originalCollectedAmount' => WorkspacePricingMoney::format($collected), 'calculatedFee' => $assessment['calculatedFee'],
+                    'retainedFromAdvance' => WorkspacePricingMoney::format(min($fee, $collected)), 'amountToRefund' => WorkspacePricingMoney::format(max(0, $collected - $fee)),
+                    'feeDifferencePendingReview' => WorkspacePricingMoney::format(max(0, $fee - $collected)), 'feePolicy' => $assessment['policy'], 'payments' => $history['payments'],
+                    'cancellationExecutionAvailable' => true, 'refundExecutionAvailable' => false, 'cancellationRecorded' => false, 'cashRefundRecorded' => false, 'feeDebtPosted' => false];
+                if ($preview) return $reviewed;
+                if ($this->canonical($d['reviewedSettlement']) !== $this->canonical($reviewed)) throw new ConflictHttpException('The reviewed settlement changed; preview again before cancelling.');
+                $assessment += ['paidSettlement' => true, 'reviewedSettlement' => $reviewed];
+                $assessment['financialReviewRequired'] = $reviewed['amountToRefund'] !== '0.00' || $reviewed['feeDifferencePendingReview'] !== '0.00';
+            }
             if ($preview) {
                 $payments = $db->fetchAllAssociative('SELECT id, montant, statut, deleted_at FROM paiement WHERE reservation_id = ? ORDER BY id FOR UPDATE', [$id]);
                 return ['reservationId' => $id, 'requestVersion' => $r->getWorkspaceDraftVersion(), 'initiator' => $d['initiator'],
@@ -115,5 +146,10 @@ final class WorkspaceRentalCancellation
             $this->em->persist($proof); $r->recordWorkspaceCancellation($proof); $r->setTotal('0.00'); $this->em->flush(); $this->lifecycle->cancelWorkspace($r, $proof);
             return $proof->data();
         });
+    }
+    private function canonical(array $value): array
+    {
+        foreach ($value as &$item) if (is_array($item)) $item = $this->canonical($item);
+        unset($item); if (!array_is_list($value)) ksort($value); return $value;
     }
 }

@@ -11,6 +11,16 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class RentalCancellationController extends AbstractController
 {
+    #[Route('/api/reservation/{id}/paid-cancellation-preview', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['POST'])]
+    public function paidPreview(int $id, Request $request, WorkspaceRentalCancellation $service): JsonResponse
+    {
+        $r = $this->json($service->paidPreview($this->getUser(), $request, $id)); $r->headers->set('Cache-Control', 'private, no-store'); return $r;
+    }
+    #[Route('/api/reservation/{id}/cancel-paid', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['POST'])]
+    public function cancelPaid(int $id, Request $request, WorkspaceRentalCancellation $service): JsonResponse
+    {
+        $r = $this->json($service->cancelPaid($this->getUser(), $request, $id)); $r->headers->set('Cache-Control', 'private, no-store'); return $r;
+    }
     #[Route('/api/reservation/{id}/cancellation-fee-decision', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['POST'])]
     public function decideFee(int $id, Request $request, WorkspaceCancellationFeeDecision $service): JsonResponse
     {

@@ -88,3 +88,9 @@ and separate fee debt in scoped customer reads. This applies to retained unpaid
 confirmed cancellations only; paid cancellation/refunds and fee collection or
 post-approval correction remain pending. Earlier limits describe the original
 increment.
+
+
+Increment 2.22 adds [reviewed paid cancellation](phase-2-paid-cancellation.md)
+for positive, fully scoped collections. It retains the exact refund due and fee
+difference without moving funds. Actual refunds and paid-fee decisions remain
+pending; earlier limits describe the original increment.

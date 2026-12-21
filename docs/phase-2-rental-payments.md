@@ -98,3 +98,9 @@ unchanged. No remote push or production deployment occurred.
 Logs: `/workspace/phase-2-logs/rental-payments-focused.log`, `rental-payments-full.log`,
 `rental-payments-dev-migration.log`, `rental-payments-dev-schema.log`,
 `rental-payments-dev-container.log`.
+
+
+Increment 2.22 adds [reviewed paid cancellation](phase-2-paid-cancellation.md)
+for positive, fully scoped collections. It retains the exact refund due and fee
+difference without moving funds. Actual refunds and paid-fee decisions remain
+pending; earlier limits describe the original increment.
