@@ -98,3 +98,9 @@ Logs: `/workspace/phase-2-logs/rental-confirmation-final-focused.log`,
 `rental-confirmation-full.log`, `rental-confirmation-dev-start.log`,
 `rental-confirmation-dev-migration.log`, `rental-confirmation-dev-schema.log`,
 `rental-confirmation-dev-container.log`.
+
+
+Increment 2.17 adds a scoped unpaid pre-delivery cancellation path and frozen
+optional fee assessment; see [rental cancellation](phase-2-rental-cancellation.md).
+Paid cancellation/refunds and fee approval/posting remain pending. Earlier limits
+in this document describe its original increment.

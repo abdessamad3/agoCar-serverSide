@@ -5,6 +5,7 @@ namespace App\Fleet;
 use App\Doctrine\ReservationStatusWriteGuard;
 use App\Entity\Reservation;
 use App\Entity\RentalConfirmation;
+use App\Entity\RentalCancellation;
 use App\Fleet\Exception\InvalidReservationTransitionException;
 use App\Service\ActivityLogService;
 use Doctrine\ORM\EntityManagerInterface;
@@ -98,6 +99,18 @@ class ReservationLifecycleManager
         $reservation->setWorkspaceDraftVersion($proof->getSourceVersion() + 1);
         $this->apply($reservation, 'confirmed', ['confirmationId' => $proof->getId(), 'sourceVersion' => $proof->getSourceVersion(),
             'requestVersion' => $reservation->getWorkspaceDraftVersion(), 'actorUserId' => $proof->data()['actorUserId']]);
+    }
+
+    public function cancelWorkspace(Reservation $reservation, RentalCancellation $proof): void
+    {
+        if (!$this->em->getConnection()->isTransactionActive() || !$this->em->contains($proof) || $proof->getId() === null
+            || $proof->getReservationId() !== $reservation->getId() || $reservation->getReservationStatus() !== $proof->getOriginalStatus()
+            || !in_array($reservation->getReservationStatus(), ['pending', 'confirmed'], true) || $reservation->getWorkspaceDraftVersion() !== $proof->getSourceVersion()) {
+            throw new \LogicException('A locked workspace request and persisted cancellation evidence are required.');
+        }
+        $reservation->setWorkspaceDraftVersion($proof->getSourceVersion() + 1);
+        $this->apply($reservation, 'annulee', ['cancellationId' => $proof->getId(), 'sourceVersion' => $proof->getSourceVersion(),
+            'requestVersion' => $reservation->getWorkspaceDraftVersion(), 'actorUserId' => $proof->data()['actorUserId'], 'feePendingReview' => $proof->data()['feePendingReview']]);
     }
 
     private function apply(Reservation $reservation, string $toStatus, array $logContext): void

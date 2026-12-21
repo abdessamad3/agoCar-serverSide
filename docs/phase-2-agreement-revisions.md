@@ -86,3 +86,9 @@ its normal scoped draft-editor permissions apply until new terms are accepted.
 History does not authorize reusing old customer approval or bypassing confirmation.
 Original V3 specification and frontend source are unchanged. No remote push or
 production deployment is part of this increment.
+
+
+Increment 2.17 adds a scoped unpaid pre-delivery cancellation path and frozen
+optional fee assessment; see [rental cancellation](phase-2-rental-cancellation.md).
+Paid cancellation/refunds and fee approval/posting remain pending. Earlier limits
+in this document describe its original increment.

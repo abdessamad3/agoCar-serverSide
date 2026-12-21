@@ -71,7 +71,8 @@ final class WorkspaceRentalPolicies
             'agencyVersion' => $agency?->getVersion() ?? 0, 'platformValues' => $raw['platformValues'], 'companyOverrides' => $raw['companyValues'],
             'agencyOverrides' => $agency?->getValues() ?? [], 'editableBounds' => $bounds, 'inactiveOverrides' => $inactive,
             'status' => 'partially_integrated', 'enforcedIn' => ['preparationMinutes' => ['fleet_period_filter', 'pending_request_write', 'confirmation'],
-                'minimumRentalDays' => ['price_acceptance', 'confirmation'], 'minimumAdvanceHours' => ['price_acceptance', 'confirmation']]];
+                'minimumRentalDays' => ['price_acceptance', 'confirmation'], 'minimumAdvanceHours' => ['price_acceptance', 'confirmation'],
+                'cancellationRulesEnabled' => ['accepted_agreement_snapshot', 'cancellation_fee_review'], 'cancellationFeeType' => ['accepted_agreement_snapshot', 'cancellation_fee_review'], 'cancellationFeeValue' => ['accepted_agreement_snapshot', 'cancellation_fee_review']]];
     }
     /** Internal booking review: caller must lock/revalidate the workspace first. */
     public function lockedPricingSnapshot(WorkspaceAccess $access): array

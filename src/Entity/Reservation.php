@@ -50,6 +50,15 @@ class Reservation
         $this->workspaceConfirmation = $confirmation;
     }
 
+    #[ORM\OneToOne(mappedBy: 'reservation', targetEntity: RentalCancellation::class)]
+    private ?RentalCancellation $workspaceCancellation = null;
+    public function getWorkspaceCancellation(): ?RentalCancellation { return $this->workspaceCancellation; }
+    public function recordWorkspaceCancellation(RentalCancellation $proof): void
+    {
+        if ($this->workspaceCancellation !== null) throw new \LogicException('The cancellation cannot be replaced.');
+        $this->workspaceCancellation = $proof;
+    }
+
     public const PAYMENT_UNPAID   = 'unpaid';
     public const PAYMENT_PARTIAL  = 'partial';
     public const PAYMENT_PAID     = 'paid';

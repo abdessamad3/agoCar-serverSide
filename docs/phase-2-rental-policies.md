@@ -101,3 +101,9 @@ rental-policies-full.log, rental-policies-corrected-focused.log,
 rental-policies-dev-migration.log, rental-policies-dev-schema.log and
 rental-policies-dev-container.log. Frontend source remains unchanged. No remote
 push, production deployment or global/plan policy rollout was performed.
+
+
+Increment 2.17 adds a scoped unpaid pre-delivery cancellation path and frozen
+optional fee assessment; see [rental cancellation](phase-2-rental-cancellation.md).
+Paid cancellation/refunds and fee approval/posting remain pending. Earlier limits
+in this document describe its original increment.

@@ -82,7 +82,7 @@ final class WorkspaceOperationalReads
         // Inconsistent cross-agency customer/bureau links must never expose identity
         // through a vehicle-scoped reservation, including counts and search results.
         return $this->em->getRepository(Reservation::class)->createQueryBuilder('r')->select('r', 'v', 'c')
-            ->innerJoin('r.voiture', 'v')->leftJoin('r.client', 'c')->leftJoin('r.priceAcceptance', 'acceptedPrice')->addSelect('acceptedPrice')->leftJoin('r.workspaceConfirmation', 'confirmation')->addSelect('confirmation')
+            ->innerJoin('r.voiture', 'v')->leftJoin('r.client', 'c')->leftJoin('r.priceAcceptance', 'acceptedPrice')->addSelect('acceptedPrice')->leftJoin('r.workspaceConfirmation', 'confirmation')->addSelect('confirmation')->leftJoin('r.workspaceCancellation', 'cancellation')->addSelect('cancellation')
             ->where('v.bureau = :agency')->andWhere('(r.bureau IS NULL OR r.bureau = :agency)')
             ->andWhere('(r.client IS NULL OR (c.bureau = :agency AND c.deletedAt IS NULL))')
             ->setParameter('agency', $access->bureau);
@@ -127,13 +127,14 @@ final class WorkspaceOperationalReads
         $client = $r->getClient(); $canCustomer = $access->allows('customer.view'); $canMoney = $access->allows('report.financial_view') && ($r->getWorkspaceDraftVersion() === null || $r->getWorkspaceConfirmation() !== null);
         $canQuote = $r->getWorkspaceDraftVersion() !== null && ($access->allows('report.financial_view')
             || ($access->allows('customer.view') && $access->allows('vehicle.view') && ($access->allows('rental.create') || $access->allows('rental.update'))));
-        $accepted = $r->getPriceAcceptance(); $confirmation = $r->getWorkspaceConfirmation();
+        $accepted = $r->getPriceAcceptance(); $confirmation = $r->getWorkspaceConfirmation(); $cancellation = $r->getWorkspaceCancellation();
         $canAccepted = $accepted?->getReservationId() === $r->getId() && $accepted?->matchesScope($access->membership->getCompany()->getId(), $access->bureau->getId()) && $canQuote && $canCustomer && $access->allows('vehicle.view') && $access->allows('pricing.view') && $access->allows('policy.view');
         return ['id' => $r->getId(), 'draftVersion' => $r->getWorkspaceDraftVersion(),
-            'pricingStatus' => $confirmation ? 'confirmed' : ($accepted ? 'accepted_pending_confirmation' : ($r->getWorkspaceDraftVersion() !== null ? 'review_required' : 'legacy_record')),
+            'pricingStatus' => $cancellation ? 'cancelled' : ($confirmation ? 'confirmed' : ($accepted ? 'accepted_pending_confirmation' : ($r->getWorkspaceDraftVersion() !== null ? 'review_required' : 'legacy_record'))),
+            ...($cancellation && $canQuote && $canCustomer && $access->allows('vehicle.view') && $access->allows('pricing.view') && $access->allows('policy.view') && $cancellation->matchesScope($access->membership->getCompany()->getId(), $access->bureau->getId()) ? ['cancellation' => $cancellation->data()] : []),
             ...($confirmation && $canAccepted && $confirmation->matchesScope($access->membership->getCompany()->getId(), $access->bureau->getId()) ? ['confirmation' => $confirmation->data()] : []),
             ...($accepted && $canAccepted ? ['acceptedPrice' => $detail ? $accepted->data() : $accepted->summary()] : []),
-            ...($canQuote && !$accepted
+            ...($canQuote && !$accepted && !$cancellation
                 ? ['provisionalPricing' => WorkspaceReservationDrafts::quote($r->getPrixParJour(), $r->getDateDebut(), $r->getDateFin())] : []), 'client' => $canCustomer && $client ? ['id' => $client->getId(), 'nom' => $client->getNom(),
                 'prenom' => $client->getPrenom(), 'telephone' => $client->getTelephone()] : null,
             'voiture' => $access->allows('vehicle.view') ? ['id' => $r->getVoiture()->getId(), 'marque' => $r->getVoiture()->getMarque(),
