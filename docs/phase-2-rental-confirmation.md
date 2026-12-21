@@ -1,5 +1,9 @@
 # Phase 2.14 — explicit scoped rental confirmation (verified)
 
+[Increment 2.15](phase-2-rental-alternatives.md) adds advisory alternatives and
+price differences; changing accepted agreements still needs its revision workflow.
+
+
 POST `/api/reservation/{id}/confirm` requires expectedVersion, acceptedPriceId,
 customerDecisionId and a reason (1–1,000 characters). It confirms only an owned,
 workspace-managed pending request with an accepted agreement and current customer
