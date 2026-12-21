@@ -7,7 +7,7 @@ namespace App\Entity;
 use Doctrine\ORM\Mapping as ORM;
 
 /** One explicit, retained decision. Collection/correction requires a separate workflow. */
-#[ORM\Entity(readOnly: true)]
+#[ORM\Entity]
 class RentalCancellationFeeDecision
 {
     #[ORM\Id, ORM\GeneratedValue, ORM\Column]
@@ -35,6 +35,20 @@ class RentalCancellationFeeDecision
         $this->assessedAmount = $assessedAmount; $this->approvedAmount = $data['action'] === 'approve' ? $assessedAmount : '0.00';
         $this->decidedAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
     }
+    #[ORM\Column(type:'decimal',precision:10,scale:2,options:['default'=>'0.00'])]
+    private string $collectedAmount='0.00';
+    public function getCollectedAmount(): string{return $this->collectedAmount;}
+    public function getOutstandingAmount(): string
+    {
+        $approved=\App\Service\WorkspacePricingMoney::cents($this->approvedAmount,false);$collected=\App\Service\WorkspacePricingMoney::cents($this->collectedAmount,false);
+        if($collected>$approved)throw new \LogicException('Fee collection balance requires reconciliation.');return \App\Service\WorkspacePricingMoney::format($approved-$collected);
+    }
+    public function recordCollection(CancellationFeePayment $p): void
+    {
+        $amount=\App\Service\WorkspacePricingMoney::cents($p->getAmount(),false);
+        if($p->getId()===null||$p->getDecisionId()!==$this->id||$amount<=0||$amount>\App\Service\WorkspacePricingMoney::cents($this->getOutstandingAmount(),false)||$p->getOutstandingAfterCollection()!==\App\Service\WorkspacePricingMoney::format(\App\Service\WorkspacePricingMoney::cents($this->getOutstandingAmount(),false)-$amount))throw new \LogicException('A persisted eligible fee collection is required.');
+        $this->collectedAmount=\App\Service\WorkspacePricingMoney::format(\App\Service\WorkspacePricingMoney::cents($this->collectedAmount,false)+$amount);
+    }
     public function getId(): ?int { return $this->id; }
     public function getAssessedAmount(): string { return $this->assessedAmount; }
     public function getApprovedAmount(): string { return $this->approvedAmount; }
@@ -57,7 +71,7 @@ class RentalCancellationFeeDecision
             'actorUserId' => $this->actorUserId, 'action' => $this->action, 'reason' => $this->reason,
             'sourceVersion' => $this->sourceVersion, 'requestVersion' => $this->sourceVersion + 1,
             'assessedAmount' => $this->assessedAmount, 'approvedAmount' => $this->approvedAmount,
-            'outstandingFeeDebt' => $this->approvedAmount, 'feePendingReview' => '0.00', 'financialReviewRequired' => false,
+            'outstandingFeeDebt' => $this->getOutstandingAmount(), 'collectedFeeAmount' => $this->collectedAmount, 'feePendingReview' => '0.00', 'financialReviewRequired' => false,
             'feeDebtPosted' => $this->approvedAmount !== '0.00', 'cashRefundRecorded' => false,
             'decidedAt' => $this->decidedAt->format(DATE_ATOM),
             'basis' => $this->cancellation->isPaidSettlement() ? 'difference_after_advance' : 'unpaid_fee',

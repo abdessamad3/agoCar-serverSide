@@ -184,6 +184,12 @@ final class WorkspaceCancellationFeeDecisionTest extends ApiTestCase
         $this->httpClient->request('GET','/api/reservation/'.$s['r']->getId());$this->assertResponseIsSuccessful();$this->assertSame($action==='approve'?'cancellation_fee_due':'cancelled_settled',$this->body()['paymentStatus']);
     }
     public static function feeIncomeActions(): iterable {yield ['approve','500.00','0.00'];yield ['waive','0.00','500.00'];}
+    public function testUnpaidApprovedFeeCanBeCollectedWithoutCreatingRentalPrincipalPayment(): void
+    {
+        $s=$this->scope();$this->decide($s);$this->assertResponseIsSuccessful();$decision=$this->body()['id'];$this->post('/api/financial-accounts',['requestKey'=>'unpaid-fee-cash-001','name'=>'Cash','kind'=>'cash','openingAmount'=>'1000.00','openedAt'=>'2026-01-01T00:00:00Z','reason'=>'Existing funds']);$this->assertResponseIsSuccessful();$account=$this->body()['id'];
+        $this->post('/api/reservation/'.$s['r']->getId().'/cancellation-fee-payments',['expectedVersion'=>6,'feeDecisionId'=>$decision,'requestKey'=>'unpaid-fee-receipt','accountId'=>$account,'amount'=>'500.00','receivedAt'=>gmdate('Y-m-d\TH:i:s\Z'),'reason'=>'Actual full fee payment']);$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['outstandingAfterCollection']);$this->assertSame('0.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement WHERE reservation_id=?',[$s['r']->getId()]));
+        $this->httpClient->request('GET','/api/client/debtors');$this->assertResponseIsSuccessful();$this->assertSame([],$this->data());$this->httpClient->request('GET','/api/workspaces/cancellation-fees');$this->assertSame('500.00',$this->body()['summary']['recognizedFeeIncome']);$this->httpClient->request('GET','/api/financial-accounts/'.$account);$this->assertSame('1500.00',$this->body()['recordedBalance']);
+    }
     public function testDowngradeCannotDiscardFeeDecisions(): void
     {
         $s=$this->scope();$this->decide($s);$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261221152529.php';$m=new \DoctrineMigrations\Version20261221152529($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$m->down(new \Doctrine\DBAL\Schema\Schema());

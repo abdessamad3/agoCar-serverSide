@@ -144,7 +144,7 @@ final class WorkspaceOperationalReads
             'reservationStatus' => $r->getReservationStatus(), 'amountsVisible' => $canMoney, 'customerDetailsVisible' => $canCustomer,
             ...($canCustomer ? ['lieuLivraison' => $r->getLieuLivraison(), 'lieuRetour' => $r->getLieuRetour()] : []),
             ...($canMoney ? ['total' => $r->getTotal(), 'montantPaye' => $r->getMontantPaye(),
-                'prixParJour' => $r->getPrixParJour(), 'paymentStatus' => $cancellation ? ($cancellation->data()['feeDebtPosted'] ? 'cancellation_fee_due' : ($cancellation->data()['financialReviewRequired'] ? 'cancellation_settlement_pending' : 'cancelled_settled')) : $r->getPaymentStatus()] : [])];
+                'prixParJour' => $r->getPrixParJour(), 'paymentStatus' => $cancellation ? ($cancellation->data()['outstandingFeeDebt'] !== '0.00' ? 'cancellation_fee_due' : ($cancellation->data()['financialReviewRequired'] ? 'cancellation_settlement_pending' : 'cancelled_settled')) : $r->getPaymentStatus()] : [])];
     }
 
     private function page(QueryBuilder $qb, string $alias, Request $request, callable $serialize): array

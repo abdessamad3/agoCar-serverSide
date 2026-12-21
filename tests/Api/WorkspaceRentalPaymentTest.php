@@ -420,6 +420,114 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
     {
         yield [['from'=>'2026-01-01T00:00:00Z']];yield [['from'=>'2026-01-01','to'=>'2026-02-01']];yield [['from'=>'2026-02-30T00:00:00Z','to'=>'2026-03-01T00:00:00Z']];yield [['from'=>'2026-02-01T00:00:00Z','to'=>'2026-02-01T00:00:00Z']];
     }
+    private function prepareFeeCollection(string $action='approve'): array
+    {
+        $s=$this->prepareRefund('500.00');$this->paidFeeDecision($s,$action);$this->assertResponseIsSuccessful();return $s+['feeDecisionId'=>$this->body()['id'],'feeReceivedAt'=>gmdate('Y-m-d\TH:i:s\Z')];
+    }
+    private function feeCollectionPayload(array $s,array $extra=[]): array
+    {
+        return array_replace(['expectedVersion'=>7,'feeDecisionId'=>$s['feeDecisionId'],'requestKey'=>'fee-collection-0001','accountId'=>$s['cash'],'amount'=>'100.00','receivedAt'=>$s['feeReceivedAt'],'reason'=>'Actual approved fee payment received'],$extra);
+    }
+    private function collectFee(array $s,array $extra=[]): void{$this->post('/api/reservation/'.$s['r']->getId().'/cancellation-fee-payments',$this->feeCollectionPayload($s,$extra));}
+    public function testFeeCollectionsReduceDebtAcrossCashAndBankWithoutNewIncomeOrRentalPrincipal(): void
+    {
+        $s=$this->prepareFeeCollection();$this->collectFee($s);$this->assertResponseIsSuccessful();$first=$this->body();$this->assertSame('100.00',$first['outstandingAfterCollection']);$this->assertSame('0.00',$first['newFeeIncome']);
+        $this->httpClient->request('GET','/api/client/debtors');$this->assertResponseIsSuccessful();$this->assertSame(100.0,(float)$this->data()[0]['outstandingDebt']);$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId());$this->assertSame('cancellation_fee_due',$this->body()['paymentStatus']);
+        $this->collectFee($s,['expectedVersion'=>8,'requestKey'=>'fee-collection-0002','accountId'=>$s['bank']]);$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['outstandingAfterCollection']);
+        $this->collectFee($s);$this->assertResponseIsSuccessful();$this->assertSame($first,$this->body());$this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM cancellation_fee_payment'));$this->assertSame(3,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement WHERE reservation_id=?',[$s['r']->getId()]));
+        $this->assertSame('300.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));$this->assertSame('200.00',$this->db()->fetchOne('SELECT collected_amount FROM rental_cancellation_fee_decision WHERE id=?',[$s['feeDecisionId']]));
+        foreach([[$s['cash'],'1400.00'],[$s['bank'],'3100.00']] as [$account,$amount]){$this->httpClient->request('GET','/api/financial-accounts/'.$account);$this->assertResponseIsSuccessful();$this->assertSame($amount,$this->body()['recordedBalance']);}
+        $this->httpClient->request('GET','/api/client/debtors');$this->assertSame([],$this->data());$this->httpClient->request('GET','/api/client?hasDebt=true');$this->assertSame([],$this->data());$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId());$this->assertSame('cancelled_settled',$this->body()['paymentStatus']);$this->assertSame('0.00',$this->body()['cancellation']['outstandingFeeDebt']);
+        $this->httpClient->request('GET','/api/workspaces/cancellation-fees');$this->assertResponseIsSuccessful();$this->assertSame('500.00',$this->body()['summary']['recognizedFeeIncome']);$this->assertSame(2,$this->body()['meta']['total']);
+        $this->pay($s);$this->assertResponseIsSuccessful();$this->assertSame(3,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));
+        $this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/cancellation-fee-payments?limit=1');$this->assertResponseIsSuccessful();$this->assertCount(1,$this->data());$this->assertSame('0.00',$this->body()['outstandingFeeDebt']);$this->assertSame('200.00',$this->body()['collectedFeeAmount']);$this->assertSame(9,$this->body()['requestVersion']);$this->assertSame(2,$this->body()['meta']['total']);
+    }
+    public function testEmployeeCanCollectApprovedFeeWithoutApprovalOrBankBalanceAuthority(): void
+    {
+        $s=$this->prepareFeeCollection();$this->db()->update('company_membership',['owner'=>0],['id'=>$s['member']->getId()]);$this->db()->update('agency_membership',['roles'=>json_encode(['employee'])],['id'=>$s['assignment']->getId()]);$this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseStatusCodeSame(403);
+        $this->collectFee($s);$this->assertResponseIsSuccessful();$this->assertArrayNotHasKey('recordedBalance',$this->body());$this->paidFeeDecision($s);$this->assertResponseStatusCodeSame(403);
+    }
+    public function testFeeCollectionRetryAndRevocationCannotCollectTwice(): void
+    {
+        $s=$this->prepareFeeCollection();$this->collectFee($s);$this->assertResponseIsSuccessful();$proof=$this->body();$audit=(int)$this->db()->fetchOne('SELECT COUNT(*) FROM activity_log');$this->collectFee($s,['amount'=>'100']);$this->assertResponseIsSuccessful();$this->assertSame($proof,$this->body());$this->assertSame($audit,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM activity_log'));
+        $this->collectFee($s,['reason'=>'Different actual receipt']);$this->assertResponseStatusCodeSame(409);$this->db()->update('agency_membership',['denied_permissions'=>json_encode(['payment.record'])],['id'=>$s['assignment']->getId()]);$this->collectFee($s);$this->assertResponseStatusCodeSame(403);
+    }
+    #[DataProvider('badFeeCollectionPayloads')]
+    public function testFeeCollectionInputCannotInventScopeOrExcessCredit(array $extra,int $status): void
+    {
+        $s=$this->prepareFeeCollection();$this->collectFee($s,$extra);$this->assertResponseStatusCodeSame($status);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM cancellation_fee_payment'));
+    }
+    public static function badFeeCollectionPayloads(): iterable
+    {
+        yield [['amount'=>'0.00'],422];yield [['amount'=>'-1.00'],422];yield [['amount'=>1.5],422];yield [['amount'=>'1.001'],422];yield [['amount'=>'201.00'],409];yield [['expectedVersion'=>6],409];yield [['feeDecisionId'=>999999],409];yield [['feeDecisionId'=>'1'],422];yield [['collectedAmount'=>'0.00'],422];yield [['companyId'=>1],422];yield [['receivedAt'=>'2999-01-01T10:00:00Z'],422];yield [['receivedAt'=>'2026-01-01T10:00:00Z'],409];yield [['requestKey'=>'x'],422];yield [['reason'=>''],422];
+    }
+    public function testMissingVersionAndOtherAgencyAccountCannotCollectFee(): void
+    {
+        $s=$this->prepareFeeCollection();$d=$this->feeCollectionPayload($s);unset($d['expectedVersion']);$this->post('/api/reservation/'.$s['r']->getId().'/cancellation-fee-payments',$d);$this->assertResponseStatusCodeSame(428);$this->collectFee($s,['accountId'=>$s['otherAccount']]);$this->assertResponseStatusCodeSame(404);
+        $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['otherAgency']->getId());$this->collectFee($s);$this->assertResponseStatusCodeSame(404);
+    }
+    public function testWaivedFeeCannotBeCollected(): void
+    {
+        $s=$this->prepareFeeCollection('waive');$this->collectFee($s);$this->assertResponseStatusCodeSame(409);
+    }
+    #[DataProvider('feeCollectionRights')]
+    public function testFeeCollectionDenialsBlockMoney(string $permission): void
+    {
+        $s=$this->prepareFeeCollection();$this->db()->update('agency_membership',['denied_permissions'=>json_encode([$permission])],['id'=>$s['assignment']->getId()]);$this->collectFee($s);$this->assertResponseStatusCodeSame(403);
+    }
+    public static function feeCollectionRights(): iterable {foreach(['payment.record','rental.view','customer.view','vehicle.view','pricing.view','policy.view'] as $p)yield [$p];}
+    #[DataProvider('badFeeCollectionHistory')]
+    public function testFeeCollectionRejectsInconsistentProjectionOrLinkedEvidence(string $kind): void
+    {
+        $s=$this->prepareFeeCollection();$this->collectFee($s);$this->assertResponseIsSuccessful();$p=$this->body();
+        if($kind==='cache')$this->db()->update('rental_cancellation_fee_decision',['collected_amount'=>'0.00'],['id'=>$s['feeDecisionId']]);
+        elseif($kind==='ledger')$this->db()->update('financial_account_entry',['amount'=>'99.00'],['id'=>$p['ledgerEntryId']]);
+        else $this->db()->update('paiement',['reservation_id'=>$s['r']->getId()],['id'=>$p['paymentId']]);
+        $this->collectFee($s,['expectedVersion'=>8,'requestKey'=>'second-fee-receipt']);$this->assertResponseStatusCodeSame(409);$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/cancellation-fee-payments');$this->assertResponseStatusCodeSame(409);
+    }
+    public static function badFeeCollectionHistory(): iterable {yield ['cache'];yield ['ledger'];yield ['principal_link'];}
+    public function testFeeCollectionAuditFailureRestoresProjectionSourceVersionAndMoney(): void
+    {
+        $s=$this->prepareFeeCollection();$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$entries=(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry');$em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $e):void{foreach($e->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $x)if($x instanceof ActivityLog)throw new \RuntimeException('Audit unavailable');}});
+        $request=Request::create('/fee-payments','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($this->feeCollectionPayload($s)));
+        try{self::getContainer()->get(\App\Service\WorkspaceCancellationFeePayments::class)->record($user,$request,$s['r']->getId());$this->fail('Audit ignored');}catch(\RuntimeException $e){$this->assertSame('Audit unavailable',$e->getMessage());}
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM cancellation_fee_payment'));$this->assertSame('0.00',$this->db()->fetchOne('SELECT collected_amount FROM rental_cancellation_fee_decision WHERE id=?',[$s['feeDecisionId']]));$this->assertSame(7,(int)$this->db()->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['r']->getId()]));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame($entries,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));
+    }
+    public function testFeePaymentDowngradeCannotDiscardActualCollection(): void
+    {
+        $s=$this->prepareFeeCollection();$this->collectFee($s);$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261221214636.php';$migration=new \DoctrineMigrations\Version20261221214636($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$migration->down(new \Doctrine\DBAL\Schema\Schema());
+    }
+    #[DataProvider('feeCollectionConcurrency')]
+    public function testCommittedFeeCollectionCacheVersionAndAuthorityWinAgainstOlderSnapshot(string $kind): void
+    {
+        $s=$this->prepareFeeCollection();$first=$this->db();$second=\Doctrine\DBAL\DriverManager::getConnection($first->getParams());\App\Tests\Support\TestDatabaseGuard::assertSafe($second,'test');$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$first->beginTransaction();
+        try{
+            $this->assertSame(7,(int)$first->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['r']->getId()]));$this->assertSame('0.00',$first->fetchOne('SELECT collected_amount FROM rental_cancellation_fee_decision WHERE id=?',[$s['feeDecisionId']]));$second->beginTransaction();
+            if($kind==='revocation')$second->update('company_membership',['active'=>0],['id'=>$s['member']->getId()]);
+            else{
+                $d=$this->feeCollectionPayload($s);$date=(new \DateTimeImmutable($d['receivedAt']))->format('Y-m-d H:i:s');$second->insert('paiement',['montant'=>'100.00','statut'=>'payee','date_paiement'=>$date,'cree_au'=>$date]);$payment=(int)$second->lastInsertId();
+                $second->insert('financial_account_entry',['account_id'=>$s['cash'],'company_id'=>$s['company']->getId(),'bureau_id'=>$s['agency']->getId(),'entry_key'=>'fee-payment:'.$payment,'kind'=>'cancellation_fee_payment','amount'=>'100.00','occurred_at'=>$date,'recorded_at'=>$date,'actor_user_id'=>$s['user']->getId(),'reason'=>$d['reason']]);$entry=(int)$second->lastInsertId();
+                $second->insert('cancellation_fee_payment',['decision_id'=>$s['feeDecisionId'],'payment_id'=>$payment,'ledger_entry_id'=>$entry,'account_id'=>$s['cash'],'company_id'=>$s['company']->getId(),'bureau_id'=>$s['agency']->getId(),'client_id'=>$s['client']->getId(),'vehicle_id'=>$s['car']->getId(),'actor_user_id'=>$s['user']->getId(),'source_version'=>7,'request_key'=>$kind==='retry'?$d['requestKey']:'other-committed-fee','amount'=>'100.00','outstanding_after_collection'=>'100.00','received_at'=>$date,'recorded_at'=>$date,'reason'=>$d['reason']]);
+                $second->update('rental_cancellation_fee_decision',['collected_amount'=>'100.00'],['id'=>$s['feeDecisionId']]);$second->update('reservation',['workspace_draft_version'=>8],['id'=>$s['r']->getId()]);
+            }
+            $second->commit();$this->assertSame(7,(int)$first->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['r']->getId()]));$request=Request::create('/fee-payments','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($this->feeCollectionPayload($s)));
+            try{$result=self::getContainer()->get(\App\Service\WorkspaceCancellationFeePayments::class)->record($user,$request,$s['r']->getId());if($kind!=='retry')$this->fail('Committed state ignored');$this->assertSame($payment,$result['paymentId']);}
+            catch(\Symfony\Component\HttpKernel\Exception\ConflictHttpException $e){if($kind!=='stale')throw $e;$this->assertStringContainsString('current source version',$e->getMessage());}
+            catch(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException $e){if($kind!=='revocation')throw $e;$this->assertNotSame('',$e->getMessage());}
+        }finally{while($first->isTransactionActive())$first->rollBack();$second->close();}
+        $this->assertSame($kind==='revocation'?0:1,(int)$first->fetchOne('SELECT COUNT(*) FROM cancellation_fee_payment'));
+    }
+    public static function feeCollectionConcurrency(): iterable {yield ['retry'];yield ['stale'];yield ['revocation'];}
+    public function testArchivedFeeDebtorAndInternalVehicleTransferDoNotMoveCollectionToAnotherAgency(): void
+    {
+        $s=$this->prepareFeeCollection();$this->db()->update('client',['deleted_at'=>'2026-01-01'],['id'=>$s['client']->getId()]);$this->db()->update('voiture',['bureau_id'=>$s['otherAgency']->getId()],['id'=>$s['car']->getId()]);$this->collectFee($s);$this->assertResponseIsSuccessful();
+        $this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/cancellation-fee-payments');$this->assertResponseIsSuccessful();$this->assertSame('100.00',$this->body()['outstandingFeeDebt']);$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['otherAgency']->getId());$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/cancellation-fee-payments');$this->assertResponseStatusCodeSame(404);
+    }
+    public function testSamePersistedFeeCollectionCannotAdvanceDecisionProjectionTwice(): void
+    {
+        $s=$this->prepareFeeCollection();$this->collectFee($s);$this->assertResponseIsSuccessful();$em=self::getContainer()->get('doctrine')->getManager();$p=$em->find(\App\Entity\CancellationFeePayment::class,$this->body()['id']);$d=$em->find(\App\Entity\RentalCancellationFeeDecision::class,$s['feeDecisionId']);
+        try{$d->recordCollection($p);$this->fail('Same collection applied twice');}catch(\LogicException $e){$this->assertStringContainsString('persisted eligible fee collection',$e->getMessage());}$this->assertSame('100.00',$d->getCollectedAmount());
+    }
     public function testAuditFailureRollsBackPaymentEntryReceiptAndPaidCache(): void
     {
         $s=$this->scope();$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$entries=(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry');

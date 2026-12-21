@@ -132,7 +132,7 @@ class ReservationRepository extends ServiceEntityRepository
         return $this->getEntityManager()->createQueryBuilder()->from(RentalCancellationFeeDecision::class, 'feeDecision')
             ->innerJoin('feeDecision.cancellation', 'feeCancellation')->innerJoin('feeCancellation.reservation', 'feeReservation')
             ->innerJoin('feeReservation.voiture', 'feeVehicle')->innerJoin('feeReservation.client', 'feeClient')->innerJoin('feeVehicle.bureau', 'feeAgency')
-            ->where("feeDecision.action = 'approve' AND feeDecision.approvedAmount > 0")
+            ->where("feeDecision.action = 'approve' AND feeDecision.approvedAmount > feeDecision.collectedAmount")
             ->andWhere("feeReservation.reservationStatus = 'annulee' AND feeReservation.total = 0 AND feeReservation.deletedAt IS NULL")
             ->andWhere('feeVehicle.deletedAt IS NULL AND feeClient.deletedAt IS NULL')
             ->andWhere('feeDecision.clientId = feeClient.id AND feeDecision.vehicleId = feeVehicle.id')
@@ -148,7 +148,7 @@ class ReservationRepository extends ServiceEntityRepository
     {
         if (!$clientIds) return [];
         $rows = $this->cancellationFeeDebtQuery($bureauId)
-            ->select('IDENTITY(feeReservation.client) AS clientId', 'SUM(feeDecision.approvedAmount) AS amount')
+            ->select('IDENTITY(feeReservation.client) AS clientId', 'SUM(feeDecision.approvedAmount - feeDecision.collectedAmount) AS amount')
             ->andWhere('feeReservation.client IN (:feeClientIds)')->setParameter('feeClientIds', $clientIds)
             ->groupBy('feeReservation.client')->getQuery()->getArrayResult();
         $result = [];

@@ -32,7 +32,7 @@ final class SetupClientCommandTest extends KernelTestCase
 
         $this->db->executeStatement('SET FOREIGN_KEY_CHECKS=0');
         try {
-            foreach (['refund_receipt_access', 'rental_refund', 'rental_payment_receipt', 'financial_account_entry', 'financial_account', 'rental_cancellation_fee_decision', 'rental_cancellation', 'rental_agreement_revision', 'rental_confirmation', 'rental_follow_up', 'rental_price_acceptance', 'rental_policy_change', 'agency_rental_policy', 'rental_policy', 'workspace_access_change', 'agency_membership', 'company_membership', 'utilisateur', 'bureau', 'company', 'parametres', 'conditions_contrat'] as $t) {
+            foreach (['cancellation_fee_payment', 'refund_receipt_access', 'rental_refund', 'rental_payment_receipt', 'financial_account_entry', 'financial_account', 'rental_cancellation_fee_decision', 'rental_cancellation', 'rental_agreement_revision', 'rental_confirmation', 'rental_follow_up', 'rental_price_acceptance', 'rental_policy_change', 'agency_rental_policy', 'rental_policy', 'workspace_access_change', 'agency_membership', 'company_membership', 'utilisateur', 'bureau', 'company', 'parametres', 'conditions_contrat'] as $t) {
                 $this->db->executeStatement("TRUNCATE TABLE `$t`");
             }
             $this->db->executeStatement('INSERT INTO workspace_mode_state (id, enabled, activated_at) VALUES (1, 0, NULL) ON DUPLICATE KEY UPDATE enabled = 0, activated_at = NULL');

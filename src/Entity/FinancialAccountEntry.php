@@ -40,12 +40,16 @@ class FinancialAccountEntry
         if($payment->getId()===null||$payment->getMontant()===null||\App\Service\WorkspacePricingMoney::cents($payment->getMontant())>=0)throw new \LogicException('A persisted negative refund payment is required.');
         $entry=new self($account,$actor);$entry->entryKey='refund:'.$payment->getId();$entry->kind='rental_refund';$entry->amount=$payment->getMontant();$entry->occurredAt=$payment->getDatePaiement();$entry->reason=$reason;return $entry;
     }
+    public static function cancellationFeePayment(FinancialAccount $account,Paiement $payment,int $actor,string $reason): self
+    {
+        $entry=self::rentalPayment($account,$payment,$actor,$reason);$entry->entryKey='fee-payment:'.$payment->getId();$entry->kind='cancellation_fee_payment';return $entry;
+    }
     public function getId(): ?int { return $this->id; }
     public function data(): array
     {
         return ['id' => $this->id, 'accountId' => $this->account->getId(), 'kind' => $this->kind, 'amount' => $this->amount,
             'occurredAt' => $this->occurredAt->format(DATE_ATOM), 'recordedAt' => $this->recordedAt->format(DATE_ATOM),
             'actorUserId' => $this->actorUserId, 'agencyId' => $this->bureauId, 'reason' => $this->reason,
-            'affectsRentalRevenue' => false, 'customerPaymentRecorded' => $this->kind === 'rental_payment', 'customerRefundRecorded' => $this->kind === 'rental_refund'];
+            'affectsRentalRevenue' => false, 'customerPaymentRecorded' => $this->kind === 'rental_payment', 'customerRefundRecorded' => $this->kind === 'rental_refund', 'cancellationFeePaymentRecorded' => $this->kind === 'cancellation_fee_payment'];
     }
 }

@@ -95,3 +95,12 @@ original V3 unchanged; no remote push or production deployment occurred.
 Logs: `/workspace/phase-2-logs/paid-fee-income-focused.log`,
 `paid-fee-income-status.log`, `paid-fee-income-full.log`,
 `paid-fee-income-dev-schema.log`, `paid-fee-income-dev-container.log`.
+
+## Subsequent increment 2.25
+
+Partial/full collection of approved cancellation fees is implemented separately
+in [the fee-payment increment](phase-2-cancellation-fee-payments.md). Collections
+reduce the remaining fee receivable and increase recorded cash/bank funds without
+changing rental principal payments or recognizing the fee income again. Original
+approval terms remain retained; correction/refund and customer-credit allocation
+are still separate pending workflows.

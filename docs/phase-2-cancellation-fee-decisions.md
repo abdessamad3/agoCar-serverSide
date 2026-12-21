@@ -101,3 +101,12 @@ Only the remaining difference becomes approved debt or is waived; retained
 advance fees are counted once. Earlier unpaid-only/recognition limits describe
 the original increment. Fee collection, correction and full financial integration
 remain pending.
+
+## Subsequent increment 2.25
+
+Partial/full collection of approved cancellation fees is implemented separately
+in [the fee-payment increment](phase-2-cancellation-fee-payments.md). Collections
+reduce the remaining fee receivable and increase recorded cash/bank funds without
+changing rental principal payments or recognizing the fee income again. Original
+approval terms remain retained; correction/refund and customer-credit allocation
+are still separate pending workflows.
