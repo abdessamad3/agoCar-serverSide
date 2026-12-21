@@ -20,6 +20,8 @@ final class FinancialAccountController extends AbstractController
     public function open(Request $request, WorkspaceFinancialAccounts $service): JsonResponse { return $this->response($service->open($this->getUser(), $request)); }
     #[Route('', methods: ['GET'])]
     public function listing(Request $request, WorkspaceFinancialAccounts $service): JsonResponse { return $this->response($service->listing($this->getUser(), $request)); }
+    #[Route('/refund-options', methods: ['GET'])]
+    public function refundOptions(Request $request, WorkspaceFinancialAccounts $service): JsonResponse { return $this->response($service->refundOptions($this->getUser(), $request)); }
     #[Route('/receiving-options', methods: ['GET'])]
     public function receivingOptions(Request $request, WorkspaceFinancialAccounts $service): JsonResponse { return $this->response($service->receivingOptions($this->getUser(), $request)); }
     #[Route('/{id}', requirements: ['id'=>'[1-9][0-9]{0,9}'], methods: ['GET'])]

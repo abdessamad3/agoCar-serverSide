@@ -82,7 +82,7 @@ final class WorkspaceOperationalReads
         // Inconsistent cross-agency customer/bureau links must never expose identity
         // through a vehicle-scoped reservation, including counts and search results.
         return $this->em->getRepository(Reservation::class)->createQueryBuilder('r')->select('r', 'v', 'c')
-            ->innerJoin('r.voiture', 'v')->leftJoin('r.client', 'c')->leftJoin('r.priceAcceptance', 'acceptedPrice')->addSelect('acceptedPrice')->leftJoin('r.workspaceConfirmation', 'confirmation')->addSelect('confirmation')->leftJoin('r.workspaceCancellation', 'cancellation')->addSelect('cancellation')->leftJoin('cancellation.feeDecision', 'feeDecision')->addSelect('feeDecision')
+            ->innerJoin('r.voiture', 'v')->leftJoin('r.client', 'c')->leftJoin('r.priceAcceptance', 'acceptedPrice')->addSelect('acceptedPrice')->leftJoin('r.workspaceConfirmation', 'confirmation')->addSelect('confirmation')->leftJoin('r.workspaceCancellation', 'cancellation')->addSelect('cancellation')->leftJoin('cancellation.feeDecision', 'feeDecision')->addSelect('feeDecision')->leftJoin('cancellation.refund', 'refund')->addSelect('refund')
             ->where('v.bureau = :agency')->andWhere('(r.bureau IS NULL OR r.bureau = :agency)')
             ->andWhere('(r.client IS NULL OR (c.bureau = :agency AND c.deletedAt IS NULL))')
             ->setParameter('agency', $access->bureau);

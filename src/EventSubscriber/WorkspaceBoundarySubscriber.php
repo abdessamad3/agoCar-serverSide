@@ -16,6 +16,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
 {
     private const CONVERTED = [
+        \App\Controller\Api\RentalRefundController::class => ['record', 'printReceipt'],
         \App\Controller\Api\RentalPaymentController::class => ['record'],
         \App\Controller\Api\FinancialAccountController::class => ['open'],
         \App\Controller\Api\RentalCancellationController::class => ['cancel', 'preview', 'decideFee', 'paidPreview', 'cancelPaid'],
@@ -33,8 +34,9 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
         \App\Controller\Api\ErrorLogController::class => ['reportClientError'],
     ];
     private const READ_DIRECTORIES = [
+        \App\Controller\Api\RentalRefundController::class => ['show', 'receiptHistory'],
         \App\Controller\Api\RentalPaymentController::class => ['listing'],
-        \App\Controller\Api\FinancialAccountController::class => ['listing', 'show', 'entries', 'receivingOptions'],
+        \App\Controller\Api\FinancialAccountController::class => ['listing', 'show', 'entries', 'receivingOptions', 'refundOptions'],
         \App\Controller\Api\RentalAgreementRevisionController::class => ['prices', 'price', 'revisions'],
         \App\Controller\Api\RentalAlternativeController::class => ['listing'],
         \App\Controller\Api\RentalFollowUpController::class => ['listing'],

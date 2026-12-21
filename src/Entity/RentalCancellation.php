@@ -39,6 +39,13 @@ class RentalCancellation
         if ($this->feeDecision !== null) throw new \LogicException('The retained fee decision cannot be replaced.');
         $this->feeDecision = $decision;
     }
+    #[ORM\OneToOne(mappedBy:'cancellation',targetEntity:RentalRefund::class)]
+    private ?RentalRefund $refund=null;
+    public function getRefund(): ?RentalRefund{return $this->refund;}
+    public function recordRefund(RentalRefund $refund): void
+    {
+        if($this->refund!==null)throw new \LogicException('The actual refund cannot be replaced.');$this->refund=$refund;
+    }
     public function isPaidSettlement(): bool { return ($this->assessment['paidSettlement'] ?? false) === true; }
     public function reviewedSettlement(): array { return $this->assessment['reviewedSettlement'] ?? []; }
     public function getId(): ?int { return $this->id; }
@@ -49,12 +56,13 @@ class RentalCancellation
     public function matches(array $d): bool { return $this->sourceVersion === $d['expectedVersion'] && $this->initiator === $d['initiator'] && $this->reason === $d['reason']; }
     public function data(): array
     {
+        $refunded=$this->refund && $this->refund->matchesScope($this->companyId,$this->bureauId) && $this->isPaidSettlement() && $this->refund->getAmount()===$this->reviewedSettlement()['amountToRefund'];
         return ['id' => $this->id, 'reservationId' => $this->reservation->getId(), 'status' => 'cancelled', 'actorUserId' => $this->actorUserId,
             'sourceVersion' => $this->sourceVersion, 'requestVersion' => $this->sourceVersion + 1, 'initiator' => $this->initiator, 'reason' => $this->reason,
             'cancelledAt' => $this->cancelledAt->format(DATE_ATOM), 'originalStatus' => $this->originalStatus, 'originalPostedTotal' => $this->originalPostedTotal,
             'acceptedPriceId' => $this->acceptedPrice?->getId(), 'confirmationId' => $this->confirmation?->getId(), 'calculatedFee' => $this->assessment['calculatedFee'],
-            'feePendingReview' => $this->isPaidSettlement() ? $this->reviewedSettlement()['feeDifferencePendingReview'] : $this->assessment['calculatedFee'], 'financialReviewRequired' => $this->assessment['financialReviewRequired'],
-            'feeDebtPosted' => false, 'amountToRefund' => $this->isPaidSettlement() ? $this->reviewedSettlement()['amountToRefund'] : '0.00', 'cashRefundRecorded' => false,
-            ...($this->isPaidSettlement() ? ['paidSettlement' => true, 'originalCollectedAmount' => $this->reviewedSettlement()['originalCollectedAmount'], 'retainedFromAdvance' => $this->reviewedSettlement()['retainedFromAdvance'], 'refundStatus' => $this->reviewedSettlement()['amountToRefund'] === '0.00' ? 'none_due' : 'due', 'reviewedSettlement' => $this->reviewedSettlement()] : [])];
+            'feePendingReview' => $this->isPaidSettlement() ? $this->reviewedSettlement()['feeDifferencePendingReview'] : $this->assessment['calculatedFee'], 'financialReviewRequired' => $refunded ? $this->reviewedSettlement()['feeDifferencePendingReview'] !== '0.00' : $this->assessment['financialReviewRequired'],
+            'feeDebtPosted' => false, 'amountToRefund' => $refunded ? '0.00' : ($this->isPaidSettlement() ? $this->reviewedSettlement()['amountToRefund'] : '0.00'), 'cashRefundRecorded' => (bool)$refunded,
+            ...($this->isPaidSettlement() ? ['paidSettlement' => true, 'originalCollectedAmount' => $this->reviewedSettlement()['originalCollectedAmount'], 'retainedFromAdvance' => $this->reviewedSettlement()['retainedFromAdvance'], 'refundStatus' => $refunded ? 'refunded' : ($this->reviewedSettlement()['amountToRefund'] === '0.00' ? 'none_due' : 'due'), 'reviewedSettlement' => $this->reviewedSettlement()] : []), ...($refunded ? ['refundId'=>$this->refund->getId(),'refundedAmount'=>$this->refund->getAmount()] : [])];
     }
 }

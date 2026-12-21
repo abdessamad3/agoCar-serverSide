@@ -22,12 +22,17 @@ final class FinancialAccountLedger
             SUM(CASE WHEN e.kind='opening_balance' AND e.entry_key='opening' THEN 1 ELSE 0 END) AS openings,
             SUM(CASE WHEN e.kind='opening_balance' AND e.entry_key='opening' THEN e.amount ELSE 0 END) AS opening_amount,
             SUM(CASE WHEN e.company_id<>a.company_id OR e.bureau_id<>a.bureau_id THEN 1
-                WHEN e.kind='opening_balance' AND e.entry_key='opening' AND rp.id IS NULL AND e.occurred_at=a.opened_at THEN 0
+                WHEN e.kind='opening_balance' AND e.entry_key='opening' AND rp.id IS NULL AND rf.id IS NULL AND e.occurred_at=a.opened_at THEN 0
                 WHEN e.kind='rental_payment' AND rp.id IS NOT NULL AND rp.account_id=a.id AND rp.company_id=a.company_id AND rp.bureau_id=a.bureau_id
                     AND rp.amount=e.amount AND p.montant=e.amount AND rp.received_at=e.occurred_at AND p.date_paiement=rp.received_at AND e.amount>0 AND p.statut='payee' AND p.deleted_at IS NULL AND p.credit_id IS NULL
-                    AND p.reservation_id=rp.reservation_id AND e.entry_key=CONCAT('payment:',p.id) THEN 0 ELSE 1 END) AS invalid
+                    AND p.reservation_id=rp.reservation_id AND e.entry_key=CONCAT('payment:',p.id) THEN 0
+                WHEN e.kind='rental_refund' AND rf.id IS NOT NULL AND rp.id IS NULL AND rf.account_id=a.id AND rf.company_id=a.company_id AND rf.bureau_id=a.bureau_id
+                    AND -rf.amount=e.amount AND outgoing.montant=e.amount AND e.amount<0 AND outgoing.statut='payee' AND outgoing.deleted_at IS NULL AND outgoing.credit_id IS NULL
+                    AND outgoing.date_paiement=rf.refunded_at AND e.occurred_at=rf.refunded_at AND outgoing.reservation_id=cancelled.reservation_id AND e.entry_key=CONCAT('refund:',outgoing.id)
+                    THEN 0 ELSE 1 END) AS invalid
             FROM financial_account_entry e JOIN financial_account a ON a.id=e.account_id
             LEFT JOIN rental_payment_receipt rp ON rp.ledger_entry_id=e.id LEFT JOIN paiement p ON p.id=rp.payment_id
+            LEFT JOIN rental_refund rf ON rf.ledger_entry_id=e.id LEFT JOIN paiement outgoing ON outgoing.id=rf.payment_id LEFT JOIN rental_cancellation cancelled ON cancelled.id=rf.cancellation_id
             WHERE e.account_id IN (?) GROUP BY e.account_id".($lock?' FOR UPDATE':'');
         $rows=$db->fetchAllAssociative($sql,[$ids],[ArrayParameterType::INTEGER]);$result=[];$opening=[];
         foreach($rows as $row){

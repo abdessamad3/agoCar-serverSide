@@ -209,6 +209,144 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         try{self::getContainer()->get(\App\Service\WorkspaceRentalCancellation::class)->cancelPaid($user,$request,$s['r']->getId());$this->fail('Audit ignored');}catch(\RuntimeException $e){$this->assertSame('Audit unavailable',$e->getMessage());}
         $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_cancellation'));$this->assertSame(['total'=>'600.00','montant_paye'=>'300.00','workspace_draft_version'=>5,'reservation_status'=>'confirmed'],$this->db()->fetchAssociative('SELECT total,montant_paye,workspace_draft_version,reservation_status FROM reservation WHERE id=?',[$s['r']->getId()]));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));
     }
+    private function prepareRefund(string $fee='0.00'): array
+    {
+        $s=$this->scope('manager',$fee);$this->pay($s);$this->assertResponseIsSuccessful();$review=$this->paidReview($s);$this->cancelPaid($s,$review);$this->assertResponseIsSuccessful();$c=$this->body();
+        $this->db()->update('company_membership',['owner'=>1],['id'=>$s['member']->getId()]);$manager=self::getContainer()->get('doctrine')->getManager();$manager->refresh($manager->find(\App\Entity\CompanyMembership::class,$s['member']->getId()));return $s+['cancelId'=>$c['id'],'due'=>$c['amountToRefund'],'refundedAt'=>gmdate('Y-m-d\TH:i:s\Z')];
+    }
+    private function refundPayload(array $s,array $extra=[]): array
+    {
+        return array_replace(['expectedVersion'=>6,'cancellationId'=>$s['cancelId'],'requestKey'=>'actual-refund-0001','accountId'=>$s['cash'],'amount'=>$s['due'],'refundedAt'=>$s['refundedAt'],'reason'=>'Funds handed back to customer','confirmedActualRefund'=>true],$extra);
+    }
+    private function actualRefund(array $s,array $extra=[]): void{$this->post('/api/reservation/'.$s['r']->getId().'/refunds',$this->refundPayload($s,$extra));}
+    private function receipt(array $s,int $refundId,array $extra=[]): void{$this->post('/api/reservation/'.$s['r']->getId().'/refund-receipt',array_replace(['refundId'=>$refundId],$extra));}
+    #[DataProvider('actualRefundAmounts')]
+    public function testActualRefundUpdatesOnlyOutgoingAccountAndNetPaidCache(string $fee,string $amount,string $net,string $channel): void
+    {
+        $s=$this->prepareRefund($fee);$account=$channel==='cash'?$s['cash']:$s['bank'];$original=$this->db()->fetchOne('SELECT assessment FROM rental_cancellation WHERE id=?',[$s['cancelId']]);
+        $this->actualRefund($s,['accountId'=>$account]);$this->assertResponseIsSuccessful();$refund=$this->body();$this->assertSame($amount,$refund['amount']);$this->assertTrue($refund['cashRefundRecorded']);$this->assertTrue($refund['receiptReady']);$this->assertSame('0.00',$refund['remainingRefundDue']);$this->assertSame(7,$refund['requestVersion']);
+        $this->assertSame($net,$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));$this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame('-'.$amount,$this->db()->fetchOne('SELECT montant FROM paiement WHERE montant<0'));
+        $this->assertSame($original,$this->db()->fetchOne('SELECT assessment FROM rental_cancellation WHERE id=?',[$s['cancelId']]));
+        $this->httpClient->request('GET','/api/financial-accounts/'.$account);$this->assertResponseIsSuccessful();$expected=($channel==='cash'?130000:300000)-\App\Service\WorkspacePricingMoney::cents($amount,false);$this->assertSame(\App\Service\WorkspacePricingMoney::format($expected),$this->body()['recordedBalance']);
+        $this->httpClient->request('GET','/api/reservation/'.$s['r']->getId());$this->assertResponseIsSuccessful();$this->assertSame('refunded',$this->body()['cancellation']['refundStatus']);$this->assertSame('0.00',$this->body()['cancellation']['amountToRefund']);$this->assertTrue($this->body()['cancellation']['cashRefundRecorded']);$this->assertSame('cancelled_settled',$this->body()['paymentStatus']);
+        $this->pay($s);$this->assertResponseIsSuccessful();$this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->httpClient->request('GET','/api/client/debtors');$this->assertResponseIsSuccessful();$this->assertSame([],$this->data());
+    }
+    public static function actualRefundAmounts(): iterable {yield ['0.00','300.00','0.00','cash'];yield ['100.00','200.00','100.00','cash'];yield ['0.00','300.00','0.00','bank'];}
+    public function testActualRefundRetryNeverDuplicatesFundsReceiptOrAudit(): void
+    {
+        $s=$this->prepareRefund();$this->actualRefund($s);$this->assertResponseIsSuccessful();$first=$this->body();$audit=(int)$this->db()->fetchOne('SELECT COUNT(*) FROM activity_log');$this->actualRefund($s);$this->assertResponseIsSuccessful();$this->assertSame($first,$this->body());$this->assertSame($audit,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM activity_log'));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_refund'));
+        $this->actualRefund($s,['requestKey'=>'different-refund-001']);$this->assertResponseStatusCodeSame(409);$this->actualRefund($s,['reason'=>'Different reason']);$this->assertResponseStatusCodeSame(409);
+        $this->db()->update('agency_membership',['denied_permissions'=>json_encode(['payment.refund'])],['id'=>$s['assignment']->getId()]);$this->actualRefund($s);$this->assertResponseStatusCodeSame(403);
+    }
+    public function testCancellationAuthorityDoesNotGrantRefundAndRefundDoesNotNeedCancellationAuthority(): void
+    {
+        $s=$this->prepareRefund();$this->db()->update('company_membership',['owner'=>0],['id'=>$s['member']->getId()]);$this->actualRefund($s);$this->assertResponseStatusCodeSame(403);
+        $this->db()->update('agency_membership',['roles'=>json_encode(['employee']),'allowed_permissions'=>json_encode(['payment.refund']),'denied_permissions'=>json_encode(['rental.cancel','rental.cancel_confirmed'])],['id'=>$s['assignment']->getId()]);
+        $this->httpClient->request('GET','/api/financial-accounts/refund-options');$this->assertResponseIsSuccessful();$this->assertSame(['id','name','kind'],array_keys($this->data()[0]));$this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseStatusCodeSame(403);
+        $this->actualRefund($s);$this->assertResponseIsSuccessful();
+    }
+    public function testReceiptIssuanceAndPdfRequestsDoNotRecordRefundAgainAndRespectDefaultLimit(): void
+    {
+        $s=$this->prepareRefund();$this->actualRefund($s);$this->assertResponseIsSuccessful();$id=$this->body()['id'];$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/refund');$this->assertResponseIsSuccessful();$this->assertSame(0,$this->body()['receiptRequests']);
+        $this->receipt($s,$id);$this->assertResponseIsSuccessful();$this->assertSame('application/pdf',$this->httpClient->getResponse()->headers->get('Content-Type'));$this->assertStringStartsWith('%PDF-',$this->httpClient->getResponse()->getContent());$this->assertStringContainsString('no-store',$this->httpClient->getResponse()->headers->get('Cache-Control'));
+        $this->receipt($s,$id);$this->assertResponseStatusCodeSame(403);$this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['receipt.extra_copy'])],['id'=>$s['assignment']->getId()]);$this->receipt($s,$id);$this->assertResponseStatusCodeSame(422);$this->receipt($s,$id,['reason'=>'Owner requested another copy']);$this->assertResponseIsSuccessful();
+        $this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM refund_receipt_access'));$this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame(7,(int)$this->db()->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['r']->getId()]));
+    }
+    #[DataProvider('printLimits')]
+    public function testPlatformPrintLimitIsLiveAndDoesNotChangeIssuedReceipt(int $limit,int $requests): void
+    {
+        $s=$this->prepareRefund();$this->actualRefund($s);$this->assertResponseIsSuccessful();$id=$this->body()['id'];$snapshot=$this->db()->fetchOne('SELECT receipt_snapshot FROM rental_refund WHERE id=?',[$id]);
+        $this->db()->insert('rental_policy',['company_id'=>$s['company']->getId(),'platform_values'=>json_encode(['refundReceiptPrintLimit'=>$limit]),'company_values'=>'[]','delegation'=>null,'version'=>1]);
+        for($i=0;$i<$requests;$i++){$this->receipt($s,$id);$this->assertResponseIsSuccessful();}
+        if($limit!==-1){$this->receipt($s,$id);$this->assertResponseStatusCodeSame(403);}
+        $this->assertSame($requests,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM refund_receipt_access'));$this->assertSame($snapshot,$this->db()->fetchOne('SELECT receipt_snapshot FROM rental_refund WHERE id=?',[$id]));
+        $this->httpClient->request('PUT','/api/workspaces/rental-policy',server:['CONTENT_TYPE'=>'application/json'],content:'{"scope":"company","expectedVersion":1,"values":{"refundReceiptPrintLimit":5}}');$this->assertResponseStatusCodeSame(403);
+    }
+    public static function printLimits(): iterable {yield [2,2];yield [-1,3];}
+    #[DataProvider('badRefundPayloads')]
+    public function testActualRefundRequiresStrictActualConfirmationAndExactDue(array $extra,int $status): void
+    {
+        $s=$this->prepareRefund();$this->actualRefund($s,$extra);$this->assertResponseStatusCodeSame($status);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_refund'));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));
+    }
+    public static function badRefundPayloads(): iterable
+    {
+        yield [['confirmedActualRefund'=>false],422];yield [['confirmedActualRefund'=>1],422];yield [['amount'=>'100.00'],409];yield [['amount'=>'301.00'],409];yield [['amount'=>'-1.00'],422];yield [['amount'=>'1.001'],422];yield [['expectedVersion'=>5],409];yield [['expectedVersion'=>'6'],422];yield [['reason'=>''],422];yield [['refundedAt'=>'2999-01-01T10:00:00Z'],422];yield [['refundedAt'=>'2026-01-01T10:00:00Z'],409];yield [['requestKey'=>'x'],422];yield [['companyId'=>1],422];
+    }
+    public function testNoDueWrongAccountAndMissingVersionCannotCreateRefund(): void
+    {
+        $s=$this->prepareRefund('500.00');$this->actualRefund($s,['amount'=>'1.00']);$this->assertResponseStatusCodeSame(409);
+        $d=$this->refundPayload($s,['amount'=>'1.00']);unset($d['expectedVersion']);$this->post('/api/reservation/'.$s['r']->getId().'/refunds',$d);$this->assertResponseStatusCodeSame(428);
+    }
+    public function testRefundCannotUseAnotherAgencyOrInsufficientAccountFunds(): void
+    {
+        $s=$this->prepareRefund();$this->actualRefund($s,['accountId'=>$s['otherAccount']]);$this->assertResponseStatusCodeSame(404);
+        $this->post('/api/financial-accounts',['requestKey'=>'unfunded-bank-0001','name'=>'Unfunded bank','kind'=>'bank','openedAt'=>'2026-01-01T00:00:00Z','reason'=>'No existing funds']);$this->assertResponseIsSuccessful();$empty=$this->body()['id'];$this->actualRefund($s,['accountId'=>$empty]);$this->assertResponseStatusCodeSame(409);
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_refund'));
+    }
+    public function testArchivedCustomerAndTransferredVehicleRetainOriginalAgencyRefundObligation(): void
+    {
+        $s=$this->prepareRefund();$this->db()->update('client',['deleted_at'=>'2026-01-01'],['id'=>$s['client']->getId()]);$this->db()->update('voiture',['bureau_id'=>$s['otherAgency']->getId()],['id'=>$s['car']->getId()]);$this->actualRefund($s);$this->assertResponseIsSuccessful();
+        $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['otherAgency']->getId());$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/refund');$this->assertResponseStatusCodeSame(404);
+        $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['agency']->getId());$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/refund');$this->assertResponseIsSuccessful();
+    }
+    public function testRefundAuditFailureRollsBackAllFinancialEffectsAndReceipt(): void
+    {
+        $s=$this->prepareRefund();$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$entries=(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry');
+        $em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $e):void{foreach($e->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $x)if($x instanceof ActivityLog)throw new \RuntimeException('Audit unavailable');}});
+        $request=Request::create('/refunds','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($this->refundPayload($s)));
+        try{self::getContainer()->get(\App\Service\WorkspaceRentalRefunds::class)->record($user,$request,$s['r']->getId());$this->fail('Audit ignored');}catch(\RuntimeException $e){$this->assertSame('Audit unavailable',$e->getMessage());}
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_refund'));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame($entries,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));$this->assertSame('300.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));
+    }
+    public function testReceiptAuditFailureDoesNotConsumePrintLimitOrChangeRefund(): void
+    {
+        $s=$this->prepareRefund();$this->actualRefund($s);$this->assertResponseIsSuccessful();$id=$this->body()['id'];$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());
+        $em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $e):void{foreach($e->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $x)if($x instanceof ActivityLog)throw new \RuntimeException('Audit unavailable');}});
+        $request=Request::create('/refund-receipt','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode(['refundId'=>$id]));
+        try{self::getContainer()->get(\App\Service\WorkspaceRentalRefunds::class)->printReceipt($user,$request,$s['r']->getId());$this->fail('Audit ignored');}catch(\RuntimeException $e){$this->assertSame('Audit unavailable',$e->getMessage());}
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM refund_receipt_access'));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_refund'));$this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));
+    }
+    public function testRefundDowngradeCannotDiscardFinancialHistory(): void
+    {
+        $s=$this->prepareRefund();$this->actualRefund($s);$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261221184217.php';
+        $m=new \DoctrineMigrations\Version20261221184217($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$m->down(new \Doctrine\DBAL\Schema\Schema());
+    }
+    #[DataProvider('refundConcurrentBlockers')]
+    public function testActualRefundRechecksCommittedVersionAndRevocationAgainstOldSnapshot(string $kind): void
+    {
+        $s=$this->prepareRefund();$first=$this->db();$second=\Doctrine\DBAL\DriverManager::getConnection($first->getParams());\App\Tests\Support\TestDatabaseGuard::assertSafe($second,'test');$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$first->beginTransaction();
+        try{
+            $this->assertSame(6,(int)$first->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['r']->getId()]));$second->beginTransaction();
+            if($kind==='version')$second->update('reservation',['workspace_draft_version'=>7],['id'=>$s['r']->getId()]);else $second->update('company_membership',['active'=>0],['id'=>$s['member']->getId()]);$second->commit();
+            $this->assertSame(6,(int)$first->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['r']->getId()]));$request=Request::create('/refunds','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($this->refundPayload($s)));
+            try{self::getContainer()->get(\App\Service\WorkspaceRentalRefunds::class)->record($user,$request,$s['r']->getId());$this->fail('Committed blocker ignored');}
+            catch(\Symfony\Component\HttpKernel\Exception\ConflictHttpException $e){if($kind!=='version')throw $e;$this->assertStringContainsString('current full outstanding',$e->getMessage());}
+            catch(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException $e){if($kind!=='revocation')throw $e;$this->assertNotSame('',$e->getMessage());}
+        }finally{while($first->isTransactionActive())$first->rollBack();$second->close();}
+        $this->assertSame(0,(int)$first->fetchOne('SELECT COUNT(*) FROM rental_refund'));
+    }
+    public static function refundConcurrentBlockers(): iterable {yield ['version'];yield ['revocation'];}
+    public function testCommittedReceiptRequestConsumesLimitEvenUnderOlderSnapshot(): void
+    {
+        $s=$this->prepareRefund();$this->actualRefund($s);$this->assertResponseIsSuccessful();$refund=$this->body()['id'];$first=$this->db();$second=\Doctrine\DBAL\DriverManager::getConnection($first->getParams());\App\Tests\Support\TestDatabaseGuard::assertSafe($second,'test');$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$first->beginTransaction();
+        try{
+            $this->assertSame(0,(int)$first->fetchOne('SELECT COUNT(*) FROM refund_receipt_access'));$second->insert('refund_receipt_access',['refund_id'=>$refund,'actor_user_id'=>$s['user']->getId(),'company_id'=>$s['company']->getId(),'bureau_id'=>$s['agency']->getId(),'print_limit'=>1,'extra_copy'=>0,'requested_at'=>'2026-12-21 12:00:00']);$this->assertSame(0,(int)$first->fetchOne('SELECT COUNT(*) FROM refund_receipt_access'));
+            $request=Request::create('/refund-receipt','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode(['refundId'=>$refund]));
+            try{self::getContainer()->get(\App\Service\WorkspaceRentalRefunds::class)->printReceipt($user,$request,$s['r']->getId());$this->fail('Committed copy was missed');}catch(\Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException $e){$this->assertStringContainsString('Additional receipt copy',$e->getMessage());}
+        }finally{while($first->isTransactionActive())$first->rollBack();$second->close();}
+        $this->assertSame(1,(int)$first->fetchOne('SELECT COUNT(*) FROM refund_receipt_access'));
+    }
+    #[DataProvider('actualRefundPermissions')]
+    public function testEveryActualRefundPermissionDenialPreventsOutgoingMoney(string $permission): void
+    {
+        $s=$this->prepareRefund();$this->db()->update('agency_membership',['denied_permissions'=>json_encode([$permission])],['id'=>$s['assignment']->getId()]);$this->actualRefund($s);$this->assertResponseStatusCodeSame(403);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_refund'));
+    }
+    public static function actualRefundPermissions(): iterable {foreach(['payment.refund','rental.view','customer.view','vehicle.view','pricing.view','policy.view'] as $p)yield [$p];}
+    public function testRefundReceiptHistoryShowsWhoRequestedEachCopyInsideOriginalScope(): void
+    {
+        $s=$this->prepareRefund();$this->actualRefund($s);$this->assertResponseIsSuccessful();$id=$this->body()['id'];$this->receipt($s,$id);$this->assertResponseIsSuccessful();
+        $this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/refund-receipt-history?limit=1');$this->assertResponseIsSuccessful();$this->assertSame(1,$this->body()['meta']['total']);$this->assertSame($s['user']->getId(),$this->data()[0]['actorUserId']);$this->assertFalse($this->data()[0]['extraCopy']);$this->assertNotSame('',$this->data()[0]['requestedAt']);
+        $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['otherAgency']->getId());$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/refund-receipt-history');$this->assertResponseStatusCodeSame(404);
+    }
     public function testAuditFailureRollsBackPaymentEntryReceiptAndPaidCache(): void
     {
         $s=$this->scope();$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$entries=(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry');

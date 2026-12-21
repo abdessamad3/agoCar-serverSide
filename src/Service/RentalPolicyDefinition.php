@@ -7,6 +7,7 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 final class RentalPolicyDefinition
 {
     public const DEFAULTS = [
+        'refundReceiptPrintLimit' => 1,
         'cancellationRulesEnabled' => false, 'cancellationFeeType' => 'fixed', 'cancellationFeeValue' => '0.00',
         'minimumRentalDays' => 1, 'minimumAdvanceHours' => 0, 'preparationMinutes' => 60, 'lateGraceMinutes' => 60,
         'bookingExtraHoursEnabled' => false, 'bookingHourlyPrice' => '0.00', 'lateHoursEnabled' => false,
@@ -21,6 +22,8 @@ final class RentalPolicyDefinition
         $default = self::DEFAULTS[$key];
         if (is_bool($default)) {
             if (!is_bool($value)) throw new UnprocessableEntityHttpException('Policy switches must be booleans.');
+        } elseif ($key === 'refundReceiptPrintLimit') {
+            if (!is_int($value) || ($value !== -1 && ($value < 1 || $value > 10000))) throw new UnprocessableEntityHttpException('Use -1 for unlimited receipt copies, or a limit from 1 to 10000.');
         } elseif (is_int($default)) {
             $minimum = in_array($key, ['minimumRentalDays', 'unlimitedMileageFromDays'], true) ? 1 : 0;
             if (!is_int($value) || $value < $minimum || $value > 2147483647) throw new UnprocessableEntityHttpException('Invalid integer policy value.');

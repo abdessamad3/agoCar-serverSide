@@ -8,6 +8,7 @@ namespace App\Security\Workspace;
 final class PermissionCatalog
 {
     private const DEFAULTS = [
+        'receipt.extra_copy' => [],
         'financial.account_open' => ['owner', 'accountant'],
         'rental.cancellation_fee_decide' => ['owner'],
         'rental.cancel_confirmed' => ['owner', 'manager'],

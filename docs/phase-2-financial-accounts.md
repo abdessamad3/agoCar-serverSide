@@ -99,3 +99,9 @@ collections and adds receiving-account options without balance exposure. See
 [rental payments](phase-2-rental-payments.md). Opening evidence stays retained;
 shared accounts, transfers and refunds remain pending. Earlier limits describe
 the original 2.20 implementation.
+
+
+Increment 2.23 adds [actual full refunds and controlled PDF receipts](phase-2-rental-refunds.md),
+including linked negative payment/account entries and current derived refund
+state. Earlier limits describe the original increment. Partial refunds, paid-fee
+decisions, customer credit and other remaining operations are still pending.

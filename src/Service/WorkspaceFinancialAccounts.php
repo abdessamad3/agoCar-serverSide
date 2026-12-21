@@ -107,8 +107,16 @@ final class WorkspaceFinancialAccounts
     }
     public function receivingOptions(Utilisateur $user, Request $request): array
     {
+        return $this->options($user, $request, 'payment.record');
+    }
+    public function refundOptions(Utilisateur $user, Request $request): array
+    {
+        return $this->options($user, $request, 'payment.refund');
+    }
+    private function options(Utilisateur $user, Request $request, string $permission): array
+    {
         $access = $this->context->selectedAgency($user, $request);
-        if (!$access->allows('payment.record')) throw new AccessDeniedHttpException('Payment recording permission is required.');
+        if (!$access->allows($permission)) throw new AccessDeniedHttpException('Payment recording permission is required.');
         $q = $this->query($access)->select('a.id', 'a.name', 'a.kind')->orderBy('a.id', 'ASC');
         $page = max(1, $request->query->getInt('page', 1)); $limit = min(100, max(1, $request->query->getInt('limit', 20)));
         $total = (int)(clone $q)->select('COUNT(a.id)')->getQuery()->getSingleScalarResult();

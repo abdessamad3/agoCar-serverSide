@@ -19,7 +19,7 @@ final class WorkspaceRentalPaymentHistory
             rp.id AS receipt_id,e.id AS ledger_entry_id,rp.reservation_id AS proof_reservation,rp.company_id,rp.bureau_id,rp.client_id,rp.vehicle_id,rp.amount,rp.account_id,
             a.company_id AS account_company,a.bureau_id AS account_agency,rp.received_at,p.date_paiement,e.occurred_at,e.amount AS ledger_amount,e.kind,e.entry_key,e.company_id AS ledger_company,e.bureau_id AS ledger_agency,e.account_id AS ledger_account
             FROM paiement p LEFT JOIN rental_payment_receipt rp ON rp.payment_id=p.id LEFT JOIN financial_account_entry e ON e.id=rp.ledger_entry_id LEFT JOIN financial_account a ON a.id=rp.account_id
-            WHERE p.reservation_id=? ORDER BY p.id FOR UPDATE',[$r->getId()]);$sum=0;$payments=[];
+            WHERE p.reservation_id=? AND p.montant>=0 ORDER BY p.id FOR UPDATE',[$r->getId()]);$sum=0;$payments=[];
         foreach($rows as $row){
             if(!$row['receipt_id']||(int)$row['proof_reservation']!==$r->getId()||(int)$row['account_company']!==$a->membership->getCompany()->getId()||(int)$row['account_agency']!==$a->bureau->getId()||$row['received_at']!==$row['date_paiement']||$row['received_at']!==$row['occurred_at']||$row['statut']!=='payee'||$row['deleted_at']!==null||$row['credit_id']!==null||(int)$row['company_id']!==$a->membership->getCompany()->getId()||(int)$row['bureau_id']!==$a->bureau->getId()
                 ||(int)$row['client_id']!==$r->getClient()->getId()||(int)$row['vehicle_id']!==$r->getVoiture()->getId()||$row['montant']!==$row['amount']||$row['ledger_amount']!==$row['amount']
@@ -27,6 +27,23 @@ final class WorkspaceRentalPaymentHistory
             $amount=WorkspacePricingMoney::cents($row['amount'],false);if($amount<=0||$sum>WorkspacePricingMoney::MAX-$amount)throw new ConflictHttpException('Payment history exceeds supported monetary limits.');$sum+=$amount;
             $payments[]=['receiptId'=>(int)$row['receipt_id'],'paymentId'=>(int)$row['id'],'ledgerEntryId'=>(int)$row['ledger_entry_id'],'accountId'=>(int)$row['account_id'],'amount'=>$row['amount'],'receivedAt'=>(new \DateTimeImmutable($row['received_at'],new \DateTimeZone('UTC')))->format(DATE_ATOM)];
         }
-        if($sum!==WorkspacePricingMoney::cents($r->getMontantPaye()??'0.00',false))throw new ConflictHttpException('Recorded paid total does not match scoped payment history.');return ['collectedCents'=>$sum,'payments'=>$payments];
+        $outgoing=$this->em->getConnection()->fetchAllAssociative("SELECT p.id,p.montant,p.statut,p.deleted_at,p.credit_id,p.date_paiement,
+            rf.id AS refund_id,rf.amount,rf.company_id,rf.bureau_id,rf.client_id,rf.vehicle_id,rf.account_id,rf.refunded_at,e.id AS ledger_entry_id,e.amount AS ledger_amount,e.kind,e.entry_key,e.company_id AS ledger_company,e.bureau_id AS ledger_agency,e.account_id AS ledger_account,e.occurred_at,
+            a.company_id AS account_company,a.bureau_id AS account_agency,c.reservation_id AS proof_reservation,
+            JSON_UNQUOTE(JSON_EXTRACT(c.assessment,'$.reviewedSettlement.amountToRefund')) AS original_due,
+            JSON_UNQUOTE(JSON_EXTRACT(c.assessment,'$.paidSettlement')) AS paid_settlement
+            FROM paiement p LEFT JOIN rental_refund rf ON rf.payment_id=p.id LEFT JOIN rental_cancellation c ON c.id=rf.cancellation_id
+            LEFT JOIN financial_account_entry e ON e.id=rf.ledger_entry_id LEFT JOIN financial_account a ON a.id=rf.account_id
+            WHERE p.reservation_id=? AND p.montant<0 ORDER BY p.id FOR UPDATE",[$r->getId()]);$refunded=0;$refunds=[];
+        foreach($outgoing as $row){
+            if(!$row['refund_id']||(int)$row['proof_reservation']!==$r->getId()||$row['paid_settlement']!=='true'||$row['original_due']!==$row['amount']
+                ||(int)$row['company_id']!==$a->membership->getCompany()->getId()||(int)$row['bureau_id']!==$a->bureau->getId()||(int)$row['client_id']!==$r->getClient()->getId()||(int)$row['vehicle_id']!==$r->getVoiture()->getId()
+                ||(int)$row['account_company']!==(int)$row['company_id']||(int)$row['account_agency']!==(int)$row['bureau_id']||(int)$row['ledger_company']!==(int)$row['company_id']||(int)$row['ledger_agency']!==(int)$row['bureau_id']||(int)$row['ledger_account']!==(int)$row['account_id']
+                ||$row['statut']!=='payee'||$row['deleted_at']!==null||$row['credit_id']!==null||$row['date_paiement']!==$row['refunded_at']||$row['occurred_at']!==$row['refunded_at']||$row['kind']!=='rental_refund'||$row['entry_key']!=='refund:'.$row['id']||$row['ledger_amount']!==$row['montant'])throw new ConflictHttpException('Refund history requires scoped ledger reconciliation.');
+            $amount=WorkspacePricingMoney::cents($row['amount'],false);if($amount<=0||WorkspacePricingMoney::cents($row['montant'])!==-$amount||$refunded>WorkspacePricingMoney::MAX-$amount)throw new ConflictHttpException('Refund history has unsupported amounts.');$refunded+=$amount;
+            $refunds[]=['refundId'=>(int)$row['refund_id'],'paymentId'=>(int)$row['id'],'ledgerEntryId'=>(int)$row['ledger_entry_id'],'accountId'=>(int)$row['account_id'],'amount'=>$row['amount']];
+        }
+        if($refunded>$sum||$sum-$refunded!==WorkspacePricingMoney::cents($r->getMontantPaye()??'0.00',false))throw new ConflictHttpException('Recorded paid total does not match scoped payment history.');
+        return ['collectedCents'=>$sum-$refunded,'grossCollectedCents'=>$sum,'refundedCents'=>$refunded,'payments'=>$payments,'refunds'=>$refunds];
     }
 }

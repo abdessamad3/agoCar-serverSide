@@ -106,3 +106,9 @@ Original V3 unchanged.
 Logs: `/workspace/phase-2-logs/paid-cancellation-focused.log`,
 `paid-cancellation-full.log`, `paid-cancellation-dev-schema.log`,
 `paid-cancellation-dev-container.log`.
+
+
+Increment 2.23 adds [actual full refunds and controlled PDF receipts](phase-2-rental-refunds.md),
+including linked negative payment/account entries and current derived refund
+state. Earlier limits describe the original increment. Partial refunds, paid-fee
+decisions, customer credit and other remaining operations are still pending.
