@@ -1,0 +1,40 @@
+<?php
+
+declare(strict_types=1);
+namespace App\Entity;
+
+use Doctrine\ORM\Mapping as ORM;
+
+/** Append-only ledger evidence; this constructor records only the account opening. */
+#[ORM\Entity(readOnly: true)]
+#[ORM\UniqueConstraint(name: 'uniq_financial_entry_key', columns: ['account_id', 'entry_key'])]
+class FinancialAccountEntry
+{
+    #[ORM\Id, ORM\GeneratedValue, ORM\Column] private ?int $id = null;
+    #[ORM\ManyToOne(targetEntity: FinancialAccount::class)]
+    #[ORM\JoinColumn(nullable: false, onDelete: 'RESTRICT')] private FinancialAccount $account;
+    #[ORM\Column] private int $companyId;
+    #[ORM\Column] private int $bureauId;
+    #[ORM\Column(length: 80)] private string $entryKey = 'opening';
+    #[ORM\Column(length: 30)] private string $kind = 'opening_balance';
+    #[ORM\Column(type: 'decimal', precision: 10, scale: 2)] private string $amount;
+    #[ORM\Column(type: 'datetime_immutable')] private \DateTimeImmutable $occurredAt;
+    #[ORM\Column(type: 'datetime_immutable')] private \DateTimeImmutable $recordedAt;
+    #[ORM\Column] private int $actorUserId;
+    #[ORM\Column(length: 1000)] private string $reason;
+
+    public function __construct(FinancialAccount $account, int $actor)
+    {
+        $this->account = $account; $this->companyId = $account->getCompanyId(); $this->bureauId = $account->getBureau()->getId();
+        $this->amount = $account->getOpeningAmount(); $this->occurredAt = $account->getOpenedAt(); $this->reason = $account->getOpeningReason();
+        $this->actorUserId = $actor; $this->recordedAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+    }
+    public function getId(): ?int { return $this->id; }
+    public function data(): array
+    {
+        return ['id' => $this->id, 'accountId' => $this->account->getId(), 'kind' => $this->kind, 'amount' => $this->amount,
+            'occurredAt' => $this->occurredAt->format(DATE_ATOM), 'recordedAt' => $this->recordedAt->format(DATE_ATOM),
+            'actorUserId' => $this->actorUserId, 'agencyId' => $this->bureauId, 'reason' => $this->reason,
+            'affectsRentalRevenue' => false, 'customerPaymentRecorded' => false];
+    }
+}

@@ -1,0 +1,138 @@
+<?php
+
+declare(strict_types=1);
+namespace App\Service;
+
+use App\Entity\AgencyMembership;
+use App\Entity\FinancialAccount;
+use App\Entity\FinancialAccountEntry;
+use App\Entity\Utilisateur;
+use App\Security\Workspace\WorkspaceAccess;
+use App\Security\Workspace\WorkspaceAccessResolver;
+use App\Security\Workspace\WorkspaceRequestContext;
+use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\LockMode;
+use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
+
+/** Agency-owned accounts only; no shared bank visibility or external bank integration. */
+final class WorkspaceFinancialAccounts
+{
+    public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context,
+        private WorkspaceAccessResolver $resolver, private ActivityLogService $activity) {}
+
+    private function authorize(WorkspaceAccess $access, bool $write = false): void
+    {
+        if (!$access->allows('report.financial_view') || ($write && !$access->allows('financial.account_open'))) throw new AccessDeniedHttpException('Financial account permission is required.');
+    }
+    private function query(WorkspaceAccess $access): \Doctrine\ORM\QueryBuilder
+    {
+        return $this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')
+            ->where('a.bureau = :agency AND a.companyId = :company')->setParameter('agency', $access->bureau)->setParameter('company', $access->membership->getCompany()->getId());
+    }
+    private function source(WorkspaceAccess $access, int $id): FinancialAccount
+    {
+        $a = $this->query($access)->andWhere('a.id = :id')->setParameter('id', $id)->getQuery()->getOneOrNullResult();
+        if (!$a) throw new NotFoundHttpException('Financial account not found.'); return $a;
+    }
+    private function payload(Request $request): array
+    {
+        try { $d = json_decode($request->getContent(), true, 512, JSON_THROW_ON_ERROR); }
+        catch (\JsonException) { throw new BadRequestHttpException('Invalid JSON.'); }
+        if (!is_array($d) || !str_starts_with(ltrim($request->getContent()), '{')) throw new BadRequestHttpException('A JSON object is required.');
+        if (array_diff(array_keys($d), ['requestKey', 'name', 'kind', 'openingAmount', 'openedAt', 'reason'])) throw new UnprocessableEntityHttpException('Unsupported financial account fields.');
+        if (!is_string($d['requestKey'] ?? null) || !preg_match('/\A[A-Za-z0-9_-]{8,80}\z/', $d['requestKey'])) throw new UnprocessableEntityHttpException('Use an 8–80 character request key.');
+        foreach (['name' => 100, 'reason' => 1000] as $key => $max) {
+            if (!is_string($d[$key] ?? null) || trim($d[$key]) === '' || mb_strlen($d[$key]) > $max) throw new UnprocessableEntityHttpException('A nonempty account name and opening reason are required.');
+            $d[$key] = trim($d[$key]);
+        }
+        if (!in_array($d['kind'] ?? null, ['cash', 'bank'], true)) throw new UnprocessableEntityHttpException('Choose cash or bank.');
+        $d['openingAmount'] = WorkspacePricingMoney::format(WorkspacePricingMoney::cents($d['openingAmount'] ?? '0.00', false));
+        if (!is_string($d['openedAt'] ?? null) || !preg_match('/\A[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00))\z/', $d['openedAt'])) throw new UnprocessableEntityHttpException('Use an explicit-offset opening date/time.');
+        $text = str_ends_with($d['openedAt'], 'Z') ? substr($d['openedAt'], 0, -1).'+00:00' : $d['openedAt'];
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:sP', $text);
+        if (!$date || $date->format('Y-m-d\TH:i:sP') !== $text || $date > new \DateTimeImmutable()) throw new UnprocessableEntityHttpException('Use a valid opening time that has already occurred.');
+        $d['openedAt'] = $date->setTimezone(new \DateTimeZone('UTC'));
+        if ((int)$d['openedAt']->format('Y') < 1000 || (int)$d['openedAt']->format('Y') > 9999) throw new UnprocessableEntityHttpException('Opening date is outside storage limits.');
+        return $d;
+    }
+    public function open(Utilisateur $user, Request $request): array
+    {
+        $access = $this->context->selectedAgency($user, $request); $this->authorize($access, true); $data = $this->payload($request);
+        return $this->em->wrapInTransaction(function () use ($user, $access, $data): array {
+            $this->em->refresh($user, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($access->bureau, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($access->membership, LockMode::PESSIMISTIC_WRITE);
+            $assignment = $this->em->getRepository(AgencyMembership::class)->findOneBy(['membership' => $access->membership, 'bureau' => $access->bureau]);
+            if ($assignment) $this->em->refresh($assignment, LockMode::PESSIMISTIC_WRITE);
+            $current = $this->resolver->resolve($user, $access->membership->getCompany()->getId(), $access->bureau->getId()); $this->authorize($current, true);
+            $account = $this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->where('a.bureau = :agency AND a.requestKey = :key')
+                ->setParameter('agency', $current->bureau)->setParameter('key', $data['requestKey'])->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
+            if ($account) {
+                $this->em->refresh($account, LockMode::PESSIMISTIC_WRITE);
+                if ($account->getCompanyId() !== $current->membership->getCompany()->getId() || !$account->matches($data)) throw new ConflictHttpException('This request key already identifies a different account opening.');
+                return $this->serialize($account, $current, true);
+            }
+            $account = new FinancialAccount($current->bureau, $current->membership->getCompany()->getId(), $user->getId(), $data);
+            $entry = new FinancialAccountEntry($account, $user->getId()); $this->em->persist($account); $this->em->persist($entry); $this->em->flush();
+            $this->activity->logCreate('FinancialAccount', $account->getId(), $account->data() + ['openingEntryId' => $entry->getId(), 'reason' => $data['reason']], $current->bureau);
+            return $this->serialize($account, $current, true);
+        });
+    }
+    /** Current reads on writes avoid accepting stale/missing opening evidence on retry. */
+    private function balances(array $accounts, WorkspaceAccess $access, bool $lock = false): array
+    {
+        if (!$accounts) return [];
+        $ids = array_map(fn(FinancialAccount $a) => $a->getId(), $accounts); $db = $this->em->getConnection();
+        if ($lock) $db->fetchFirstColumn('SELECT id FROM financial_account_entry WHERE account_id IN (?) ORDER BY id FOR UPDATE', [$ids], [ArrayParameterType::INTEGER]);
+        // FOR UPDATE makes this aggregate a current read too, even after a pre-existing snapshot.
+        $rows = $db->fetchAllAssociative('SELECT account_id, SUM(amount) AS balance, COUNT(*) AS entries, SUM(CASE WHEN kind = ? AND entry_key = ? THEN 1 ELSE 0 END) AS openings, SUM(CASE WHEN company_id <> ? OR bureau_id <> ? THEN 1 ELSE 0 END) AS invalid_scope FROM financial_account_entry WHERE account_id IN (?) GROUP BY account_id'.($lock ? ' FOR UPDATE' : ''), ['opening_balance', 'opening', $access->membership->getCompany()->getId(), $access->bureau->getId(), $ids], [\PDO::PARAM_STR, \PDO::PARAM_STR, \PDO::PARAM_INT, \PDO::PARAM_INT, ArrayParameterType::INTEGER]);
+        $result = [];
+        foreach ($rows as $row) {
+            if ((int)$row['invalid_scope'] !== 0 || (int)$row['openings'] !== 1 || (int)$row['entries'] !== 1) throw new ConflictHttpException('Financial account ledger requires scope/opening review.');
+            $result[(int)$row['account_id']] = ['recordedBalance' => $row['balance'], 'entryCount' => (int)$row['entries']];
+        }
+        foreach ($accounts as $account) {
+            $id = $account->getId();
+            if (!isset($result[$id])) throw new ConflictHttpException('Financial account opening evidence is missing.');
+            if ($result[$id]['recordedBalance'] !== $account->getOpeningAmount()) throw new ConflictHttpException('Financial account opening amount requires review.');
+        }
+        return $result;
+    }
+    private function serialize(FinancialAccount $a, WorkspaceAccess $access, bool $lock = false): array
+    {
+        return $a->data() + $this->balances([$a], $access, $lock)[$a->getId()];
+    }
+    public function listing(Utilisateur $user, Request $request): array
+    {
+        $access = $this->context->selectedAgency($user, $request); $this->authorize($access); $q = $this->query($access);
+        $kind = $request->query->getString('kind');
+        if ($kind !== '' && !in_array($kind, ['cash', 'bank'], true)) throw new BadRequestHttpException('Invalid account kind.');
+        if ($kind !== '') $q->andWhere('a.kind = :kind')->setParameter('kind', $kind);
+        if (($search = trim($request->query->getString('search'))) !== '') $q->andWhere('a.name LIKE :search')->setParameter('search', '%'.$search.'%');
+        $page = max(1, $request->query->getInt('page', 1)); $limit = min(100, max(1, $request->query->getInt('limit', 20)));
+        $total = (int)(clone $q)->select('COUNT(a.id)')->getQuery()->getSingleScalarResult();
+        $rows = $q->orderBy('a.id', 'ASC')->setFirstResult(($page - 1) * $limit)->setMaxResults($limit)->getQuery()->getResult();
+        $balances = $this->balances($rows, $access);
+        return ['data' => array_map(fn(FinancialAccount $a) => $a->data() + $balances[$a->getId()], $rows), 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]];
+    }
+    public function show(Utilisateur $user, Request $request, int $id): array
+    {
+        $access = $this->context->selectedAgency($user, $request); $this->authorize($access);
+        return $this->serialize($this->source($access, $id), $access);
+    }
+    public function entries(Utilisateur $user, Request $request, int $id): array
+    {
+        $access = $this->context->selectedAgency($user, $request); $this->authorize($access); $account = $this->source($access, $id);
+        $this->balances([$account], $access);
+        $q = $this->em->getRepository(FinancialAccountEntry::class)->createQueryBuilder('e')->where('e.account = :account AND e.companyId = :company AND e.bureauId = :agency')
+            ->setParameter('account', $account)->setParameter('company', $access->membership->getCompany()->getId())->setParameter('agency', $access->bureau->getId());
+        $total = (int)(clone $q)->select('COUNT(e.id)')->getQuery()->getSingleScalarResult();
+        $page = max(1, $request->query->getInt('page', 1)); $limit = min(100, max(1, $request->query->getInt('limit', 20)));
+        $rows = $q->orderBy('e.id', 'DESC')->setFirstResult(($page - 1) * $limit)->setMaxResults($limit)->getQuery()->getResult();
+        return ['accountId' => $id, 'data' => array_map(fn(FinancialAccountEntry $e) => $e->data(), $rows), 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]];
+    }
+}

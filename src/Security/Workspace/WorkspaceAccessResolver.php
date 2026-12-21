@@ -28,7 +28,8 @@ final class WorkspaceAccessResolver
         $membership = $companyId > 0 ? $this->em->getRepository(CompanyMembership::class)->findOneBy([
             'utilisateur' => $user, 'company' => $companyId, 'active' => true,
         ]) : null;
-        if (!$membership) throw new NotFoundHttpException('Workspace not found.');
+        if (!$membership || !$membership->isActive() || $membership->getUtilisateur()->getId() !== $user->getId()
+            || $membership->getCompany()->getId() !== $companyId) throw new NotFoundHttpException('Workspace not found.');
         return $membership;
     }
 
@@ -52,10 +53,13 @@ final class WorkspaceAccessResolver
         $bureau = $bureauId > 0 ? $this->em->getRepository(Bureau::class)->findOneBy([
             'id' => $bureauId, 'company' => $membership->getCompany(), 'statut' => 'actif',
         ]) : null;
-        if (!$bureau) throw new NotFoundHttpException('Agency not found.');
+        if (!$bureau || $bureau->getStatut() !== 'actif' || $bureau->getCompany()?->getId() !== $companyId) throw new NotFoundHttpException('Agency not found.');
         $agency = $this->em->getRepository(AgencyMembership::class)->findOneBy([
             'membership' => $membership, 'bureau' => $bureau, 'active' => true,
         ]);
+        // Query predicates may use an older repeatable-read snapshot while these
+        // managed objects were refreshed under current locks by a writer.
+        if ($agency && (!$agency->isActive() || $agency->getMembership()->getId() !== $membership->getId() || $agency->getBureau()->getId() !== $bureauId)) $agency = null;
         if (!$membership->isOwner() && !$agency) throw new NotFoundHttpException('Agency not found.');
 
         $roles = $agency?->getRoles() ?? [];
