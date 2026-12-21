@@ -26,7 +26,7 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 final class WorkspaceRentalQuotePreview
 {
     public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context,
-        private WorkspaceAccessResolver $resolver, private WorkspaceRentalPolicies $policies, private RentalBookingQuote $calculator, private ActivityLogService $activity) {}
+        private WorkspaceAccessResolver $resolver, private WorkspaceRentalPolicies $policies, private RentalBookingQuote $calculator, private ActivityLogService $activity, private WorkspaceAcceptedPrices $prices) {}
 
     private function authorize(WorkspaceAccess $access): void
     {
@@ -62,8 +62,7 @@ final class WorkspaceRentalQuotePreview
                 ->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
             if (!$r) throw new NotFoundHttpException('Réservation introuvable');
             $this->em->refresh($r, LockMode::PESSIMISTIC_WRITE);
-            $existing = $this->em->getRepository(RentalPriceAcceptance::class)->createQueryBuilder('p')->where('p.reservation = :r')
-                ->setParameter('r', $r)->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
+            $existing = $this->prices->current($r, $current, true);
             if ($existing) {
                 $this->em->refresh($existing, LockMode::PESSIMISTIC_WRITE);
                 if (!$existing->matchesScope($current->membership->getCompany()->getId(), $current->bureau->getId())) throw new ConflictHttpException('The accepted evidence requires scope review.');

@@ -119,7 +119,7 @@ class SetupClientCommand extends Command
         // or attach surviving grants to reused user/company IDs.
         $hasAccessState = $schemaManager->tablesExist(['workspace_mode_state'])
             && (bool) $this->db->fetchOne('SELECT enabled FROM workspace_mode_state WHERE id = 1');
-        foreach (['company_membership', 'agency_membership', 'workspace_access_change', 'rental_confirmation', 'rental_follow_up', 'rental_price_acceptance', 'rental_policy', 'agency_rental_policy', 'rental_policy_change'] as $table) {
+        foreach (['company_membership', 'agency_membership', 'workspace_access_change', 'rental_agreement_revision', 'rental_confirmation', 'rental_follow_up', 'rental_price_acceptance', 'rental_policy', 'agency_rental_policy', 'rental_policy_change'] as $table) {
             if ($schemaManager->tablesExist([$table]) && (int) $this->db->fetchOne("SELECT COUNT(*) FROM `$table`") > 0) {
                 $hasAccessState = true;
             }

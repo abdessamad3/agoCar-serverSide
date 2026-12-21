@@ -1,5 +1,8 @@
 # Phase 2.15 — scoped pending-request alternatives and price comparison (verified)
 
+[Increment 2.16](phase-2-agreement-revisions.md) implements pending accepted-agreement revision with retained history and renewed approval; frontend selection remains pending.
+
+
 GET `/api/reservation/{id}/alternatives` provides an advisory comparison for an
 owned workspace-managed pending request. It derives needsAlternative when the
 current vehicle is retired, booked or lacks preparation time. It does not change

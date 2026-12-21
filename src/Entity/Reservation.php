@@ -25,13 +25,20 @@ class Reservation
     public function getWorkspaceDraftVersion(): ?int { return $this->workspaceDraftVersion; }
     public function setWorkspaceDraftVersion(?int $version): static { $this->workspaceDraftVersion = $version; return $this; }
 
-    #[ORM\OneToOne(mappedBy: 'reservation', targetEntity: RentalPriceAcceptance::class)]
+    #[ORM\OneToOne(targetEntity: RentalPriceAcceptance::class)]
+    #[ORM\JoinColumn(name: 'active_price_acceptance_id', nullable: true, onDelete: 'RESTRICT')]
     private ?RentalPriceAcceptance $priceAcceptance = null;
     public function getPriceAcceptance(): ?RentalPriceAcceptance { return $this->priceAcceptance; }
     public function recordPriceAcceptance(RentalPriceAcceptance $acceptance): void
     {
         if ($this->priceAcceptance !== null) throw new \LogicException('The accepted price cannot be replaced.');
         $this->priceAcceptance = $acceptance;
+    }
+
+    public function releaseAcceptedPriceForRevision(RentalPriceAcceptance $expected): void
+    {
+        if ($this->priceAcceptance?->getId() !== $expected->getId() || $expected->getReservationId() !== $this->id) throw new \LogicException('The current accepted price is required.');
+        $this->priceAcceptance = null;
     }
 
     #[ORM\OneToOne(mappedBy: 'reservation', targetEntity: RentalConfirmation::class)]

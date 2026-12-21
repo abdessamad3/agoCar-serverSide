@@ -23,7 +23,7 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 
 final class WorkspaceRentalFollowUps
 {
-    public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context, private WorkspaceAccessResolver $resolver, private ActivityLogService $activity) {}
+    public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context, private WorkspaceAccessResolver $resolver, private ActivityLogService $activity, private WorkspaceAcceptedPrices $prices) {}
 
     private function authorize(WorkspaceAccess $access, bool $write, bool $approve = false): void
     {
@@ -119,8 +119,7 @@ final class WorkspaceRentalFollowUps
             if ($r->getWorkspaceDraftVersion() !== $data['expectedVersion']) throw new ConflictHttpException('The request changed; reload before recording the call.');
             $price = null;
             if (in_array($data['outcome'], ['customer_approved', 'customer_declined'], true)) {
-                $price = $this->em->getRepository(RentalPriceAcceptance::class)->createQueryBuilder('p')->where('p.reservation = :r')->setParameter('r', $r)->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
-                if ($price) $this->em->refresh($price, LockMode::PESSIMISTIC_WRITE);
+                $price = $this->prices->current($r, $current, true);
                 if (($price && !$price->matchesScope($current->membership->getCompany()->getId(), $current->bureau->getId()))
                     || (isset($data['acceptedPriceId']) && $data['acceptedPriceId'] !== $price?->getId()) || ($approve && !$price)) throw new ConflictHttpException('Review the current accepted price before recording this decision.');
             }

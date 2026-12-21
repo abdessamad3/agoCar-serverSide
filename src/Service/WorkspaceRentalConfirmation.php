@@ -26,7 +26,7 @@ final class WorkspaceRentalConfirmation
 {
     public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context,
         private WorkspaceAccessResolver $resolver, private WorkspaceRentalPolicies $policies, private WorkspaceRentalFollowUps $calls,
-        private WorkspaceVehicleAvailability $availability, private RentalAvailabilityWindow $window, private ReservationLifecycleManager $lifecycle) {}
+        private WorkspaceVehicleAvailability $availability, private RentalAvailabilityWindow $window, private ReservationLifecycleManager $lifecycle, private WorkspaceAcceptedPrices $prices) {}
 
     private function authorize(WorkspaceAccess $access): void
     {
@@ -75,9 +75,7 @@ final class WorkspaceRentalConfirmation
                 || WorkspacePricingMoney::cents($r->getMontantPaye() ?? '0.00', false) !== 0
                 || $this->em->getConnection()->fetchOne('SELECT id FROM paiement WHERE reservation_id = ? LIMIT 1 FOR UPDATE', [$id])) throw new ConflictHttpException('This record cannot enter pending confirmation.');
             if ($r->getWorkspaceDraftVersion() !== $data['expectedVersion']) throw new ConflictHttpException('The request changed; reload before confirming.');
-            $price = $this->em->getRepository(RentalPriceAcceptance::class)->createQueryBuilder('p')->where('p.reservation = :r')->setParameter('r', $r)
-                ->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
-            if ($price) $this->em->refresh($price, LockMode::PESSIMISTIC_WRITE);
+            $price = $this->prices->current($r, $current, true);
             if (!$price || $price->getId() !== $data['acceptedPriceId'] || !$price->matchesScope($current->membership->getCompany()->getId(), $current->bureau->getId())) throw new ConflictHttpException('The current accepted price is required.');
             $decision = $this->calls->latestDecision($current, $r, true); $decisionData = $decision?->data();
             if (!$decision || $decision->getId() !== $data['customerDecisionId'] || $decisionData['outcome'] !== 'customer_approved'

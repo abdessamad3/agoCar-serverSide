@@ -128,7 +128,7 @@ final class WorkspaceOperationalReads
         $canQuote = $r->getWorkspaceDraftVersion() !== null && ($access->allows('report.financial_view')
             || ($access->allows('customer.view') && $access->allows('vehicle.view') && ($access->allows('rental.create') || $access->allows('rental.update'))));
         $accepted = $r->getPriceAcceptance(); $confirmation = $r->getWorkspaceConfirmation();
-        $canAccepted = $accepted?->matchesScope($access->membership->getCompany()->getId(), $access->bureau->getId()) && $canQuote && $canCustomer && $access->allows('vehicle.view') && $access->allows('pricing.view') && $access->allows('policy.view');
+        $canAccepted = $accepted?->getReservationId() === $r->getId() && $accepted?->matchesScope($access->membership->getCompany()->getId(), $access->bureau->getId()) && $canQuote && $canCustomer && $access->allows('vehicle.view') && $access->allows('pricing.view') && $access->allows('policy.view');
         return ['id' => $r->getId(), 'draftVersion' => $r->getWorkspaceDraftVersion(),
             'pricingStatus' => $confirmation ? 'confirmed' : ($accepted ? 'accepted_pending_confirmation' : ($r->getWorkspaceDraftVersion() !== null ? 'review_required' : 'legacy_record')),
             ...($confirmation && $canAccepted && $confirmation->matchesScope($access->membership->getCompany()->getId(), $access->bureau->getId()) ? ['confirmation' => $confirmation->data()] : []),

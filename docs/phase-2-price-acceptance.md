@@ -1,5 +1,8 @@
 # Phase 2.11 — explicit accepted booking-price snapshots (verified)
 
+[Increment 2.16](phase-2-agreement-revisions.md) retains multiple accepted versions behind an explicit active link. The single-price boundary below describes the historical 2.11 checkpoint.
+
+
 [Increment 2.13](phase-2-rental-follow-ups.md) adds separately permissioned
 staff-written customer decisions bound to the saved price. Confirmation remains pending.
 

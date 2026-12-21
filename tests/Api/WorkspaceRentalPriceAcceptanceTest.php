@@ -173,7 +173,7 @@ final class WorkspaceRentalPriceAcceptanceTest extends ApiTestCase
                 $second->beginTransaction();
                 $second->insert('rental_price_acceptance', ['reservation_id' => $s['r']->getId(), 'actor_user_id' => $s['user']->getId(), 'company_id' => $s['company']->getId(),
                     'bureau_id' => $s['agency']->getId(), 'reason' => 'Reviewed agreed booking price', 'snapshot' => json_encode($review), 'accepted_at' => '2026-12-20 10:00:00']);
-                $second->update('reservation', ['workspace_draft_version' => 2], ['id' => $s['r']->getId()]); $second->commit();
+                $second->update('reservation', ['workspace_draft_version' => 2, 'active_price_acceptance_id' => (int) $second->lastInsertId()], ['id' => $s['r']->getId()]); $second->commit();
             }
             $this->assertSame(0, (int) $first->fetchOne('SELECT COUNT(*) FROM rental_price_acceptance'));
             try {

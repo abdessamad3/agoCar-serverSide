@@ -21,7 +21,7 @@ final class WorkspaceRentalAlternatives
 {
     public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context,
         private WorkspaceRentalPolicies $policies, private WorkspaceVehicleAvailability $availability,
-        private RentalAvailabilityWindow $window, private RentalBookingQuote $calculator) {}
+        private RentalAvailabilityWindow $window, private RentalBookingQuote $calculator, private WorkspaceAcceptedPrices $prices) {}
 
     private function authorize(WorkspaceAccess $access): void
     {
@@ -46,7 +46,7 @@ final class WorkspaceRentalAlternatives
         $values = $this->policies->availabilityValues($access); $zone = new \DateTimeZone($values['timezone']);
         [$a, $b] = $this->window->requested($r->getDateDebut(), $r->getDateFin(), $zone);
         $start = (new \DateTimeImmutable('@'.$a))->setTimezone($zone); $end = (new \DateTimeImmutable('@'.$b))->setTimezone($zone);
-        $accepted = $r->getPriceAcceptance();
+        $accepted = $this->prices->current($r, $access);
         if ($accepted && (!$accepted->matchesScope($access->membership->getCompany()->getId(), $access->bureau->getId())
             || $accepted->getSnapshot()['policySnapshot']['effective']['timezone'] !== $values['timezone'])) throw new ConflictHttpException('Review accepted agreement scope/timezone before comparing replacements.');
         if ($accepted) {

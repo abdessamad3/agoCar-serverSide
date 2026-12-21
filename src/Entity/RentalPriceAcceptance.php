@@ -11,7 +11,7 @@ use Doctrine\ORM\Mapping as ORM;
 class RentalPriceAcceptance
 {
     #[ORM\Id, ORM\GeneratedValue, ORM\Column] private ?int $id = null;
-    #[ORM\OneToOne(inversedBy: 'priceAcceptance', targetEntity: Reservation::class)]
+    #[ORM\ManyToOne(targetEntity: Reservation::class)]
     #[ORM\JoinColumn(nullable: false, onDelete: 'RESTRICT')] private Reservation $reservation;
     #[ORM\Column] private int $actorUserId;
     #[ORM\Column] private int $companyId;
@@ -27,6 +27,7 @@ class RentalPriceAcceptance
     }
     public function matchesScope(int $company, int $agency): bool { return $this->companyId === $company && $this->bureauId === $agency; }
     public function getId(): ?int { return $this->id; }
+    public function getReservationId(): int { return $this->reservation->getId(); }
     public function getSnapshot(): array { return $this->snapshot; }
     public function getReason(): string { return $this->reason; }
     public function summary(): array
