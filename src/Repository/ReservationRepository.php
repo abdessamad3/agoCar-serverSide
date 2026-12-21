@@ -4,6 +4,8 @@ namespace App\Repository;
 
 use App\Entity\Paiement;
 use App\Entity\Reservation;
+use App\Entity\RentalCancellationFeeDecision;
+use Doctrine\ORM\QueryBuilder;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -116,7 +118,42 @@ class ReservationRepository extends ServiceEntityRepository
                 $debts[$clientId] = $debt;
             }
         }
+        if ($bureauId !== null) {
+            foreach ($this->getCancellationFeeDebtsForClients($clientIds, $bureauId) as $clientId => $amount) {
+                $debts[$clientId] = ($debts[$clientId] ?? 0.0) + $amount;
+            }
+        }
         return $debts;
+    }
+
+    /** Shared inclusion and amount predicate: approved fees are independent of rental revenue. */
+    public function cancellationFeeDebtQuery(int $bureauId): QueryBuilder
+    {
+        return $this->getEntityManager()->createQueryBuilder()->from(RentalCancellationFeeDecision::class, 'feeDecision')
+            ->innerJoin('feeDecision.cancellation', 'feeCancellation')->innerJoin('feeCancellation.reservation', 'feeReservation')
+            ->innerJoin('feeReservation.voiture', 'feeVehicle')->innerJoin('feeReservation.client', 'feeClient')->innerJoin('feeVehicle.bureau', 'feeAgency')
+            ->where("feeDecision.action = 'approve' AND feeDecision.approvedAmount > 0")
+            ->andWhere("feeReservation.reservationStatus = 'annulee' AND feeReservation.total = 0 AND feeReservation.deletedAt IS NULL")
+            ->andWhere('feeVehicle.deletedAt IS NULL AND feeClient.deletedAt IS NULL')
+            ->andWhere('feeDecision.clientId = feeClient.id AND feeDecision.vehicleId = feeVehicle.id')
+            ->andWhere('(feeReservation.bureau IS NULL OR feeReservation.bureau = :feeBureau)')
+            ->andWhere('feeVehicle.bureau = :feeBureau AND feeClient.bureau = :feeBureau')
+            ->andWhere('feeDecision.bureauId = :feeBureau AND feeCancellation.bureauId = :feeBureau')
+            ->andWhere('feeDecision.companyId = IDENTITY(feeAgency.company) AND feeCancellation.companyId = feeDecision.companyId')
+            ->setParameter('feeBureau', $bureauId);
+    }
+
+    /** Batched read-model balance. Collection/adjustments require their own scoped ledger. */
+    public function getCancellationFeeDebtsForClients(array $clientIds, int $bureauId): array
+    {
+        if (!$clientIds) return [];
+        $rows = $this->cancellationFeeDebtQuery($bureauId)
+            ->select('IDENTITY(feeReservation.client) AS clientId', 'SUM(feeDecision.approvedAmount) AS amount')
+            ->andWhere('feeReservation.client IN (:feeClientIds)')->setParameter('feeClientIds', $clientIds)
+            ->groupBy('feeReservation.client')->getQuery()->getArrayResult();
+        $result = [];
+        foreach ($rows as $row) $result[$row['clientId']] = (float) $row['amount'];
+        return $result;
     }
 
     /** Full financial picture for one client, for the Client Detail page. totalRevenue/

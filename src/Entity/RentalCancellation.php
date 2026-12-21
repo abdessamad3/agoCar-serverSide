@@ -31,6 +31,14 @@ class RentalCancellation
         $this->originalStatus = $r->getReservationStatus(); $this->originalPostedTotal = $r->getTotal(); $this->assessment = $assessment;
         $this->cancelledAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
     }
+    #[ORM\OneToOne(mappedBy: 'cancellation', targetEntity: RentalCancellationFeeDecision::class)]
+    private ?RentalCancellationFeeDecision $feeDecision = null;
+    public function getFeeDecision(): ?RentalCancellationFeeDecision { return $this->feeDecision; }
+    public function recordFeeDecision(RentalCancellationFeeDecision $decision): void
+    {
+        if ($this->feeDecision !== null) throw new \LogicException('The retained fee decision cannot be replaced.');
+        $this->feeDecision = $decision;
+    }
     public function getId(): ?int { return $this->id; }
     public function getReservationId(): int { return $this->reservation->getId(); }
     public function getSourceVersion(): int { return $this->sourceVersion; }

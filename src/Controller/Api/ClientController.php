@@ -178,8 +178,10 @@ class ClientController extends AbstractController
             array_map(fn($c) => $c->getId(), $clients), $access ? $bureauId : null
         ) : [];
 
+        $feeDebts = $access && $canReadFinancial ? $this->reservationRepo->getCancellationFeeDebtsForClients(array_map(fn($c) => $c->getId(), $clients), $bureauId) : [];
         return $this->json([
-            'data' => array_map(fn($c) => $this->serializeClient($c, $debts[$c->getId()] ?? null, $canReadFinancial), $clients),
+            'data' => array_map(fn($c) => $this->serializeClient($c, $debts[$c->getId()] ?? null, $canReadFinancial)
+                + ($access && $canReadFinancial ? ['cancellationFeeDebt' => $feeDebts[$c->getId()] ?? 0.0] : []), $clients),
             'meta' => $this->paginateMeta($total, $page),
         ]);
     }
@@ -223,8 +225,13 @@ class ClientController extends AbstractController
             $debtQb->innerJoin('rd.voiture', 'filterDebtVehicle')->andWhere('filterDebtVehicle.bureau = :filterDebtBureau');
             $qb->setParameter('filterDebtBureau', $bureauId);
         }
-        $qb->andWhere($qb->expr()->exists($debtQb->getDQL()))
-           ->setParameter('cancelStatuses', ['cancelled', 'annulee', 'annule']);
+        $hasDebt = $qb->expr()->exists($debtQb->getDQL());
+        if ($bureauId !== null) {
+            $feeQuery = $this->reservationRepo->cancellationFeeDebtQuery($bureauId)->select('1')->andWhere('feeClient = c');
+            $hasDebt = $qb->expr()->orX($hasDebt, $qb->expr()->exists($feeQuery->getDQL()));
+            $qb->setParameter('feeBureau', $bureauId);
+        }
+        $qb->andWhere($hasDebt)->setParameter('cancelStatuses', ['cancelled', 'annulee', 'annule']);
     }
 
     /** Server-side-paginated, debt-ranked view for the admin "customer debtors" page.
@@ -284,10 +291,11 @@ class ClientController extends AbstractController
             }
         }
 
+        $feeDebts = $access ? $this->reservationRepo->getCancellationFeeDebtsForClients($pageIds, $bureauId) : [];
         $data = [];
         foreach ($pageRows as $row) {
             if (isset($byId[$row['id']])) {
-                $data[] = $this->serializeClient($byId[$row['id']], $row['debt']);
+                $data[] = $this->serializeClient($byId[$row['id']], $row['debt']) + ($access ? ['cancellationFeeDebt' => $feeDebts[$row['id']] ?? 0.0] : []);
             }
         }
 
@@ -311,6 +319,7 @@ class ClientController extends AbstractController
             $debts = $financial ? $this->reservationRepo->getOutstandingDebtForClients([$id], $access->bureau->getId()) : [];
             return $this->json(array_merge($this->serializeClient($client, $debts[$id] ?? null, $financial), [
                 'editAu' => $client->getEditAu()?->format('Y-m-d H:i:s'),
+                ...($financial ? ['cancellationFeeDebt' => $this->reservationRepo->getCancellationFeeDebtsForClients([$id], $access->bureau->getId())[$id] ?? 0.0] : []),
             ]));
         }
         $client = $repo->find($id);

@@ -77,3 +77,10 @@ Logs: `/workspace/phase-2-logs/cancellation-settlement-verified-focused.log`,
 `cancellation-settlement-full.log`, `cancellation-settlement-dev-schema.log`,
 `cancellation-settlement-dev-container.log`. No migration, frontend change,
 remote push or production deployment occurred. Original V3 unchanged.
+
+
+Increment 2.19 adds [explicit unpaid fee approval/waiver](phase-2-cancellation-fee-decisions.md)
+and separate fee debt in scoped customer reads. This applies to retained unpaid
+confirmed cancellations only; paid cancellation/refunds and fee collection or
+post-approval correction remain pending. Earlier limits describe the original
+increment.

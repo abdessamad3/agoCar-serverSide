@@ -3,6 +3,7 @@
 declare(strict_types=1);
 namespace App\Controller\Api;
 use App\Service\WorkspaceRentalCancellation;
+use App\Service\WorkspaceCancellationFeeDecision;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -10,6 +11,11 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class RentalCancellationController extends AbstractController
 {
+    #[Route('/api/reservation/{id}/cancellation-fee-decision', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['POST'])]
+    public function decideFee(int $id, Request $request, WorkspaceCancellationFeeDecision $service): JsonResponse
+    {
+        $r = $this->json($service->decide($this->getUser(), $request, $id)); $r->headers->set('Cache-Control', 'private, no-store'); return $r;
+    }
     #[Route('/api/reservation/{id}/cancellation-preview', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['POST'])]
     public function preview(int $id, Request $request, WorkspaceRentalCancellation $service): JsonResponse
     {

@@ -8,6 +8,7 @@ namespace App\Security\Workspace;
 final class PermissionCatalog
 {
     private const DEFAULTS = [
+        'rental.cancellation_fee_decide' => ['owner'],
         'rental.cancel_confirmed' => ['owner', 'manager'],
         'rental.cancel' => ['owner', 'manager', 'employee'],
         'rental.cancel_company' => ['owner', 'manager'],

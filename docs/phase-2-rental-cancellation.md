@@ -81,3 +81,10 @@ Logs: `/workspace/phase-2-logs/rental-cancellation-focused.log`,
 `rental-cancellation-dev-schema.log`, `rental-cancellation-dev-container.log`.
 No remote push, deployment or frontend change was performed. The original V3
 specification remains unchanged.
+
+
+Increment 2.19 adds [explicit unpaid fee approval/waiver](phase-2-cancellation-fee-decisions.md)
+and separate fee debt in scoped customer reads. This applies to retained unpaid
+confirmed cancellations only; paid cancellation/refunds and fee collection or
+post-approval correction remain pending. Earlier limits describe the original
+increment.
