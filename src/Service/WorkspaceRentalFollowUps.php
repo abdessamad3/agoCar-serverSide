@@ -52,9 +52,26 @@ final class WorkspaceRentalFollowUps
         $total = (int) (clone $q)->select('COUNT(f.id)')->getQuery()->getSingleScalarResult();
         $page = max(1, $request->query->getInt('page', 1)); $limit = min(100, max(1, $request->query->getInt('limit', 20)));
         $rows = $q->orderBy('f.id', 'DESC')->setFirstResult(($page - 1) * $limit)->setMaxResults($limit)->getQuery()->getResult();
-        return ['data' => array_map(fn(RentalFollowUp $f) => $f->data(), $rows), 'requestVersion' => $r->getWorkspaceDraftVersion(),
+        return ['latestDecision' => $this->latestDecision($access, $r)?->data(), 'data' => array_map(fn(RentalFollowUp $f) => $f->data(), $rows), 'requestVersion' => $r->getWorkspaceDraftVersion(),
             'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]];
     }
+    /** Advisory on GET; final confirmation repeats this lookup using current row locks. */
+    public function latestDecision(WorkspaceAccess $access, Reservation $r, bool $lock = false): ?RentalFollowUp
+    {
+        $q = $this->em->getRepository(RentalFollowUp::class)->createQueryBuilder('f')
+            ->where('f.reservation = :r AND f.companyId = :company AND f.bureauId = :agency')
+            ->andWhere('f.outcome IN (:decisions)')->setParameter('r', $r)->setParameter('company', $access->membership->getCompany()->getId())
+            ->setParameter('agency', $access->bureau->getId())->setParameter('decisions', ['customer_approved', 'customer_declined'])
+            ->orderBy('f.id', 'DESC')->setMaxResults(1)->getQuery();
+        if ($lock) {
+            if (!$this->em->getConnection()->isTransactionActive()) throw new \LogicException('Decision locking requires a transaction.');
+            $q->setLockMode(LockMode::PESSIMISTIC_WRITE);
+        }
+        $decision = $q->getOneOrNullResult();
+        if ($lock && $decision) $this->em->refresh($decision, LockMode::PESSIMISTIC_WRITE);
+        return $decision;
+    }
+
     private function instant(mixed $value): \DateTimeImmutable
     {
         if (!is_string($value) || !preg_match('/\A[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-](?:0[0-9]|1[0-4]):[0-5][0-9])\z/', $value)) throw new UnprocessableEntityHttpException('Use an explicit-offset ISO date/time.');

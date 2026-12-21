@@ -1,5 +1,10 @@
 # Phase 2.13 — scoped contact history and customer decision evidence (verified)
 
+[Increment 2.14](phase-2-rental-confirmation.md) consumes the latest explicit
+customer decision during scoped confirmation; the original follow-up checkpoint
+below documents the boundary before that integration.
+
+
 GET/POST `/api/reservation/{id}/follow-ups` lists or appends staff-written contact
 records. Outcomes are no_answer, callback_requested, information,
 customer_approved and customer_declined. This is written evidence, not an audio

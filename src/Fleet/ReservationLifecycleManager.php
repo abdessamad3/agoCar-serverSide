@@ -4,6 +4,7 @@ namespace App\Fleet;
 
 use App\Doctrine\ReservationStatusWriteGuard;
 use App\Entity\Reservation;
+use App\Entity\RentalConfirmation;
 use App\Fleet\Exception\InvalidReservationTransitionException;
 use App\Service\ActivityLogService;
 use Doctrine\ORM\EntityManagerInterface;
@@ -83,6 +84,25 @@ class ReservationLifecycleManager
             throw new InvalidReservationTransitionException($fromStatus, $toStatus, $reservation->getId() ?? 0);
         }
 
+        $this->apply($reservation, $toStatus, $logContext);
+    }
+
+    /** Only the scoped workflow can produce persisted confirmation evidence. */
+    public function confirmWorkspace(Reservation $reservation, RentalConfirmation $proof): void
+    {
+        if (!$this->em->getConnection()->isTransactionActive() || !$this->em->contains($proof) || $proof->getId() === null
+            || $proof->getReservationId() !== $reservation->getId() || $reservation->getReservationStatus() !== 'pending'
+            || $reservation->getWorkspaceDraftVersion() !== $proof->getSourceVersion()) {
+            throw new \LogicException('A locked pending request and persisted scoped confirmation evidence are required.');
+        }
+        $reservation->setWorkspaceDraftVersion($proof->getSourceVersion() + 1);
+        $this->apply($reservation, 'confirmed', ['confirmationId' => $proof->getId(), 'sourceVersion' => $proof->getSourceVersion(),
+            'requestVersion' => $reservation->getWorkspaceDraftVersion(), 'actorUserId' => $proof->data()['actorUserId']]);
+    }
+
+    private function apply(Reservation $reservation, string $toStatus, array $logContext): void
+    {
+        $fromStatus = $reservation->getReservationStatus() ?? 'pending';
         $this->guard->activate();
         try {
             $reservation->setReservationStatus($toStatus);

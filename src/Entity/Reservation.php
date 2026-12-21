@@ -18,7 +18,7 @@ use App\Entity\Paiement;
 #[ORM\Index(columns: ['utilisateur_id'],     name: 'idx_reservation_utilisateur')]
 class Reservation
 {
-    /** Workspace review/version boundary, retained until the scoped confirmation workflow releases it. */
+    /** Workspace operation version; retained after confirmation to protect unconverted lifecycle actions. */
     #[ORM\Column(nullable: true)]
     private ?int $workspaceDraftVersion = null;
 
@@ -32,6 +32,15 @@ class Reservation
     {
         if ($this->priceAcceptance !== null) throw new \LogicException('The accepted price cannot be replaced.');
         $this->priceAcceptance = $acceptance;
+    }
+
+    #[ORM\OneToOne(mappedBy: 'reservation', targetEntity: RentalConfirmation::class)]
+    private ?RentalConfirmation $workspaceConfirmation = null;
+    public function getWorkspaceConfirmation(): ?RentalConfirmation { return $this->workspaceConfirmation; }
+    public function recordWorkspaceConfirmation(RentalConfirmation $confirmation): void
+    {
+        if ($this->workspaceConfirmation !== null) throw new \LogicException('The confirmation cannot be replaced.');
+        $this->workspaceConfirmation = $confirmation;
     }
 
     public const PAYMENT_UNPAID   = 'unpaid';

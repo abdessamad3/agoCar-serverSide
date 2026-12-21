@@ -43,7 +43,7 @@ abstract class ApiTestCase extends WebTestCase
         $conn->executeStatement('SET FOREIGN_KEY_CHECKS=0');
         try {
             foreach ([
-                'rental_follow_up', 'rental_price_acceptance', 'rental_policy_change', 'agency_rental_policy', 'rental_policy', 'tarif_saisonnier', 'client_document', 'activity_log', 'workspace_access_change', 'agency_membership', 'company_membership',
+                'rental_confirmation', 'rental_follow_up', 'rental_price_acceptance', 'rental_policy_change', 'agency_rental_policy', 'rental_policy', 'tarif_saisonnier', 'client_document', 'activity_log', 'workspace_access_change', 'agency_membership', 'company_membership',
                 'reservation', 'voiture', 'client', 'utilisateur', 'bureau', 'company',
                 'contrat', 'vehicle_delivery', 'vehicle_return_inspection', 'damage', 'paiement',
                 // Added Phase 12.5: these weren't wiped, so a UNIQUE constraint
