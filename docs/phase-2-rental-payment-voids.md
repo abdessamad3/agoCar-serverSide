@@ -75,3 +75,10 @@ Whole Phase 2 remains incomplete.
 cover ordinary active receipt amount changes. A later full void reverses the
 verified corrected amount while retaining the original payment and correction
 chain. Excess-backed and historical/operational settlements remain pending.
+
+## Subsequent increment 2.32
+
+[Historical payment scope](phase-2-historical-payment-corrections.md) now keeps
+ordinary pre-delivery payment voids and retained history accessible to the
+original confirmed agency across soft archives and internal vehicle transfers.
+No account movement or authority is transferred to the receiving agency.

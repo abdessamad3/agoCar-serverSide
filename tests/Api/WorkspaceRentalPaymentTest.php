@@ -1011,7 +1011,7 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
     {
         $s=$this->preparePaymentVoid();$extra=[];if($kind==='delivery')$this->db()->insert('vehicle_delivery',['reservation_id'=>$s['r']->getId(),'cree_au'=>gmdate('Y-m-d H:i:s')]);elseif($kind==='archive')$this->db()->update('client',['deleted_at'=>gmdate('Y-m-d H:i:s')],['id'=>$s['client']->getId()]);else{$review=$this->paidReview($s);$this->cancelPaid($s,$review);$this->assertResponseIsSuccessful();$extra=['expectedVersion'=>6];}$this->correctPayment($s,$extra);$this->assertResponseStatusCodeSame($kind==='archive'?404:409);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_payment_correction'));
     }
-    public static function unavailableCorrectionSources(): iterable {foreach(['delivery','archive','cancelled'] as $k)yield [$k];}
+    public static function unavailableCorrectionSources(): iterable {foreach(['delivery','cancelled'] as $k)yield [$k];}
     #[DataProvider('committedPaymentCorrectionKinds')]
     public function testCommittedPaymentCorrectionHeadAndRevocationWinAgainstOlderSnapshot(string $kind): void
     {
@@ -1034,4 +1034,104 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         try{self::getContainer()->get(\App\Service\WorkspaceRentalPayments::class)->record($user,$request,$s['r']->getId());$this->fail('Audit ignored');}catch(\RuntimeException $e){$this->assertSame('Audit unavailable',$e->getMessage());}
         $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM customer_credit'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_payment_receipt'));$this->assertSame($entries,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));$this->assertSame('0.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id = ?',[$s['r']->getId()]));
     }
+
+    #[DataProvider('historicalPaymentSources')]
+    public function testHistoricalPaymentCorrectionAndVoidStayWithOriginalAgency(string $kind): void
+    {
+        $s=$this->preparePaymentVoid();
+        $price=$this->db()->fetchOne('SELECT snapshot FROM rental_price_acceptance WHERE id=?',[$s['price']]);
+        $at=gmdate('Y-m-d H:i:s');
+        if(in_array($kind,['customer','combined'],true))$this->db()->update('client',['deleted_at'=>$at],['id'=>$s['client']->getId()]);
+        if(in_array($kind,['vehicle','combined'],true))$this->db()->update('voiture',['deleted_at'=>$at],['id'=>$s['car']->getId()]);
+        if(in_array($kind,['rental','combined'],true))$this->db()->update('reservation',['deleted_at'=>$at],['id'=>$s['r']->getId()]);
+        if(in_array($kind,['transfer','combined'],true))$this->db()->update('voiture',['bureau_id'=>$s['otherAgency']->getId()],['id'=>$s['car']->getId()]);
+        if($kind==='legacy_agency')$this->db()->update('reservation',['bureau_id'=>null],['id'=>$s['r']->getId()]);
+        $this->correctPayment($s);$this->assertResponseIsSuccessful();$correction=$this->body();
+        $this->assertSame('200.00',$correction['paidAfterCorrection']);
+        $this->correctPayment($s);$this->assertResponseIsSuccessful();$this->assertSame($correction,$this->body());
+        $this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/payments/'.$s['receiptId'].'/corrections');
+        $this->assertResponseIsSuccessful();$this->assertSame('200.00',$this->body()['currentAmount']);$this->assertSame(1,$this->body()['meta']['total']);
+        $this->voidPayment($s,['expectedVersion'=>6]);$this->assertResponseIsSuccessful();$void=$this->body();
+        $this->assertSame('200.00',$void['amount']);$this->assertSame('0.00',$void['paidAfterVoid']);
+        $this->voidPayment($s,['expectedVersion'=>6]);$this->assertResponseIsSuccessful();$this->assertSame($void,$this->body());
+        $this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/payment-voids');$this->assertResponseIsSuccessful();$this->assertSame($void,$this->data()[0]);
+        $this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseIsSuccessful();$this->assertSame('1000.00',$this->body()['recordedBalance']);
+        $this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));
+        $this->assertSame($s['agency']->getId(),(int)$this->db()->fetchOne('SELECT bureau_id FROM rental_payment_correction'));
+        $this->assertSame($price,$this->db()->fetchOne('SELECT snapshot FROM rental_price_acceptance WHERE id=?',[$s['price']]));
+    }
+    public static function historicalPaymentSources(): iterable {foreach(['customer','vehicle','rental','transfer','combined','legacy_agency'] as $kind)yield [$kind];}
+
+    #[DataProvider('historicalPaymentScopeChanges')]
+    public function testHistoricalPaymentScopeCannotFollowVehicleOrForgedRelationships(string $kind): void
+    {
+        $s=$this->preparePaymentVoid();
+        if($kind==='selected_agency'){$this->db()->update('voiture',['bureau_id'=>$s['otherAgency']->getId()],['id'=>$s['car']->getId()]);$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['otherAgency']->getId());}
+        elseif($kind==='foreign_company')$this->db()->update('voiture',['bureau_id'=>$s['foreign']->getId()],['id'=>$s['car']->getId()]);
+        elseif($kind==='customer_agency')$this->db()->update('client',['bureau_id'=>$s['otherAgency']->getId()],['id'=>$s['client']->getId()]);
+        elseif($kind==='rental_agency')$this->db()->update('reservation',['bureau_id'=>$s['otherAgency']->getId()],['id'=>$s['r']->getId()]);
+        else $this->db()->update('rental_confirmation',['bureau_id'=>$s['otherAgency']->getId()],['reservation_id'=>$s['r']->getId()]);
+        $this->correctPayment($s);$this->assertResponseStatusCodeSame(404);
+        $this->voidPayment($s);$this->assertResponseStatusCodeSame(404);
+        foreach(['/payments/'.$s['receiptId'].'/corrections','/payment-voids'] as $path){$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().$path);$this->assertResponseStatusCodeSame(404);}
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_payment_correction'));
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_payment_void'));
+        $this->assertSame('300.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));
+    }
+    public static function historicalPaymentScopeChanges(): iterable {foreach(['selected_agency','foreign_company','customer_agency','rental_agency','confirmation'] as $kind)yield [$kind];}
+
+
+    #[DataProvider('committedHistoricalPaymentScopes')]
+    public function testHistoricalPaymentScopeUsesCurrentLocksOverOlderSnapshot(string $operation,string $change): void
+    {
+        $s=$this->preparePaymentVoid();$first=$this->db();
+        $second=\Doctrine\DBAL\DriverManager::getConnection($first->getParams());
+        \App\Tests\Support\TestDatabaseGuard::assertSafe($second,'test');
+        $em=self::getContainer()->get('doctrine')->getManager();
+        $user=$em->find(Utilisateur::class,$s['user']->getId());
+        $rental=$em->find(\App\Entity\Reservation::class,$s['r']->getId());
+        $this->assertSame($s['agency']->getId(),$rental->getVoiture()->getBureau()->getId());
+        $first->beginTransaction();$success=in_array($change,['archive','transfer'],true);
+        try{
+            $this->assertSame($s['agency']->getId(),(int)$first->fetchOne('SELECT bureau_id FROM voiture WHERE id=?',[$s['car']->getId()]));
+            if($change==='archive'){
+                foreach(['client'=>$s['client']->getId(),'voiture'=>$s['car']->getId(),'reservation'=>$s['r']->getId()] as $table=>$id)$second->update($table,['deleted_at'=>gmdate('Y-m-d H:i:s')],['id'=>$id]);
+            }elseif($change==='transfer'||$change==='foreign')$second->update('voiture',['bureau_id'=>$s[$change==='transfer'?'otherAgency':'foreign']->getId()],['id'=>$s['car']->getId()]);
+            elseif($change==='customer')$second->update('client',['bureau_id'=>$s['otherAgency']->getId()],['id'=>$s['client']->getId()]);
+            elseif($change==='rental')$second->update('reservation',['bureau_id'=>$s['otherAgency']->getId()],['id'=>$s['r']->getId()]);
+            else $second->update('rental_confirmation',['bureau_id'=>$s['otherAgency']->getId()],['reservation_id'=>$s['r']->getId()]);
+            $this->assertSame($s['agency']->getId(),(int)$first->fetchOne('SELECT bureau_id FROM voiture WHERE id=?',[$s['car']->getId()]));
+            $request=Request::create('/historical-payment','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($operation==='correct'?$this->paymentCorrectionPayload():$this->paymentVoidPayload()));
+            try{
+                $service=self::getContainer()->get($operation==='correct'?\App\Service\WorkspaceRentalPaymentCorrections::class:\App\Service\WorkspaceRentalPaymentVoids::class);
+                $result=$service->record($user,$request,$s['r']->getId(),$s['receiptId']);
+                if(!$success)$this->fail('Changed historical scope ignored');
+                $this->assertSame($operation==='correct'?'200.00':'0.00',$result[$operation==='correct'?'paidAfterCorrection':'paidAfterVoid']);
+                if($change==='transfer')$this->assertSame($s['otherAgency']->getId(),$rental->getVoiture()->getBureau()->getId());
+            }catch(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException $e){if($success)throw $e;$this->assertNotSame('',$e->getMessage());}
+            $this->assertTrue($em->getFilters()->isEnabled('soft_delete'));
+        }finally{while($first->isTransactionActive())$first->rollBack();$second->close();}
+        $this->assertSame(0,(int)$first->fetchOne('SELECT COUNT(*) FROM rental_payment_correction'));
+        $this->assertSame(0,(int)$first->fetchOne('SELECT COUNT(*) FROM rental_payment_void'));
+    }
+    public static function committedHistoricalPaymentScopes(): iterable {foreach(['correct','void'] as $operation)foreach(['archive','transfer','foreign','customer','rental','confirmation'] as $change)yield [$operation,$change];}
+
+    #[DataProvider('historicalFilterStates')]
+    public function testHistoricalPaymentLookupRestoresPreviousSoftDeleteFilterState(bool $enabled,bool $missing): void
+    {
+        $s=$this->preparePaymentVoid();$em=self::getContainer()->get('doctrine')->getManager();
+        $user=$em->find(Utilisateur::class,$s['user']->getId());
+        $access=self::getContainer()->get(\App\Security\Workspace\WorkspaceAccessResolver::class)->resolve($user,$s['company']->getId(),$s['agency']->getId());
+        $this->db()->update('client',['deleted_at'=>gmdate('Y-m-d H:i:s')],['id'=>$s['client']->getId()]);
+        if(!$enabled)$em->getFilters()->disable('soft_delete');
+        try{
+            try{$result=self::getContainer()->get(\App\Service\WorkspaceHistoricalPaymentSource::class)->rental($access,$missing?$s['fr']->getId():$s['r']->getId(),false);if($missing)$this->fail('Foreign source exposed');$this->assertSame($s['r']->getId(),$result->getId());}
+            catch(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException $e){if(!$missing)throw $e;}
+            $this->assertSame($enabled,$em->getFilters()->isEnabled('soft_delete'));
+            $count=$em->getRepository(\App\Entity\Client::class)->createQueryBuilder('c')->select('COUNT(c.id)')->where('c.id=:id')->setParameter('id',$s['client']->getId())->getQuery()->getSingleScalarResult();
+            $this->assertSame($enabled?0:1,(int)$count);
+        }finally{if(!$em->getFilters()->isEnabled('soft_delete'))$em->getFilters()->enable('soft_delete');}
+    }
+    public static function historicalFilterStates(): iterable {foreach([true,false] as $enabled)foreach([true,false] as $missing)yield [$enabled,$missing];}
+
 }

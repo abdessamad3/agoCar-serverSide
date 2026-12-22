@@ -12,7 +12,7 @@ use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,BadRequest
 
 final class WorkspaceRentalPaymentVoids
 {
-    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private WorkspaceRentalPaymentHistory $history,private FinancialAccountLedger $ledger,private WorkspaceAcceptedPrices $prices,private ActivityLogService $activity) {}
+    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private WorkspaceRentalPaymentHistory $history,private FinancialAccountLedger $ledger,private WorkspaceAcceptedPrices $prices,private WorkspaceHistoricalPaymentSource $sources,private ActivityLogService $activity) {}
     private function authorize(WorkspaceAccess $a,bool $write): void
     {
         foreach(['rental.view','customer.view','vehicle.view','pricing.view'] as $p)if(!$a->allows($p))throw new AccessDeniedHttpException('Payment correction context permission is required.');
@@ -20,7 +20,7 @@ final class WorkspaceRentalPaymentVoids
     }
     private function source(WorkspaceAccess $a,int $id,bool $lock): Reservation
     {
-        $q=$this->em->getRepository(Reservation::class)->createQueryBuilder('r')->select('r','v','c')->innerJoin('r.voiture','v')->innerJoin('r.client','c')->where('r.id=:id AND r.deletedAt IS NULL AND v.bureau=:agency AND v.deletedAt IS NULL AND c.bureau=:agency AND c.deletedAt IS NULL')->andWhere('(r.bureau IS NULL OR r.bureau=:agency)')->setParameter('id',$id)->setParameter('agency',$a->bureau)->getQuery();if($lock)$q->setLockMode(LockMode::PESSIMISTIC_WRITE);$r=$q->getOneOrNullResult();if(!$r)throw new NotFoundHttpException('Rental not found.');if($lock)$this->em->refresh($r,LockMode::PESSIMISTIC_WRITE);return $r;
+        return $this->sources->rental($a,$id,$lock);
     }
     private function payload(Request $request): array
     {

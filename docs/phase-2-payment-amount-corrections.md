@@ -55,3 +55,10 @@ preflights passed. Logs and JUnit are retained under
 /workspace/phase-2-logs/payment-correction-*. Frontend and original V3 are unchanged;
 no remote push, deployment or bank operation was performed. Phase 2 remains
 incomplete.
+
+## Subsequent increment 2.32
+
+[Historical payment scope](phase-2-historical-payment-corrections.md) permits
+the original confirmed agency to correct ordinary pre-delivery receipts after
+soft archives or an internal vehicle transfer. It retains the existing amount,
+ledger and authority checks; operational/excess-backed settlements remain pending.
