@@ -3,7 +3,7 @@
 declare(strict_types=1);
 namespace App\Service;
 
-use App\Entity\{AgencyMembership, FinancialAccount, FinancialAccountEntry, Paiement, RentalConfirmation, RentalPaymentReceipt, Reservation, Utilisateur};
+use App\Entity\{AgencyMembership, FinancialAccount, FinancialAccountEntry, Paiement, RentalConfirmation, RentalPaymentReceipt, CustomerCredit, Reservation, Utilisateur};
 use App\Enum\StatusEnum;
 use App\Security\Workspace\{WorkspaceAccess, WorkspaceAccessResolver, WorkspaceRequestContext};
 use Doctrine\DBAL\LockMode;
@@ -33,10 +33,11 @@ final class WorkspaceRentalPayments
     {
         try{$d=json_decode($request->getContent(),true,512,JSON_THROW_ON_ERROR);}catch(\JsonException){throw new BadRequestHttpException('Invalid JSON.');}
         if(!is_array($d)||!str_starts_with(ltrim($request->getContent()),'{'))throw new BadRequestHttpException('A JSON object is required.');
-        if(array_diff(array_keys($d),['expectedVersion','requestKey','accountId','amount','receivedAt','reason']))throw new UnprocessableEntityHttpException('Unsupported payment fields.');
+        if(array_diff(array_keys($d),['expectedVersion','requestKey','accountId','amount','receivedAt','reason','retainExcessAsCredit']))throw new UnprocessableEntityHttpException('Unsupported payment fields.');
         if(!array_key_exists('expectedVersion',$d))throw new HttpException(428,'The current request version is required.');
         if(!is_int($d['expectedVersion'])||$d['expectedVersion']<1||!is_int($d['accountId']??null)||$d['accountId']<1)throw new UnprocessableEntityHttpException('Positive version and account ID are required.');
         if(!is_string($d['requestKey']??null)||!preg_match('/\A[A-Za-z0-9_-]{8,80}\z/',$d['requestKey']))throw new UnprocessableEntityHttpException('Use an 8–80 character request key.');
+        if(array_key_exists('retainExcessAsCredit',$d)&&!is_bool($d['retainExcessAsCredit']))throw new UnprocessableEntityHttpException('Excess credit consent must be a boolean.');$d['retainExcessAsCredit']=$d['retainExcessAsCredit']??false;
         $amount=WorkspacePricingMoney::cents($d['amount']??null,false);if($amount<=0)throw new UnprocessableEntityHttpException('The received amount must be positive.');$d['amount']=WorkspacePricingMoney::format($amount);
         if(!is_string($d['reason']??null)||trim($d['reason'])===''||mb_strlen($d['reason'])>1000)throw new UnprocessableEntityHttpException('A payment reason of 1–1000 characters is required.');$d['reason']=trim($d['reason']);
         if(!is_string($d['receivedAt']??null)||!preg_match('/\A[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00))\z/',$d['receivedAt']))throw new UnprocessableEntityHttpException('Use an explicit-offset actual receipt time.');
@@ -65,12 +66,15 @@ final class WorkspaceRentalPayments
             if(WorkspacePricingMoney::cents($price->getSnapshot()['quote']['baseDailyPrice'],false)!==WorkspacePricingMoney::cents($r->getPrixParJour(),false)||$source['clientId']!==$r->getClient()->getId()||$source['vehicleId']!==$r->getVoiture()->getId()||$source['lieuLivraison']!==$r->getLieuLivraison()||$source['lieuRetour']!==$r->getLieuRetour()
                 ||(new \DateTimeImmutable($source['dateDebut']))->format('Y-m-d\\TH:i:s')!==$r->getDateDebut()->format('Y-m-d\\TH:i:s')||(new \DateTimeImmutable($source['dateFin']))->format('Y-m-d\\TH:i:s')!==$r->getDateFin()->format('Y-m-d\\TH:i:s'))throw new ConflictHttpException('The source no longer matches the accepted agreement.');
             $amount=WorkspacePricingMoney::cents($d['amount'],false);$total=WorkspacePricingMoney::cents($r->getTotal(),false);
-            if($amount>$total-$paid)throw new ConflictHttpException('Excess payments require the customer credit allocation workflow.');
+            if($total<=$paid)throw new ConflictHttpException('This rental has no remaining principal to collect.');
+            if($amount>$total-$paid&&!$d['retainExcessAsCredit'])throw new ConflictHttpException('Explicitly review retaining excess as customer credit.');
+            $allocated=min($amount,$total-$paid);$d['allocatedAmount']=WorkspacePricingMoney::format($allocated);
             if(WorkspacePricingMoney::cents($balance,false)>WorkspacePricingMoney::MAX-$amount)throw new UnprocessableEntityHttpException('Account balance exceeds supported monetary limits.');
             $payment=(new Paiement())->setReservation($r)->setMontant($d['amount'])->setDatePaiement($d['receivedAt'])->setStatut(StatusEnum::PAYEE)->setModePaiement($account->getKind()==='cash'?'especes':'virement')->setNote($d['reason'])->setCreePar($user)->setCreeAu(new \DateTimeImmutable('now',new \DateTimeZone('UTC')));
             $this->em->persist($payment);$this->em->flush();$entry=FinancialAccountEntry::rentalPayment($account,$payment,$user->getId(),$d['reason']);
-            $proof=new RentalPaymentReceipt($r,$payment,$entry,$account,$price,$confirmation,$user->getId(),$d,WorkspacePricingMoney::format($total-$paid-$amount));$this->em->persist($entry);$this->em->persist($proof);
-            $r->setMontantPaye(WorkspacePricingMoney::format($paid+$amount))->setWorkspaceDraftVersion($d['expectedVersion']+1);$this->em->flush();
+            $proof=new RentalPaymentReceipt($r,$payment,$entry,$account,$price,$confirmation,$user->getId(),$d,WorkspacePricingMoney::format($total-$paid-$allocated));$this->em->persist($entry);$this->em->persist($proof);
+            if($amount>$allocated)$this->em->persist(new CustomerCredit($proof));
+            $r->setMontantPaye(WorkspacePricingMoney::format($paid+$allocated))->setWorkspaceDraftVersion($d['expectedVersion']+1);$this->em->flush();
             $this->activity->logCreate('RentalPaymentReceipt',$proof->getId(),$proof->data(),$current->bureau);return $proof->data();
         });
     }

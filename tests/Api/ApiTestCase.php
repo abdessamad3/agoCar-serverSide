@@ -43,7 +43,7 @@ abstract class ApiTestCase extends WebTestCase
         $conn->executeStatement('SET FOREIGN_KEY_CHECKS=0');
         try {
             foreach ([
-                'cancellation_fee_payment', 'refund_receipt_access', 'rental_refund', 'rental_payment_receipt', 'financial_account_entry', 'financial_account', 'rental_cancellation_fee_decision', 'rental_cancellation', 'rental_agreement_revision', 'rental_confirmation', 'rental_follow_up', 'rental_price_acceptance', 'rental_policy_change', 'agency_rental_policy', 'rental_policy', 'tarif_saisonnier', 'client_document', 'activity_log', 'workspace_access_change', 'agency_membership', 'company_membership',
+                'customer_credit', 'cancellation_fee_payment', 'refund_receipt_access', 'rental_refund', 'rental_payment_receipt', 'financial_account_entry', 'financial_account', 'rental_cancellation_fee_decision', 'rental_cancellation', 'rental_agreement_revision', 'rental_confirmation', 'rental_follow_up', 'rental_price_acceptance', 'rental_policy_change', 'agency_rental_policy', 'rental_policy', 'tarif_saisonnier', 'client_document', 'activity_log', 'workspace_access_change', 'agency_membership', 'company_membership',
                 'reservation', 'voiture', 'client', 'utilisateur', 'bureau', 'company',
                 'contrat', 'vehicle_delivery', 'vehicle_return_inspection', 'damage', 'paiement',
                 // Added Phase 12.5: these weren't wiped, so a UNIQUE constraint

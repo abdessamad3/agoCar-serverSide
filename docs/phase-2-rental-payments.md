@@ -104,3 +104,12 @@ Increment 2.22 adds [reviewed paid cancellation](phase-2-paid-cancellation.md)
 for positive, fully scoped collections. It retains the exact refund due and fee
 difference without moving funds. Actual refunds and paid-fee decisions remain
 pending; earlier limits describe the original increment.
+
+## Subsequent increment 2.26
+
+[Explicit excess credit](phase-2-customer-excess-credit.md) now permits a confirmed
+rental's actual receipt to exceed its remaining principal when the caller opts
+to retain excess. Actual receipt/account entry remain singular, principal paid
+uses only the allocation, and the excess is a separately retained customer
+liability. The default rejection of unreviewed excess remains. Multi-claim
+allocation and credit spending/refund are still pending.

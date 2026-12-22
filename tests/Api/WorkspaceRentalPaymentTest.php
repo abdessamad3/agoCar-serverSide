@@ -102,27 +102,28 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
     #[DataProvider('committedPayments')]
     public function testCurrentCommittedPaymentEvidenceAndRevocationWinAgainstOldSnapshot(string $kind): void
     {
-        $s=$this->scope();$first=$this->db();$second=\Doctrine\DBAL\DriverManager::getConnection($first->getParams());\App\Tests\Support\TestDatabaseGuard::assertSafe($second,'test');
+        $s=$this->scope();$excess=str_starts_with($kind,'credit_');$retry=in_array($kind,['retry','credit_retry'],true);$input=$excess?['amount'=>'700.00','retainExcessAsCredit'=>true]:[];$first=$this->db();$second=\Doctrine\DBAL\DriverManager::getConnection($first->getParams());\App\Tests\Support\TestDatabaseGuard::assertSafe($second,'test');
         $em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$first->beginTransaction();
         try{
             $this->assertSame(4,(int)$first->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['r']->getId()]));$second->beginTransaction();
             if($kind==='revocation')$second->update('agency_membership',['active'=>0],['id'=>$s['assignment']->getId()]);
             else{
-                $d=$this->payload($s);$second->insert('paiement',['reservation_id'=>$s['r']->getId(),'montant'=>'300.00','statut'=>'payee','mode_paiement'=>'especes','date_paiement'=>'2026-02-01 10:00:00','cree_au'=>'2026-12-21 12:00:00']);$payment=(int)$second->lastInsertId();
-                $second->insert('financial_account_entry',['account_id'=>$s['cash'],'company_id'=>$s['company']->getId(),'bureau_id'=>$s['agency']->getId(),'entry_key'=>'payment:'.$payment,'kind'=>'rental_payment','amount'=>'300.00','occurred_at'=>'2026-02-01 10:00:00','recorded_at'=>'2026-12-21 12:00:00','actor_user_id'=>$s['user']->getId(),'reason'=>$d['reason']]);$entry=(int)$second->lastInsertId();
+                $d=$this->payload($s,$input);$second->insert('paiement',['reservation_id'=>$s['r']->getId(),'montant'=>$d['amount'],'statut'=>'payee','mode_paiement'=>'especes','date_paiement'=>'2026-02-01 10:00:00','cree_au'=>'2026-12-21 12:00:00']);$payment=(int)$second->lastInsertId();
+                $second->insert('financial_account_entry',['account_id'=>$s['cash'],'company_id'=>$s['company']->getId(),'bureau_id'=>$s['agency']->getId(),'entry_key'=>'payment:'.$payment,'kind'=>'rental_payment','amount'=>$d['amount'],'occurred_at'=>'2026-02-01 10:00:00','recorded_at'=>'2026-12-21 12:00:00','actor_user_id'=>$s['user']->getId(),'reason'=>$d['reason']]);$entry=(int)$second->lastInsertId();
                 $confirmation=(int)$second->fetchOne('SELECT id FROM rental_confirmation WHERE reservation_id=?',[$s['r']->getId()]);
-                $second->insert('rental_payment_receipt',['reservation_id'=>$s['r']->getId(),'payment_id'=>$payment,'ledger_entry_id'=>$entry,'account_id'=>$s['cash'],'accepted_price_id'=>$s['price'],'confirmation_id'=>$confirmation,'company_id'=>$s['company']->getId(),'bureau_id'=>$s['agency']->getId(),'client_id'=>$s['client']->getId(),'vehicle_id'=>$s['car']->getId(),'actor_user_id'=>$s['user']->getId(),'source_version'=>4,'request_key'=>$kind==='retry'?$d['requestKey']:'other-committed-key','amount'=>'300.00','outstanding_after_payment'=>'300.00','received_at'=>'2026-02-01 10:00:00','recorded_at'=>'2026-12-21 12:00:00','reason'=>$d['reason']]);
-                $second->update('reservation',['montant_paye'=>'300.00','workspace_draft_version'=>5],['id'=>$s['r']->getId()]);
+                $second->insert('rental_payment_receipt',['reservation_id'=>$s['r']->getId(),'payment_id'=>$payment,'ledger_entry_id'=>$entry,'account_id'=>$s['cash'],'accepted_price_id'=>$s['price'],'confirmation_id'=>$confirmation,'company_id'=>$s['company']->getId(),'bureau_id'=>$s['agency']->getId(),'client_id'=>$s['client']->getId(),'vehicle_id'=>$s['car']->getId(),'actor_user_id'=>$s['user']->getId(),'source_version'=>4,'request_key'=>$retry?$d['requestKey']:'other-committed-key','amount'=>$d['amount'],'allocated_amount'=>$excess?'600.00':'300.00','retain_excess_as_credit'=>$excess?1:0,'outstanding_after_payment'=>$excess?'0.00':'300.00','received_at'=>'2026-02-01 10:00:00','recorded_at'=>'2026-12-21 12:00:00','reason'=>$d['reason']]);
+                if($excess)$second->insert('customer_credit',['source_receipt_id'=>(int)$second->lastInsertId(),'company_id'=>$s['company']->getId(),'bureau_id'=>$s['agency']->getId(),'client_id'=>$s['client']->getId(),'amount'=>'100.00','recorded_at'=>'2026-12-21 12:00:00']);
+                $second->update('reservation',['montant_paye'=>$excess?'600.00':'300.00','workspace_draft_version'=>5],['id'=>$s['r']->getId()]);
             }
             $second->commit();$this->assertSame(4,(int)$first->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['r']->getId()]));
-            $request=Request::create('/payments','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($this->payload($s)));
-            try{$result=self::getContainer()->get(\App\Service\WorkspaceRentalPayments::class)->record($user,$request,$s['r']->getId());if($kind!=='retry')$this->fail('Committed state ignored');$this->assertSame($payment,$result['paymentId']);}
-            catch(\Symfony\Component\HttpKernel\Exception\ConflictHttpException $e){if($kind!=='stale')throw $e;$this->assertStringContainsString('current confirmed',$e->getMessage());}
+            $request=Request::create('/payments','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($this->payload($s,$input)));
+            try{$result=self::getContainer()->get(\App\Service\WorkspaceRentalPayments::class)->record($user,$request,$s['r']->getId());if(!$retry)$this->fail('Committed state ignored');$this->assertSame($payment,$result['paymentId']);}
+            catch(\Symfony\Component\HttpKernel\Exception\ConflictHttpException $e){if(!in_array($kind,['stale','credit_stale'],true))throw $e;$this->assertStringContainsString('current confirmed',$e->getMessage());}
             catch(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException $e){if($kind!=='revocation')throw $e;$this->assertNotSame('',$e->getMessage());}
         }finally{while($first->isTransactionActive())$first->rollBack();$second->close();}
         $this->assertSame($kind==='revocation'?0:1,(int)$first->fetchOne('SELECT COUNT(*) FROM paiement'));
     }
-    public static function committedPayments(): iterable {yield ['retry'];yield ['stale'];yield ['revocation'];}
+    public static function committedPayments(): iterable {yield ['retry'];yield ['stale'];yield ['revocation'];yield ['credit_retry'];yield ['credit_stale'];}
     public function testDowngradeCannotDiscardActualCollectionEvidence(): void
     {
         $s=$this->scope();$this->pay($s);$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261221174007.php';
@@ -528,12 +529,81 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         $s=$this->prepareFeeCollection();$this->collectFee($s);$this->assertResponseIsSuccessful();$em=self::getContainer()->get('doctrine')->getManager();$p=$em->find(\App\Entity\CancellationFeePayment::class,$this->body()['id']);$d=$em->find(\App\Entity\RentalCancellationFeeDecision::class,$s['feeDecisionId']);
         try{$d->recordCollection($p);$this->fail('Same collection applied twice');}catch(\LogicException $e){$this->assertStringContainsString('persisted eligible fee collection',$e->getMessage());}$this->assertSame('100.00',$d->getCollectedAmount());
     }
-    public function testAuditFailureRollsBackPaymentEntryReceiptAndPaidCache(): void
+    public function testExplicitOverpaymentCreatesOneCreditWithoutExtraRentalIncome(): void
+    {
+        $s=$this->scope();$this->pay($s,['amount'=>'700.00','retainExcessAsCredit'=>true]);$this->assertResponseIsSuccessful();$first=$this->body();
+        $this->assertSame('700.00',$first['amount']);$this->assertSame('600.00',$first['rentalAllocatedAmount']);$this->assertSame('100.00',$first['customerCreditAmount']);$this->assertSame('0.00',$first['outstandingAfterPayment']);
+        $this->assertSame('600.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame('700.00',$this->db()->fetchOne('SELECT montant FROM paiement'));
+        $this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseIsSuccessful();$this->assertSame('1700.00',$this->body()['recordedBalance']);
+        $this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/credits?limit=1');$this->assertResponseIsSuccessful();$this->assertSame('100.00',$this->body()['availableCredit']);$this->assertSame($first['id'],$this->data()[0]['sourceReceiptId']);$this->assertNull($this->data()[0]['expiresAt']);$this->assertSame('0.00',$this->data()[0]['newCashMovement']);
+        $this->httpClient->request('GET','/api/client/debtors');$this->assertResponseIsSuccessful();$this->assertSame([],$this->data());
+        $audit=(int)$this->db()->fetchOne('SELECT COUNT(*) FROM activity_log');$this->pay($s,['amount'=>'700','retainExcessAsCredit'=>true]);$this->assertResponseIsSuccessful();$this->assertSame($first,$this->body());$this->assertSame($audit,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM activity_log'));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM customer_credit'));
+        $this->pay($s,['amount'=>'700.00']);$this->assertResponseStatusCodeSame(409);
+        $this->pay($s,['expectedVersion'=>5,'requestKey'=>'another-credit-request','amount'=>'1.00','retainExcessAsCredit'=>true]);$this->assertResponseStatusCodeSame(409);
+    }
+    public function testExcessAfterPartialPaymentAndRentalRefundKeepCreditSeparate(): void
+    {
+        $s=$this->scope();$this->pay($s);$this->assertResponseIsSuccessful();$this->pay($s,['expectedVersion'=>5,'requestKey'=>'payment-with-credit','amount'=>'400.00','retainExcessAsCredit'=>true]);$this->assertResponseIsSuccessful();$this->assertSame('300.00',$this->body()['rentalAllocatedAmount']);
+        $review=$this->paidReview($s,'customer',6);$this->assertSame('600.00',$review['originalCollectedAmount']);$this->assertSame('600.00',$review['amountToRefund']);$this->assertSame(['300.00','300.00'],array_column($review['payments'],'amount'));$this->cancelPaid($s,$review);$this->assertResponseIsSuccessful();$cancelId=$this->body()['id'];
+        $this->db()->update('company_membership',['owner'=>1],['id'=>$s['member']->getId()]);
+        $this->post('/api/reservation/'.$s['r']->getId().'/refunds',['expectedVersion'=>7,'cancellationId'=>$cancelId,'requestKey'=>'refund-principal-only','accountId'=>$s['cash'],'amount'=>'600.00','refundedAt'=>gmdate('Y-m-d\TH:i:s\Z'),'reason'=>'Actual principal refund','confirmedActualRefund'=>true]);$this->assertResponseIsSuccessful();
+        $this->assertSame('0.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));
+        $this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/credits');$this->assertResponseIsSuccessful();$this->assertSame('100.00',$this->body()['availableCredit']);
+        $this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseIsSuccessful();$this->assertSame('1100.00',$this->body()['recordedBalance']);
+    }
+    public function testEmployeeCanRetainCreditWithoutAccountBalanceVisibility(): void
+    {
+        $s=$this->scope('employee');$this->pay($s,['amount'=>'700.00','retainExcessAsCredit'=>true]);$this->assertResponseIsSuccessful();$this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/credits');$this->assertResponseIsSuccessful();$this->assertSame('100.00',$this->body()['availableCredit']);$this->assertArrayNotHasKey('recordedBalance',$this->body());
+        $this->db()->update('agency_membership',['denied_permissions'=>json_encode(['payment.record','report.financial_view'])],['id'=>$s['assignment']->getId()]);$this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/credits');$this->assertResponseStatusCodeSame(403);$this->pay($s,['amount'=>'700.00','retainExcessAsCredit'=>true]);$this->assertResponseStatusCodeSame(403);
+    }
+    public function testCreditSurvivesArchivedSourceAndInternalVehicleTransfer(): void
+    {
+        $s=$this->scope();$this->pay($s,['amount'=>'700.00','retainExcessAsCredit'=>true]);$this->assertResponseIsSuccessful();$this->db()->update('client',['deleted_at'=>'2026-12-21 12:00:00'],['id'=>$s['client']->getId()]);$this->db()->update('voiture',['bureau_id'=>$s['otherAgency']->getId(),'deleted_at'=>'2026-12-21 12:00:00'],['id'=>$s['car']->getId()]);$this->db()->update('reservation',['deleted_at'=>'2026-12-21 12:00:00'],['id'=>$s['r']->getId()]);
+        $this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/credits');$this->assertResponseIsSuccessful();$this->assertSame('100.00',$this->body()['availableCredit']);$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['otherAgency']->getId());$this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/credits');$this->assertResponseStatusCodeSame(404);
+    }
+    #[DataProvider('invalidExcessEvidence')]
+    public function testCreditReadAndAccountRejectCorruptedBacking(string $kind): void
+    {
+        $s=$this->scope();$this->pay($s,['amount'=>'700.00','retainExcessAsCredit'=>true]);$this->assertResponseIsSuccessful();$receipt=$this->body()['id'];
+        if($kind==='missing')$this->db()->delete('customer_credit',['source_receipt_id'=>$receipt]);
+        elseif($kind==='amount')$this->db()->executeStatement("UPDATE customer_credit SET amount='99.00'");
+        elseif($kind==='scope')$this->db()->executeStatement('UPDATE customer_credit SET bureau_id=?',[$s['otherAgency']->getId()]);
+        else $this->db()->executeStatement("UPDATE rental_payment_receipt SET allocated_amount='599.00'");
+        $this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/credits');$this->assertResponseStatusCodeSame(409);$this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseStatusCodeSame(409);$this->paidReviewConflict($s);
+    }
+    private function paidReviewConflict(array $s): void {$this->post('/api/reservation/'.$s['r']->getId().'/paid-cancellation-preview',['expectedVersion'=>5,'initiator'=>'customer']);$this->assertResponseStatusCodeSame(409);}
+    public static function invalidExcessEvidence(): iterable {foreach(['missing','amount','scope','allocation'] as $k)yield [$k];}
+    public function testExcessConsentIsStrictAndNoCreditCreatedForOrdinaryPayment(): void
+    {
+        $s=$this->scope();$this->pay($s,['retainExcessAsCredit'=>'true']);$this->assertResponseStatusCodeSame(422);$this->pay($s,['retainExcessAsCredit'=>true]);$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['customerCreditAmount']);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM customer_credit'));
+        $this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/credits');$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['availableCredit']);$this->assertSame([],$this->data());
+    }
+    #[DataProvider('creditReadPermissions')]
+    public function testCreditReadHonorsEveryRelatedPermission(string $permission): void
+    {
+        $s=$this->scope();$this->pay($s,['amount'=>'700.00','retainExcessAsCredit'=>true]);$this->assertResponseIsSuccessful();$this->db()->update('agency_membership',['denied_permissions'=>json_encode([$permission])],['id'=>$s['assignment']->getId()]);$this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/credits');$this->assertResponseStatusCodeSame(403);
+    }
+    public static function creditReadPermissions(): iterable {foreach(['customer.view','rental.view','vehicle.view','pricing.view'] as $p)yield [$p];}
+    public function testCreditMigrationBackfillsExistingReceiptWithoutChangingHistoricalAssessment(): void
+    {
+        $s=$this->scope();$this->pay($s);$this->assertResponseIsSuccessful();$receipt=$this->body();$review=$this->paidReview($s);$this->cancelPaid($s,$review);$this->assertResponseIsSuccessful();$assessment=$this->db()->fetchOne('SELECT assessment FROM rental_cancellation');
+        require_once dirname(__DIR__,2).'/src/Migrations/Version20261222010000.php';$db=$this->db();$down=new \DoctrineMigrations\Version20261222010000($db,new \Psr\Log\NullLogger());$down->down(new \Doctrine\DBAL\Schema\Schema());$up=new \DoctrineMigrations\Version20261222010000($db,new \Psr\Log\NullLogger());$up->up(new \Doctrine\DBAL\Schema\Schema());
+        try{foreach($down->getSql() as $sql)$db->executeStatement($sql->getStatement());}
+        finally{foreach($up->getSql() as $sql)$db->executeStatement($sql->getStatement());}
+        $this->assertSame('300.00',$db->fetchOne('SELECT allocated_amount FROM rental_payment_receipt WHERE id=?',[$receipt['id']]));$this->assertSame($assessment,$db->fetchOne('SELECT assessment FROM rental_cancellation'));$this->pay($s);$this->assertResponseIsSuccessful();$this->assertSame($receipt,$this->body());
+    }
+    public function testCreditMigrationDownCannotDiscardOverpayment(): void
+    {
+        $s=$this->scope();$this->pay($s,['amount'=>'700.00','retainExcessAsCredit'=>true]);$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261222010000.php';$migration=new \DoctrineMigrations\Version20261222010000($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$migration->down(new \Doctrine\DBAL\Schema\Schema());
+    }
+    public static function auditAmounts(): iterable {yield [[]];yield [['amount'=>'700.00','retainExcessAsCredit'=>true]];}
+    #[DataProvider('auditAmounts')]
+    public function testAuditFailureRollsBackPaymentEntryReceiptAndPaidCache(array $extra): void
     {
         $s=$this->scope();$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$entries=(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry');
         $em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $e):void{foreach($e->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $x)if($x instanceof ActivityLog)throw new \RuntimeException('Audit unavailable');}});
-        $request=Request::create('/payments','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($this->payload($s)));
+        $request=Request::create('/payments','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($this->payload($s,$extra)));
         try{self::getContainer()->get(\App\Service\WorkspaceRentalPayments::class)->record($user,$request,$s['r']->getId());$this->fail('Audit ignored');}catch(\RuntimeException $e){$this->assertSame('Audit unavailable',$e->getMessage());}
-        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_payment_receipt'));$this->assertSame($entries,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));$this->assertSame('0.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id = ?',[$s['r']->getId()]));
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM customer_credit'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_payment_receipt'));$this->assertSame($entries,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));$this->assertSame('0.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id = ?',[$s['r']->getId()]));
     }
 }

@@ -31,6 +31,8 @@ class RentalPaymentReceipt
     #[ORM\Column(length: 80)] private string $requestKey;
     #[ORM\Column(type: 'decimal', precision: 10, scale: 2)] private string $amount;
     #[ORM\Column(type: 'decimal', precision: 10, scale: 2)] private string $outstandingAfterPayment;
+    #[ORM\Column(type: 'decimal', precision: 10, scale: 2)] private string $allocatedAmount;
+    #[ORM\Column(options: ['default' => false])] private bool $retainExcessAsCredit = false;
     #[ORM\Column(type: 'datetime_immutable')] private \DateTimeImmutable $receivedAt;
     #[ORM\Column(type: 'datetime_immutable')] private \DateTimeImmutable $recordedAt;
     #[ORM\Column(length: 1000)] private string $reason;
@@ -38,14 +40,19 @@ class RentalPaymentReceipt
     {
         $this->reservation=$r;$this->payment=$p;$this->ledgerEntry=$entry;$this->account=$account;$this->acceptedPrice=$price;$this->confirmation=$confirmation;
         $this->companyId=$account->getCompanyId();$this->bureauId=$account->getBureau()->getId();$this->clientId=$r->getClient()->getId();$this->vehicleId=$r->getVoiture()->getId();$this->actorUserId=$actor;
-        $this->sourceVersion=$data['expectedVersion'];$this->requestKey=$data['requestKey'];$this->amount=$data['amount'];$this->outstandingAfterPayment=$remaining;
+        $this->sourceVersion=$data['expectedVersion'];$this->requestKey=$data['requestKey'];$this->amount=$data['amount'];$this->outstandingAfterPayment=$remaining;$this->allocatedAmount=$data['allocatedAmount']??$data['amount'];$this->retainExcessAsCredit=$data['retainExcessAsCredit']??false;
         $this->receivedAt=$data['receivedAt'];$this->recordedAt=new \DateTimeImmutable('now',new \DateTimeZone('UTC'));$this->reason=$data['reason'];
     }
     public function getId(): ?int {return $this->id;}
+    public function getCompanyId(): int {return $this->companyId;}
+    public function getBureauId(): int {return $this->bureauId;}
+    public function getClientId(): int {return $this->clientId;}
+    public function getRecordedAt(): \DateTimeImmutable {return $this->recordedAt;}
+    public function getExcessAmount(): string {return \App\Service\WorkspacePricingMoney::format(\App\Service\WorkspacePricingMoney::cents($this->amount,false)-\App\Service\WorkspacePricingMoney::cents($this->allocatedAmount,false));}
     public function matches(int $reservationId, array $d): bool
     {
         return $this->reservation->getId()===$reservationId && $this->account->getId()===$d['accountId'] && $this->sourceVersion===$d['expectedVersion']
-            && $this->requestKey===$d['requestKey'] && $this->amount===$d['amount'] && $this->receivedAt==$d['receivedAt'] && $this->reason===$d['reason'];
+            && $this->retainExcessAsCredit===($d['retainExcessAsCredit']??false) && $this->requestKey===$d['requestKey'] && $this->amount===$d['amount'] && $this->receivedAt==$d['receivedAt'] && $this->reason===$d['reason'];
     }
     public function matchesSource(Reservation $r, int $company, int $agency): bool
     {
@@ -54,7 +61,7 @@ class RentalPaymentReceipt
     public function data(): array
     {
         return ['id'=>$this->id,'reservationId'=>$this->reservation->getId(),'paymentId'=>$this->payment->getId(),'accountId'=>$this->account->getId(),'ledgerEntryId'=>$this->ledgerEntry->getId(),
-            'amount'=>$this->amount,'outstandingAfterPayment'=>$this->outstandingAfterPayment,'currency'=>'MAD','receivedAt'=>$this->receivedAt->format(DATE_ATOM),'recordedAt'=>$this->recordedAt->format(DATE_ATOM),
+            'amount'=>$this->amount,'rentalAllocatedAmount'=>$this->allocatedAmount,'customerCreditAmount'=>$this->getExcessAmount(),'retainExcessAsCredit'=>$this->retainExcessAsCredit,'outstandingAfterPayment'=>$this->outstandingAfterPayment,'currency'=>'MAD','receivedAt'=>$this->receivedAt->format(DATE_ATOM),'recordedAt'=>$this->recordedAt->format(DATE_ATOM),
             'actorUserId'=>$this->actorUserId,'sourceVersion'=>$this->sourceVersion,'requestVersion'=>$this->sourceVersion+1,'acceptedPriceId'=>$this->acceptedPrice->getId(),'confirmationId'=>$this->confirmation->getId(),'reason'=>$this->reason];
     }
 }
