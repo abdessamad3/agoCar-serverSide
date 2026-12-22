@@ -1,0 +1,42 @@
+# Phase 2 increment 2.34 — transfer authority aligned with approved V3
+
+The canonical V3 specification is the requirement source. Decision 19.170 states
+that account transfers default to company owner/accountant; managers and employees
+need an explicit platform-controlled grant. Increment 2.33 incorrectly included
+manager in the default transfer roles. This increment removes that default.
+Financial-view permission remains required and does not itself authorize a transfer.
+
+The API regression verifies that a manager can read scoped financial history but
+cannot create a transfer until explicitly granted financial.transfer_record.
+Removing that grant blocks an exact retry without changing the retained transfer
+or either balance. Owner/accountant defaults, employee delegation, explicit
+denials and current-snapshot authority/funds checks remain covered. The payment
+interoperability fixture now grants its manager transfer authority explicitly.
+
+## Approved financial-account requirements and remaining work
+
+| V3 decision | Implemented scope | Remaining approved scope |
+| --- | --- | --- |
+| 169 — opening balance | Actual opening amount/date, zero default, owner/accountant defaults, retained entry | Later opening-balance correction with retained history |
+| 170 — actual transfer | Atomic paired entries, same-agency account access, no new income, actual confirmation, exact retries; owner/accountant defaults corrected here | Same-company transfers involving other permitted agencies/shared accounts |
+| 171 — actual bank fees | No fee is invented; initial transfer endpoint rejects fee fields | Optional actual bank fee, zero default, linked expense recorded once, applicable expense VAT rules |
+| 172 — account archive/reactivation | No account archive endpoint yet | Zero balance and no pending operations; owner/accountant defaults, explicit grants for others, retained history and controlled reactivation |
+| 174 — shared company bank account | Current accounts remain agency-owned | Multi-agency association, full-account authority versus agency movement visibility, consistent API/report/export scope |
+
+An automatically offered reversal of an erroneous transfer was a subsequent
+implementation suggestion, not an independently approved V3 decision. It is not
+implemented by this increment and is not used to replace the remaining approved
+requirements above. No canonical specification change, schema change, frontend
+change or production cutover.
+
+## Verification
+
+Targeted authorization, platform membership provisioning, transfer, catalog,
+workspace access and rental-payment interoperability verification passed
+85 tests / 333 assertions, exit 0, zero errors/failures/skips. Dedicated test
+database/schema, public PHP entrypoint and private document storage preflights
+passed. The full suite was not repeated for this permission-only fix; the last
+full baseline is increment 2.33 (1287 tests / 8588 assertions). Logs/JUnit:
+/workspace/phase-2-logs/transfer-permission-alignment.log and .xml.
+No remote push/deployment or bank operation. The matrix records partial
+implementation honestly and does not mark all transfer requirements complete.

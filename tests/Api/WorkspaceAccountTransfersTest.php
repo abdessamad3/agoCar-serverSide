@@ -55,7 +55,21 @@ final class WorkspaceAccountTransfersTest extends ApiTestCase
         $this->db()->update('agency_membership',['denied_permissions'=>json_encode(['financial.transfer_record'])],['id'=>$s['assignment']->getId()]);$this->transfer($s);$this->assertResponseStatusCodeSame(403);
         $this->httpClient->request('GET','/api/financial-accounts/transfers');$this->assertResponseIsSuccessful();$this->assertCount(1,$this->data());
     }
-    public static function transferRoles(): iterable {yield ['accountant',false];yield ['manager',false];yield ['employee',true];}
+    public static function transferRoles(): iterable {yield ['accountant',false];yield ['employee',true];}
+    public function testManagerNeedsExplicitTransferGrantAndRevocationBlocksRetry(): void
+    {
+        $s=$this->scope('manager');$this->transfer($s);$this->assertResponseStatusCodeSame(403);
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_transfer'));
+        $this->assertSame(4,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));
+        $this->httpClient->request('GET','/api/financial-accounts/transfers');$this->assertResponseIsSuccessful();$this->assertSame([],$this->data());
+        $this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['financial.transfer_record'])],['id'=>$s['assignment']->getId()]);
+        $this->transfer($s);$this->assertResponseIsSuccessful();$proof=$this->body();
+        $this->transfer($s);$this->assertResponseIsSuccessful();$this->assertSame($proof,$this->body());
+        $this->db()->update('agency_membership',['allowed_permissions'=>'[]'],['id'=>$s['assignment']->getId()]);
+        $this->transfer($s);$this->assertResponseStatusCodeSame(403);
+        $this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_transfer'));
+        $this->balance($s['cash']->getId(),'700.00');$this->balance($s['bank']->getId(),'800.00');
+    }
     public function testEmployeeNeedsBothExplicitTransferAndFinancialViewWithoutOtherPaymentGrants(): void
     {
         $s=$this->scope('employee');$this->transfer($s);$this->assertResponseStatusCodeSame(403);

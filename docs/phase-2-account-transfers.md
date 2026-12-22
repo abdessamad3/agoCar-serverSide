@@ -2,8 +2,9 @@
 
 POST /api/financial-accounts/transfers records an actual confirmed movement
 between two distinct cash/bank accounts in the selected agency. Independent
-financial.transfer_record authority defaults to owner/manager/accountant and is
-delegatable through existing platform controls. Financial report visibility is
+financial.transfer_record authority defaults to owner/accountant. Managers and
+employees require an explicit grant through existing platform controls (V3
+decision 170; corrected in increment 2.34). Financial report visibility is
 also required; payment/refund/account-opening permissions are not implied.
 GET on the same route returns scoped, paginated retained transfer history.
 
@@ -30,9 +31,12 @@ queries. Regular collection/refund/correction workflows share this ledger.
 Migration 97 creates the transfer table with restrictive account/entry references.
 Legacy reset and downgrade refuse retained transfer evidence; fixture cleanup
 includes the new table. No shared accounts or cross-agency transfer allocation
-is introduced. Bank fees remain separate expenses; this endpoint rejects fee
-injection rather than inventing charges. Transfer correction/reversal and shared
-company accounts, other allocations, frontend and remaining Phase 2 are pending.
+is introduced. Optional actual bank fees linked to one expense are approved in
+V3 decision 171 and remain unimplemented; the current endpoint rejects fee fields.
+Approved remaining work includes those fees, account archive/reactivation,
+shared company accounts and cross-agency allocation, frontend and remaining Phase 2.
+A suggested transfer reversal has not been independently approved. See the
+[V3 alignment review](phase-2-transfer-v3-alignment.md) for the requirement mapping.
 No production cutover.
 
 ## Verification

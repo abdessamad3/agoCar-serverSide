@@ -1137,7 +1137,7 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
 
     public function testActualAccountTransferConstrainsLaterPaymentCorrectionAndVoid(): void
     {
-        $s=$this->preparePaymentVoid();$transfer=['sourceAccountId'=>$s['cash'],'targetAccountId'=>$s['bank'],'amount'=>'1200.00','requestKey'=>'deposit-before-correction','transferredAt'=>gmdate('Y-m-d\TH:i:s\Z'),'reason'=>'Actual deposit','confirmedActualTransfer'=>true];
+        $s=$this->preparePaymentVoid();$this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['financial.transfer_record'])],['id'=>$s['assignment']->getId()]);$transfer=['sourceAccountId'=>$s['cash'],'targetAccountId'=>$s['bank'],'amount'=>'1200.00','requestKey'=>'deposit-before-correction','transferredAt'=>gmdate('Y-m-d\TH:i:s\Z'),'reason'=>'Actual deposit','confirmedActualTransfer'=>true];
         $this->post('/api/financial-accounts/transfers',$transfer);$this->assertResponseIsSuccessful();
         $this->voidPayment($s);$this->assertResponseStatusCodeSame(409);
         $this->correctPayment($s,['correctedAmount'=>'100.00']);$this->assertResponseStatusCodeSame(409);
