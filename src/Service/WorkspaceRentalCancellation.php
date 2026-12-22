@@ -75,6 +75,7 @@ final class WorkspaceRentalCancellation
                 ->where('r.id = :id AND r.deletedAt IS NULL AND v.bureau = :agency AND v.deletedAt IS NULL AND c.bureau = :agency AND c.deletedAt IS NULL')
                 ->andWhere('(r.bureau IS NULL OR r.bureau = :agency)')->setParameter('id', $id)->setParameter('agency', $current->bureau)->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
             if (!$r) throw new NotFoundHttpException('Réservation introuvable'); $this->em->refresh($r, LockMode::PESSIMISTIC_WRITE);
+            if($this->em->getConnection()->fetchOne('SELECT id FROM customer_credit_use WHERE reservation_id=? LIMIT 1 FOR UPDATE',[$id]))throw new ConflictHttpException('Credit-funded rental cancellation requires the credit restoration settlement workflow.');
             $existing = $this->em->getRepository(RentalCancellation::class)->createQueryBuilder('x')->where('x.reservation = :r')->setParameter('r', $r)->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
             if (($r->getReservationStatus() === 'confirmed' || ($existing && $existing->getOriginalStatus() === 'confirmed')) && !$current->allows('rental.cancel_confirmed')) throw new AccessDeniedHttpException('Confirmed cancellation permission is required.');
             if ($existing) {

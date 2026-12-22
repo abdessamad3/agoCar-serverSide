@@ -8,7 +8,7 @@ use App\Service\WorkspacePricingMoney;
 use Doctrine\ORM\Mapping as ORM;
 
 /** Retained customer liability backed by one actual rental overpayment. */
-#[ORM\Entity(readOnly: true)]
+#[ORM\Entity]
 class CustomerCredit
 {
     #[ORM\Id, ORM\GeneratedValue, ORM\Column]
@@ -22,6 +22,9 @@ class CustomerCredit
     #[ORM\Column(type: 'decimal', precision: 10, scale: 2)] private string $amount;
     #[ORM\Column(type: 'datetime_immutable')] private \DateTimeImmutable $recordedAt;
 
+    #[ORM\Column(type: 'decimal', precision: 10, scale: 2, options: ['default' => '0.00'])] private string $usedAmount = '0.00';
+    #[ORM\Column(options: ['default' => 1])] private int $usageVersion = 1;
+
     public function __construct(RentalPaymentReceipt $receipt)
     {
         $amount = $receipt->getExcessAmount();
@@ -32,5 +35,17 @@ class CustomerCredit
         $this->clientId = $receipt->getClientId();
         $this->amount = $amount;
         $this->recordedAt = $receipt->getRecordedAt();
+    }
+    public function getId(): ?int {return $this->id;}
+    public function getCompanyId(): int {return $this->companyId;}
+    public function getBureauId(): int {return $this->bureauId;}
+    public function getClientId(): int {return $this->clientId;}
+    public function getUsageVersion(): int {return $this->usageVersion;}
+    public function recordUse(CustomerCreditUse $proof): void
+    {
+        $amount=WorkspacePricingMoney::cents($proof->getAmount(),false);
+        $available=WorkspacePricingMoney::cents($this->amount,false)-WorkspacePricingMoney::cents($this->usedAmount,false);
+        if($proof->getId()===null||$proof->getCreditId()!==$this->id||$proof->getCreditVersion()!==$this->usageVersion||$amount<=0||$amount>$available||$proof->getAvailableAfterUse()!==WorkspacePricingMoney::format($available-$amount))throw new \LogicException('A persisted eligible credit use is required.');
+        $this->usedAmount=WorkspacePricingMoney::format(WorkspacePricingMoney::cents($this->usedAmount,false)+$amount);++$this->usageVersion;
     }
 }

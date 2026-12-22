@@ -37,6 +37,7 @@ final class PermissionCatalog
         'customer.update' => ['owner', 'manager', 'employee'],
         'customer.view' => ['owner', 'manager', 'accountant', 'employee'],
         'rental.price_override' => ['owner', 'manager'],
+        'payment.credit_use' => ['owner'],
         'payment.refund' => ['owner'],
         'report.financial_view' => ['owner', 'manager', 'accountant'],
         'payment.record' => ['owner', 'manager', 'accountant', 'employee'],

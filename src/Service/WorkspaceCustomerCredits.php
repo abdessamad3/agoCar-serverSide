@@ -13,7 +13,7 @@ use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException, ConflictH
 /** Customer credit is a liability, separate from rental debt and cash income. */
 final class WorkspaceCustomerCredits
 {
-    public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context) {}
+    public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context, private WorkspaceCustomerCreditHistory $history) {}
 
     public function listing(Utilisateur $user, Request $request, int $clientId): array
     {
@@ -50,13 +50,15 @@ final class WorkspaceCustomerCredits
                 $amount = WorkspacePricingMoney::cents($row['amount'], false);
                 $allocated = WorkspacePricingMoney::cents($row['allocated_amount'], false);
                 if ($amount <= 0 || $allocated <= 0 || $amount !== WorkspacePricingMoney::cents($row['received'], false) - $allocated || $total > PHP_INT_MAX - $amount) throw new ConflictHttpException('Customer credit allocation requires reconciliation.');
-                $total += $amount;
+                $balance=$this->history->review((int)$row['id'],$access);
+                $row['available_amount']=WorkspacePricingMoney::format($balance['availableCents']);$row['used_amount']=$balance['used_amount'];$row['usage_version']=(int)$balance['usage_version'];
+                $total += $balance['availableCents'];
                 if ($count >= ($page - 1) * $limit && count($items) < $limit) $items[] = $row;
                 ++$count;
             }
             return ['clientId' => $clientId, 'availableCredit' => WorkspacePricingMoney::format($total), 'currency' => 'MAD',
                 'data' => array_map(static fn(array $row) => ['id' => (int)$row['id'], 'sourceReceiptId' => (int)$row['source_receipt_id'],
-                    'reservationId' => (int)$row['reservation_id'], 'amount' => $row['amount'], 'availableAmount' => $row['amount'],
+                    'reservationId' => (int)$row['reservation_id'], 'amount' => $row['amount'], 'availableAmount' => $row['available_amount'], 'usedAmount' => $row['used_amount'], 'creditVersion' => $row['usage_version'],
                     'recordedAt' => (new \DateTimeImmutable($row['recorded_at'], new \DateTimeZone('UTC')))->format(DATE_ATOM), 'expiresAt' => null,
                     'newCashMovement' => '0.00', 'newRentalIncome' => '0.00'], $items),
                 'meta' => ['total' => $count, 'page' => $page, 'limit' => $limit]];

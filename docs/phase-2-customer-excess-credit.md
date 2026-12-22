@@ -56,3 +56,11 @@ The initial index-name mismatch was corrected before successful validation; no
 complete corrected fresh-schema replay is claimed. Logs are retained under
 /workspace/phase-2-logs/customer-credit-*.log. Frontend and original V3 unchanged;
 no remote push/deployment or bank operation. Whole Phase 2 remains incomplete.
+
+## Subsequent increment 2.27
+
+[Explicit credit use](phase-2-customer-credit-use.md) applies retained credit to
+another confirmed same-customer/agency rental with agreement and independent
+authority, without another cash movement. Available credit now subtracts the
+reconciled use projection. Target cancellation restoration and actual credit
+refund remain pending workflows.
