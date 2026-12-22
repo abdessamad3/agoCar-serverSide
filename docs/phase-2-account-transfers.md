@@ -31,9 +31,11 @@ queries. Regular collection/refund/correction workflows share this ledger.
 Migration 97 creates the transfer table with restrictive account/entry references.
 Legacy reset and downgrade refuse retained transfer evidence; fixture cleanup
 includes the new table. No shared accounts or cross-agency transfer allocation
-is introduced. Optional actual bank fees linked to one expense are approved in
-V3 decision 171 and remain unimplemented; the current endpoint rejects fee fields.
-Approved remaining work includes those fees, account archive/reactivation,
+is introduced. Increment 2.35 adds optional bankFeeAmount (default 0.00) and
+[actual bank fee expense/payment evidence](phase-2-transfer-bank-fees.md), as approved
+in V3 decision 171. The full-expense/nonrecoverable default applies while the
+configured expense/VAT module remains pending.
+Approved remaining work includes account archive/reactivation,
 shared company accounts and cross-agency allocation, frontend and remaining Phase 2.
 A suggested transfer reversal has not been independently approved. See the
 [V3 alignment review](phase-2-transfer-v3-alignment.md) for the requirement mapping.

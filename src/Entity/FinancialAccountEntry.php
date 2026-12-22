@@ -68,6 +68,12 @@ class FinancialAccountEntry
         $entry->occurredAt=$data['transferredAt'];$entry->recordedAt=$recordedAt;$entry->reason=$data['reason'];return $entry;
     }
     public function getId(): ?int { return $this->id; }
+    public static function transferBankFee(FinancialAccount $account,int $actor,array $data,\DateTimeImmutable $recordedAt): self
+    {
+        $fee=\App\Service\WorkspacePricingMoney::cents($data['bankFeeAmount'],false);if($fee<=0)throw new \LogicException('A positive actual bank fee is required.');
+        $entry=new self($account,$actor);$entry->entryKey='transfer:'.hash('sha256',$data['requestKey']).':fee';$entry->kind='transfer_bank_fee';$entry->amount=\App\Service\WorkspacePricingMoney::format(-$fee);
+        $entry->occurredAt=$data['transferredAt'];$entry->recordedAt=$recordedAt;$entry->reason=$data['reason'];return $entry;
+    }
     public function data(): array
     {
         return ['id' => $this->id, 'accountId' => $this->account->getId(), 'kind' => $this->kind, 'amount' => $this->amount,

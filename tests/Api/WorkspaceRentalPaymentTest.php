@@ -1150,4 +1150,18 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         $this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_refund'));
     }
 
+
+    public function testActualBankFeeConstrainsVoidButDoesNotReduceCustomerRefundDue(): void
+    {
+        $s=$this->preparePaymentVoid();$this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['financial.transfer_record'])],['id'=>$s['assignment']->getId()]);
+        $this->post('/api/financial-accounts/transfers',['sourceAccountId'=>$s['cash'],'targetAccountId'=>$s['bank'],'amount'=>'1000.00','bankFeeAmount'=>'10.00','requestKey'=>'bank-fee-before-refund','transferredAt'=>gmdate('Y-m-d\TH:i:s\Z'),'reason'=>'Actual cash deposit and bank fee','confirmedActualTransfer'=>true]);$this->assertResponseIsSuccessful();
+        $this->voidPayment($s);$this->assertResponseStatusCodeSame(409);
+        $review=$this->paidReview($s);$this->assertSame('300.00',$review['amountToRefund']);$this->cancelPaid($s,$review);$this->assertResponseIsSuccessful();$cancel=$this->body()['id'];
+        $this->db()->update('company_membership',['owner'=>1],['id'=>$s['member']->getId()]);
+        $this->post('/api/reservation/'.$s['r']->getId().'/refunds',['expectedVersion'=>6,'cancellationId'=>$cancel,'requestKey'=>'refund-after-bank-fee','accountId'=>$s['bank'],'amount'=>'300.00','refundedAt'=>gmdate('Y-m-d\TH:i:s\Z'),'reason'=>'Full advance actually returned','confirmedActualRefund'=>true]);$this->assertResponseIsSuccessful();
+        $this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseIsSuccessful();$this->assertSame('290.00',$this->body()['recordedBalance']);
+        $this->httpClient->request('GET','/api/financial-accounts/'.$s['bank']);$this->assertResponseIsSuccessful();$this->assertSame('3700.00',$this->body()['recordedBalance']);
+        $this->assertSame('10.00',$this->db()->fetchOne('SELECT montant FROM depense'));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement_depense'));$this->assertSame('0.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));
+    }
+
 }

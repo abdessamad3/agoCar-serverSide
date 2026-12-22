@@ -163,4 +163,98 @@ final class WorkspaceAccountTransfersTest extends ApiTestCase
         $this->balance($s['cash']->getId(),'0.00');$this->balance($s['bank']->getId(),'1500.00');
     }
 
+
+    public function testBankFeeRecordsOnePaidExpenseAndDebitsOnlySourceInAdditionToTransfer(): void
+    {
+        $s=$this->scope();$this->db()->update('financial_account',['opening_amount'=>'2000.00'],['id'=>$s['bank']->getId()]);$this->db()->update('financial_account_entry',['amount'=>'2000.00'],['account_id'=>$s['bank']->getId()]);$extra=['sourceAccountId'=>$s['bank']->getId(),'targetAccountId'=>$s['cash']->getId(),'amount'=>'1000.00','bankFeeAmount'=>'10.00'];
+        $this->transfer($s,$extra);$this->assertResponseIsSuccessful();$first=$this->body();
+        $this->assertSame('10.00',$first['bankFeeAmount']);$this->assertSame('1010.00',$first['sourceDebitAmount']);$this->assertFalse($first['bankFeeVatRecoverable']);
+        $this->balance($s['bank']->getId(),'990.00');$this->balance($s['cash']->getId(),'2000.00');
+        $this->assertSame(['type_depense'=>'frais_bancaires','montant'=>'10.00','montant_paye'=>'10.00','statut'=>'payee','bureau_id'=>$s['agency']->getId()],$this->db()->fetchAssociative('SELECT type_depense,montant,montant_paye,statut,bureau_id FROM depense WHERE id=?',[$first['bankFeeExpenseId']]));
+        $this->assertSame(['depense_id'=>$first['bankFeeExpenseId'],'montant'=>'10.00','payment_method'=>'bank_transfer'],$this->db()->fetchAssociative('SELECT depense_id,montant,payment_method FROM paiement_depense WHERE id=?',[$first['bankFeePaymentId']]));
+        $this->assertSame('-10.00',$this->db()->fetchOne('SELECT amount FROM financial_account_entry WHERE id=?',[$first['bankFeeEntryId']]));
+        $this->transfer($s,$extra);$this->assertResponseIsSuccessful();$this->assertSame($first,$this->body());
+        $this->transfer($s,array_replace($extra,['bankFeeAmount'=>'10','transferredAt'=>'2026-02-01T11:00:00+01:00']));$this->assertResponseIsSuccessful();$this->assertSame($first,$this->body());
+        foreach(['depense','paiement_depense','financial_account_transfer'] as $table)$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM '.$table));
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame(7,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));
+        $this->transfer($s,array_replace($extra,['bankFeeAmount'=>'11.00']));$this->assertResponseStatusCodeSame(409);
+        $this->httpClient->request('GET','/api/financial-accounts/transfers');$this->assertResponseIsSuccessful();$this->assertSame($first,$this->data()[0]);
+    }
+    public function testOmittedAndExplicitZeroBankFeeCreateNoExpenseAndRetryIdentically(): void
+    {
+        $s=$this->scope();$this->transfer($s);$this->assertResponseIsSuccessful();$first=$this->body();$this->assertSame('0.00',$first['bankFeeAmount']);$this->assertNull($first['bankFeeExpenseId']);$this->assertNull($first['bankFeePaymentId']);$this->assertNull($first['bankFeeEntryId']);
+        $this->transfer($s,['bankFeeAmount'=>'0']);$this->assertResponseIsSuccessful();$this->assertSame($first,$this->body());
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM depense'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement_depense'));
+    }
+    #[DataProvider('invalidBankFees')]
+    public function testBankFeeInputAndTotalFundsBounds(array $extra,int $status): void
+    {
+        $s=$this->scope();$this->transfer($s,$extra);$this->assertResponseStatusCodeSame($status);
+        foreach(['depense','paiement_depense','financial_account_transfer'] as $table)$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM '.$table));$this->assertSame(4,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));
+    }
+    public static function invalidBankFees(): iterable
+    {
+        foreach([-1,'-1.00',1.5,'1.001',null,true,'100000000.00',[]] as $fee)yield [['bankFeeAmount'=>$fee],422];
+        yield [['amount'=>'1000.00','bankFeeAmount'=>'0.01'],409];yield [['amount'=>'99999999.99','bankFeeAmount'=>'0.01'],409];
+        yield [['bankFeeAmount'=>'10.00','vatRecoverable'=>true],422];
+    }
+    public function testFeeRequiresExpenseAuthoritySeparatelyAndNoFeeTransferStillWorks(): void
+    {
+        $s=$this->scope('employee');$this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['financial.transfer_record','report.financial_view'])],['id'=>$s['assignment']->getId()]);
+        $this->transfer($s,['bankFeeAmount'=>'10.00']);$this->assertResponseStatusCodeSame(403);
+        $this->transfer($s);$this->assertResponseIsSuccessful();
+        $this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['financial.transfer_record','report.financial_view','expense.record'])],['id'=>$s['assignment']->getId()]);
+        $this->transfer($s,['bankFeeAmount'=>'10.00','requestKey'=>'explicit-fee-expense']);$this->assertResponseIsSuccessful();
+        $this->db()->update('agency_membership',['denied_permissions'=>json_encode(['expense.record'])],['id'=>$s['assignment']->getId()]);$this->transfer($s,['bankFeeAmount'=>'10.00','requestKey'=>'explicit-fee-expense']);$this->assertResponseStatusCodeSame(403);
+    }
+    #[DataProvider('bankFeeCorruptions')]
+    public function testBankFeeEvidenceCorruptionBlocksBothAccountsAndRetry(string $kind): void
+    {
+        $s=$this->scope();$this->transfer($s,['bankFeeAmount'=>'10.00']);$this->assertResponseIsSuccessful();$proof=$this->body();
+        if($kind==='fee')$this->db()->update('financial_account_transfer',['bank_fee_amount'=>'9.00'],['id'=>$proof['id']]);
+        elseif($kind==='expense')$this->db()->update('depense',['montant'=>'9.00'],['id'=>$proof['bankFeeExpenseId']]);
+        elseif($kind==='expense_scope')$this->db()->update('depense',['bureau_id'=>$s['otherAgency']->getId()],['id'=>$proof['bankFeeExpenseId']]);
+        elseif($kind==='payment')$this->db()->update('paiement_depense',['montant'=>'9.00'],['id'=>$proof['bankFeePaymentId']]);
+        elseif($kind==='entry')$this->db()->update('financial_account_entry',['amount'=>'-9.00'],['id'=>$proof['bankFeeEntryId']]);
+        elseif($kind==='missing')$this->db()->update('financial_account_transfer',['bank_fee_entry_id'=>null],['id'=>$proof['id']]);
+        else $this->db()->update('financial_account_transfer',['bank_fee_amount'=>'0.00'],['id'=>$proof['id']]);
+        foreach([$s['cash']->getId(),$s['bank']->getId()] as $id){$this->httpClient->request('GET','/api/financial-accounts/'.$id);$this->assertResponseStatusCodeSame(409);}
+        $this->transfer($s,['bankFeeAmount'=>'10.00']);$this->assertResponseStatusCodeSame(409);
+    }
+    public static function bankFeeCorruptions(): iterable {foreach(['fee','expense','expense_scope','payment','entry','missing','zero'] as $kind)yield [$kind];}
+    public function testFeeAuditFailureRollsBackExpensePaymentThreeEntriesAndTransfer(): void
+    {
+        $s=$this->scope();$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());
+        $em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $e):void{foreach($e->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $entity)if($entity instanceof ActivityLog&&$entity->getEntityType()==='FinancialAccountTransfer')throw new \RuntimeException('Fee audit unavailable');}});
+        $request=Request::create('/transfers','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($this->payload($s,['bankFeeAmount'=>'10.00'])));
+        try{self::getContainer()->get(\App\Service\WorkspaceAccountTransfers::class)->record($user,$request);$this->fail('Audit ignored');}catch(\RuntimeException $e){$this->assertSame('Fee audit unavailable',$e->getMessage());}
+        foreach(['depense','paiement_depense','financial_account_transfer'] as $table)$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM '.$table));$this->assertSame(4,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));
+    }
+    public function testFeeMigrationDownPreservesActualExpenseEvidence(): void
+    {
+        $s=$this->scope();$this->transfer($s,['bankFeeAmount'=>'10.00']);$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261222080000.php';$migration=new \DoctrineMigrations\Version20261222080000($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$migration->down(new \Doctrine\DBAL\Schema\Schema());
+    }
+
+
+    public function testCommittedExpenseRevocationOverridesOlderSnapshotForFeeTransfer(): void
+    {
+        $s=$this->scope();$first=$this->db();$second=\Doctrine\DBAL\DriverManager::getConnection($first->getParams());\App\Tests\Support\TestDatabaseGuard::assertSafe($second,'test');$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$first->beginTransaction();
+        try{
+            $this->assertSame('[]',$first->fetchOne('SELECT denied_permissions FROM agency_membership WHERE id=?',[$s['assignment']->getId()]));
+            $second->update('agency_membership',['denied_permissions'=>json_encode(['expense.record'])],['id'=>$s['assignment']->getId()]);
+            $this->assertSame('[]',$first->fetchOne('SELECT denied_permissions FROM agency_membership WHERE id=?',[$s['assignment']->getId()]));
+            $request=Request::create('/transfers','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($this->payload($s,['bankFeeAmount'=>'10.00'])));
+            try{self::getContainer()->get(\App\Service\WorkspaceAccountTransfers::class)->record($user,$request);$this->fail('Current expense denial ignored');}catch(\Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException $e){$this->assertStringContainsString('expense recording',$e->getMessage());}
+        }finally{while($first->isTransactionActive())$first->rollBack();$second->close();}
+        foreach(['depense','paiement_depense','financial_account_transfer'] as $table)$this->assertSame(0,(int)$first->fetchOne('SELECT COUNT(*) FROM '.$table));
+    }
+    public function testFeeMigrationDefaultsOldTransfersToZeroWithoutRewritingEntries(): void
+    {
+        $s=$this->scope();$this->transfer($s);$this->assertResponseIsSuccessful();$proof=$this->body();$entries=$this->db()->fetchAllAssociative('SELECT * FROM financial_account_entry ORDER BY id');
+        require_once dirname(__DIR__,2).'/src/Migrations/Version20261222080000.php';$db=$this->db();$down=new \DoctrineMigrations\Version20261222080000($db,new \Psr\Log\NullLogger());$down->down(new \Doctrine\DBAL\Schema\Schema());$up=new \DoctrineMigrations\Version20261222080000($db,new \Psr\Log\NullLogger());$up->up(new \Doctrine\DBAL\Schema\Schema());
+        foreach($down->getSql() as $sql)$db->executeStatement($sql->getStatement());
+        try{$this->assertSame(1,(int)$db->fetchOne('SELECT COUNT(*) FROM financial_account_transfer'));}finally{foreach($up->getSql() as $sql)$db->executeStatement($sql->getStatement());}
+        $this->assertSame($entries,$db->fetchAllAssociative('SELECT * FROM financial_account_entry ORDER BY id'));$this->transfer($s);$this->assertResponseIsSuccessful();$this->assertSame($proof,$this->body());
+    }
+
 }

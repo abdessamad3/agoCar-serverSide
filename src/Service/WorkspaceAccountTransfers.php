@@ -3,8 +3,9 @@
 declare(strict_types=1);
 namespace App\Service;
 
-use App\Entity\{AgencyMembership,FinancialAccount,FinancialAccountEntry,FinancialAccountTransfer,Utilisateur};
+use App\Entity\{AgencyMembership,FinancialAccount,FinancialAccountEntry,FinancialAccountTransfer,Depense,PaiementDepense,Utilisateur};
 use App\Security\Workspace\{WorkspaceAccess,WorkspaceAccessResolver,WorkspaceRequestContext};
+use App\Enum\{StatusEnum,PaymentMethodEnum,PaymentTypeEnum};
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -21,12 +22,12 @@ final class WorkspaceAccountTransfers
     {
         try{$d=json_decode($request->getContent(),true,512,JSON_THROW_ON_ERROR);}catch(\JsonException){throw new BadRequestHttpException('Invalid JSON.');}
         if(!is_array($d)||!str_starts_with(ltrim($request->getContent()),'{'))throw new BadRequestHttpException('A JSON object is required.');
-        if(array_diff(array_keys($d),['sourceAccountId','targetAccountId','requestKey','amount','transferredAt','reason','confirmedActualTransfer']))throw new UnprocessableEntityHttpException('Unsupported transfer fields.');
+        if(array_diff(array_keys($d),['sourceAccountId','targetAccountId','requestKey','amount','transferredAt','reason','confirmedActualTransfer','bankFeeAmount']))throw new UnprocessableEntityHttpException('Unsupported transfer fields.');
         foreach(['sourceAccountId','targetAccountId'] as $key)if(!is_int($d[$key]??null)||$d[$key]<1)throw new UnprocessableEntityHttpException('Positive account IDs are required.');
         if($d['sourceAccountId']===$d['targetAccountId'])throw new UnprocessableEntityHttpException('Choose two distinct accounts.');
         if(!is_string($d['requestKey']??null)||!preg_match('/\A[A-Za-z0-9_-]{8,80}\z/',$d['requestKey']))throw new UnprocessableEntityHttpException('Use an 8–80 character request key.');
         if(!is_string($d['reason']??null)||trim($d['reason'])===''||mb_strlen($d['reason'])>1000)throw new UnprocessableEntityHttpException('A transfer reason is required.');$d['reason']=trim($d['reason']);
-        $amount=WorkspacePricingMoney::cents($d['amount']??null,false);if($amount<=0||($d['confirmedActualTransfer']??null)!==true)throw new UnprocessableEntityHttpException('Confirm a positive actual transfer.');$d['amount']=WorkspacePricingMoney::format($amount);
+        $amount=WorkspacePricingMoney::cents($d['amount']??null,false);if($amount<=0||($d['confirmedActualTransfer']??null)!==true)throw new UnprocessableEntityHttpException('Confirm a positive actual transfer.');$d['amount']=WorkspacePricingMoney::format($amount);$d['bankFeeAmount']=WorkspacePricingMoney::format(WorkspacePricingMoney::cents(array_key_exists('bankFeeAmount',$d)?$d['bankFeeAmount']:'0.00',false));
         if(!is_string($d['transferredAt']??null)||!preg_match('/\A[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00))\z/',$d['transferredAt']))throw new UnprocessableEntityHttpException('Use an explicit-offset transfer time.');
         $text=str_ends_with($d['transferredAt'],'Z')?substr($d['transferredAt'],0,-1).'+00:00':$d['transferredAt'];$date=\DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:sP',$text);
         if(!$date||$date->format('Y-m-d\TH:i:sP')!==$text||$date>new \DateTimeImmutable())throw new UnprocessableEntityHttpException('Use a valid past transfer time.');$d['transferredAt']=$date->setTimezone(new \DateTimeZone('UTC'));
@@ -34,11 +35,11 @@ final class WorkspaceAccountTransfers
     }
     public function record(Utilisateur $user,Request $request): array
     {
-        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,true);$d=$this->payload($request);
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,true);$d=$this->payload($request);if($d['bankFeeAmount']!=='0.00'&&!$a->allows('expense.record'))throw new AccessDeniedHttpException('Bank fee expense recording permission is required.');
         return $this->em->wrapInTransaction(function()use($user,$a,$d):array{
             $this->em->refresh($user,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->bureau,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->membership,LockMode::PESSIMISTIC_WRITE);
             $assignment=$this->em->getRepository(AgencyMembership::class)->findOneBy(['membership'=>$a->membership,'bureau'=>$a->bureau]);if($assignment)$this->em->refresh($assignment,LockMode::PESSIMISTIC_WRITE);
-            $current=$this->resolver->resolve($user,$a->membership->getCompany()->getId(),$a->bureau->getId());$this->authorize($current,true);
+            $current=$this->resolver->resolve($user,$a->membership->getCompany()->getId(),$a->bureau->getId());$this->authorize($current,true);if($d['bankFeeAmount']!=='0.00'&&!$current->allows('expense.record'))throw new AccessDeniedHttpException('Bank fee expense recording permission is required.');
             $ids=[$d['sourceAccountId'],$d['targetAccountId']];sort($ids);
             $accounts=$this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->where('a.id IN (:ids) AND a.companyId=:company AND a.bureau=:agency')->setParameter('ids',$ids)->setParameter('company',$current->membership->getCompany()->getId())->setParameter('agency',$current->bureau)->orderBy('a.id','ASC')->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getResult();
             if(count($accounts)!==2)throw new NotFoundHttpException('Transfer account not found.');$byId=[];
@@ -46,11 +47,17 @@ final class WorkspaceAccountTransfers
             $balances=$this->ledger->balances($accounts,$current,true);
             $existing=$this->em->getRepository(FinancialAccountTransfer::class)->createQueryBuilder('t')->where('t.bureauId=:agency AND t.requestKey=:key')->setParameter('agency',$current->bureau->getId())->setParameter('key',$d['requestKey'])->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
             if($existing){$this->em->refresh($existing,LockMode::PESSIMISTIC_WRITE);if($existing->matches($d,$current->membership->getCompany()->getId(),$current->bureau->getId()))return $existing->data();throw new ConflictHttpException('This key identifies a different account transfer.');}
-            $source=$byId[$d['sourceAccountId']];$target=$byId[$d['targetAccountId']];$amount=WorkspacePricingMoney::cents($d['amount'],false);
+            $source=$byId[$d['sourceAccountId']];$target=$byId[$d['targetAccountId']];$amount=WorkspacePricingMoney::cents($d['amount'],false);$fee=WorkspacePricingMoney::cents($d['bankFeeAmount'],false);$debit=$amount+$fee;
             if($d['transferredAt']<$source->getOpenedAt()||$d['transferredAt']<$target->getOpenedAt())throw new ConflictHttpException('Transfer predates an account opening.');
-            if(WorkspacePricingMoney::cents($balances[$source->getId()]['recordedBalance'],false)<$amount||WorkspacePricingMoney::cents($balances[$target->getId()]['recordedBalance'],false)>WorkspacePricingMoney::MAX-$amount)throw new ConflictHttpException('Review available funds and destination balance limits.');
+            if($debit>WorkspacePricingMoney::MAX||WorkspacePricingMoney::cents($balances[$source->getId()]['recordedBalance'],false)<$debit||WorkspacePricingMoney::cents($balances[$target->getId()]['recordedBalance'],false)>WorkspacePricingMoney::MAX-$amount)throw new ConflictHttpException('Review available funds and destination balance limits.');
             $at=new \DateTimeImmutable('now',new \DateTimeZone('UTC'));$out=FinancialAccountEntry::accountTransfer($source,$user->getId(),$d,false,$at);$in=FinancialAccountEntry::accountTransfer($target,$user->getId(),$d,true,$at);
-            $proof=new FinancialAccountTransfer($source,$target,$out,$in,$user->getId(),$d,$at);$this->em->persist($out);$this->em->persist($in);$this->em->persist($proof);$this->em->flush();
+            $expense=null;$feePayment=null;$feeEntry=null;
+            if($fee>0){
+                $expense=(new Depense())->setBureau($current->bureau)->setTypeDepense('frais_bancaires')->setDescription($d['reason'])->setMontant($d['bankFeeAmount'])->setMontantPaye($d['bankFeeAmount'])->setStatut(StatusEnum::PAYEE)->setDateDebut($d['transferredAt'])->setDatePaiement($d['transferredAt'])->setCreePar($user)->setCreeAu($at);
+                $feePayment=(new PaiementDepense())->setDepense($expense)->setMontant($d['bankFeeAmount'])->setDatePaiement($d['transferredAt'])->setNote($d['reason'])->setPaymentType(PaymentTypeEnum::INITIAL)->setPaymentMethod($source->getKind()==='cash'?PaymentMethodEnum::CASH:PaymentMethodEnum::BANK_TRANSFER)->setCreePar($user)->setCreeAu($at);
+                $feeEntry=FinancialAccountEntry::transferBankFee($source,$user->getId(),$d,$at);$this->em->persist($expense);$this->em->persist($feePayment);$this->em->persist($feeEntry);
+            }
+            $proof=new FinancialAccountTransfer($source,$target,$out,$in,$user->getId(),$d,$at,$expense,$feePayment,$feeEntry);$this->em->persist($out);$this->em->persist($in);$this->em->persist($proof);$this->em->flush();
             $this->activity->logCreate('FinancialAccountTransfer',$proof->getId(),$proof->data(),$current->bureau);return $proof->data();
         });
     }
