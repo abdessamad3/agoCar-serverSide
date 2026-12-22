@@ -119,7 +119,7 @@ class SetupClientCommand extends Command
         // or attach surviving grants to reused user/company IDs.
         $hasAccessState = $schemaManager->tablesExist(['workspace_mode_state'])
             && (bool) $this->db->fetchOne('SELECT enabled FROM workspace_mode_state WHERE id = 1');
-        foreach (['company_membership', 'agency_membership', 'workspace_access_change', 'customer_credit_restoration', 'customer_credit_use', 'customer_credit', 'cancellation_fee_payment', 'refund_receipt_access', 'rental_refund', 'rental_payment_receipt', 'financial_account_entry', 'financial_account', 'rental_cancellation_fee_decision', 'rental_cancellation', 'rental_agreement_revision', 'rental_confirmation', 'rental_follow_up', 'rental_price_acceptance', 'rental_policy', 'agency_rental_policy', 'rental_policy_change'] as $table) {
+        foreach (['company_membership', 'agency_membership', 'workspace_access_change', 'credit_refund_receipt_access', 'customer_credit_refund', 'customer_credit_restoration', 'customer_credit_use', 'customer_credit', 'cancellation_fee_payment', 'refund_receipt_access', 'rental_refund', 'rental_payment_receipt', 'financial_account_entry', 'financial_account', 'rental_cancellation_fee_decision', 'rental_cancellation', 'rental_agreement_revision', 'rental_confirmation', 'rental_follow_up', 'rental_price_acceptance', 'rental_policy', 'agency_rental_policy', 'rental_policy_change'] as $table) {
             if ($schemaManager->tablesExist([$table]) && (int) $this->db->fetchOne("SELECT COUNT(*) FROM `$table`") > 0) {
                 $hasAccessState = true;
             }

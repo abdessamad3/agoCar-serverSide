@@ -44,12 +44,16 @@ class FinancialAccountEntry
     {
         $entry=self::rentalPayment($account,$payment,$actor,$reason);$entry->entryKey='fee-payment:'.$payment->getId();$entry->kind='cancellation_fee_payment';return $entry;
     }
+    public static function customerCreditRefund(FinancialAccount $account,Paiement $payment,int $actor,string $reason): self
+    {
+        $entry=self::rentalRefund($account,$payment,$actor,$reason);$entry->entryKey='credit-refund:'.$payment->getId();$entry->kind='customer_credit_refund';return $entry;
+    }
     public function getId(): ?int { return $this->id; }
     public function data(): array
     {
         return ['id' => $this->id, 'accountId' => $this->account->getId(), 'kind' => $this->kind, 'amount' => $this->amount,
             'occurredAt' => $this->occurredAt->format(DATE_ATOM), 'recordedAt' => $this->recordedAt->format(DATE_ATOM),
             'actorUserId' => $this->actorUserId, 'agencyId' => $this->bureauId, 'reason' => $this->reason,
-            'affectsRentalRevenue' => false, 'customerPaymentRecorded' => $this->kind === 'rental_payment', 'customerRefundRecorded' => $this->kind === 'rental_refund', 'cancellationFeePaymentRecorded' => $this->kind === 'cancellation_fee_payment'];
+            'affectsRentalRevenue' => false, 'customerPaymentRecorded' => $this->kind === 'rental_payment', 'customerRefundRecorded' => $this->kind === 'rental_refund', 'customerCreditRefundRecorded' => $this->kind === 'customer_credit_refund', 'cancellationFeePaymentRecorded' => $this->kind === 'cancellation_fee_payment'];
     }
 }

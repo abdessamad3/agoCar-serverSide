@@ -64,3 +64,11 @@ another confirmed same-customer/agency rental with agreement and independent
 authority, without another cash movement. Available credit now subtracts the
 reconciled use projection. Target cancellation restoration and actual credit
 refund remain pending workflows.
+
+## Subsequent increment 2.29
+
+[Actual credit refunds](phase-2-customer-credit-refunds.md) now return available
+credit through a separately authorized outgoing cash/bank operation with frozen
+receipt and controlled PDF delivery. Net available balance subtracts actual
+refunds independently of rental use and restoration. Nonzero credit/cash fee
+allocation and corrections remain pending.

@@ -43,7 +43,7 @@ abstract class ApiTestCase extends WebTestCase
         $conn->executeStatement('SET FOREIGN_KEY_CHECKS=0');
         try {
             foreach ([
-                'customer_credit_restoration', 'customer_credit_use', 'customer_credit', 'cancellation_fee_payment', 'refund_receipt_access', 'rental_refund', 'rental_payment_receipt', 'financial_account_entry', 'financial_account', 'rental_cancellation_fee_decision', 'rental_cancellation', 'rental_agreement_revision', 'rental_confirmation', 'rental_follow_up', 'rental_price_acceptance', 'rental_policy_change', 'agency_rental_policy', 'rental_policy', 'tarif_saisonnier', 'client_document', 'activity_log', 'workspace_access_change', 'agency_membership', 'company_membership',
+                'credit_refund_receipt_access', 'customer_credit_refund', 'customer_credit_restoration', 'customer_credit_use', 'customer_credit', 'cancellation_fee_payment', 'refund_receipt_access', 'rental_refund', 'rental_payment_receipt', 'financial_account_entry', 'financial_account', 'rental_cancellation_fee_decision', 'rental_cancellation', 'rental_agreement_revision', 'rental_confirmation', 'rental_follow_up', 'rental_price_acceptance', 'rental_policy_change', 'agency_rental_policy', 'rental_policy', 'tarif_saisonnier', 'client_document', 'activity_log', 'workspace_access_change', 'agency_membership', 'company_membership',
                 'reservation', 'voiture', 'client', 'utilisateur', 'bureau', 'company',
                 'contrat', 'vehicle_delivery', 'vehicle_return_inspection', 'damage', 'paiement',
                 // Added Phase 12.5: these weren't wiped, so a UNIQUE constraint
@@ -57,6 +57,9 @@ abstract class ApiTestCase extends WebTestCase
                 // Added Phase 12.6: reparation/assurance needed by the vehicle-sale
                 // regression tests (open-repair blocking, insurance archiving).
                 'reparation', 'assurance',
+                // Maintenance rows must not survive an interrupted/previous run and
+                // attach their actor/vehicle FKs to freshly reused fixture IDs.
+                'vignette', 'vidange', 'adblue', 'suivi_technique', 'infraction',
             ] as $table) {
                 $conn->executeStatement("TRUNCATE TABLE `$table`");
             }

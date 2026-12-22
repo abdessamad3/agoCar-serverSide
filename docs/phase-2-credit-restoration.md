@@ -57,3 +57,11 @@ and replayed 93/92/91 in the disposable test DB; no full fresh-schema replay
 claimed. Logs retained under /workspace/phase-2-logs/credit-restoration-*.log.
 Frontend and original V3 unchanged. No remote push/deployment, communication or
 bank operation. Whole Phase 2 remains incomplete.
+
+## Subsequent increment 2.29
+
+[Actual credit refunds](phase-2-customer-credit-refunds.md) now return available
+credit through a separately authorized outgoing cash/bank operation with frozen
+receipt and controlled PDF delivery. Net available balance subtracts actual
+refunds independently of rental use and restoration. Nonzero credit/cash fee
+allocation and corrections remain pending.
