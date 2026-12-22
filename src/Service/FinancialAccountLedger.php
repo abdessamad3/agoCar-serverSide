@@ -22,11 +22,12 @@ final class FinancialAccountLedger
             SUM(CASE WHEN e.kind='opening_balance' AND e.entry_key='opening' THEN 1 ELSE 0 END) AS openings,
             SUM(CASE WHEN e.kind='opening_balance' AND e.entry_key='opening' THEN e.amount ELSE 0 END) AS opening_amount,
             SUM(CASE WHEN e.company_id<>a.company_id OR e.bureau_id<>a.bureau_id THEN 1
-                WHEN e.kind='opening_balance' AND e.entry_key='opening' AND rp.id IS NULL AND rf.id IS NULL AND fp.id IS NULL AND cf.id IS NULL AND rv.id IS NULL AND e.occurred_at=a.opened_at THEN 0
+                WHEN e.kind='opening_balance' AND e.entry_key='opening' AND rp.id IS NULL AND rf.id IS NULL AND fp.id IS NULL AND cf.id IS NULL AND rv.id IS NULL AND cx.id IS NULL AND e.occurred_at=a.opened_at THEN 0
                 WHEN e.kind='rental_payment' AND rp.id IS NOT NULL AND rp.account_id=a.id AND rp.company_id=a.company_id AND rp.bureau_id=a.bureau_id
                     AND rp.amount=e.amount AND p.montant=e.amount AND rp.received_at=e.occurred_at AND p.date_paiement=rp.received_at AND e.amount>0 AND p.deleted_at IS NULL
-                    AND ((pv.id IS NULL AND p.statut='payee') OR (pv.id IS NOT NULL AND p.statut='annulee' AND pv.reservation_id=rp.reservation_id AND pv.company_id=rp.company_id AND pv.bureau_id=rp.bureau_id AND pv.client_id=rp.client_id AND pv.vehicle_id=rp.vehicle_id AND pv.account_id=a.id AND pv.amount=rp.amount AND rp.allocated_amount=rp.amount AND cc.id IS NULL
+                    AND ((pv.id IS NULL AND p.statut='payee') OR (pv.id IS NOT NULL AND p.statut='annulee' AND pv.reservation_id=rp.reservation_id AND pv.company_id=rp.company_id AND pv.bureau_id=rp.bureau_id AND pv.client_id=rp.client_id AND pv.vehicle_id=rp.vehicle_id AND pv.account_id=a.id AND pv.amount=COALESCE(ac.new_amount,rp.amount) AND rp.allocated_amount=rp.amount AND cc.id IS NULL
                         AND pve.kind='payment_void' AND pve.entry_key=CONCAT('void-payment:',p.id) AND pve.account_id=a.id AND pve.company_id=a.company_id AND pve.bureau_id=a.bureau_id AND pve.amount=-pv.amount AND pve.occurred_at=pv.recorded_at)) AND p.credit_id IS NULL
+                    AND ((rp.active_correction_id IS NULL AND ac.id IS NULL) OR (ac.id IS NOT NULL AND ac.receipt_id=rp.id AND ac.reservation_id=rp.reservation_id AND ac.company_id=a.company_id AND ac.bureau_id=a.bureau_id AND ac.account_id=a.id AND ac.client_id=rp.client_id AND ac.vehicle_id=rp.vehicle_id AND ac.new_amount>0 AND ac.old_amount>0 AND ac.new_amount<>ac.old_amount AND ac.adjustment_amount=ac.new_amount-ac.old_amount AND rp.allocated_amount=rp.amount AND cc.id IS NULL))
                     AND rp.allocated_amount>0 AND rp.allocated_amount<=rp.amount
                     AND ((rp.allocated_amount=rp.amount AND cc.id IS NULL) OR (rp.allocated_amount<rp.amount AND rp.retain_excess_as_credit=1 AND cc.amount=rp.amount-rp.allocated_amount AND cc.company_id=rp.company_id AND cc.bureau_id=rp.bureau_id AND cc.client_id=rp.client_id))
                     AND p.reservation_id=rp.reservation_id AND e.entry_key=CONCAT('payment:',p.id) THEN 0
@@ -46,18 +47,27 @@ final class FinancialAccountLedger
                     THEN 0
                 WHEN e.kind='payment_void' AND rv.id IS NOT NULL AND rp.id IS NULL AND rf.id IS NULL AND fp.id IS NULL AND cf.id IS NULL
                     AND rv.account_id=a.id AND rv.company_id=a.company_id AND rv.bureau_id=a.bureau_id AND rv.reservation_id=vrp.reservation_id AND rv.client_id=vrp.client_id AND rv.vehicle_id=vrp.vehicle_id
-                    AND vrp.account_id=a.id AND vrp.company_id=a.company_id AND vrp.bureau_id=a.bureau_id AND vrp.amount=rv.amount AND vrp.allocated_amount=rv.amount AND void_credit.id IS NULL
-                    AND prior.account_id=a.id AND prior.company_id=a.company_id AND prior.bureau_id=a.bureau_id AND prior.kind='rental_payment' AND prior.amount=rv.amount AND prior.entry_key=CONCAT('payment:',vp.id) AND prior.occurred_at=vrp.received_at
-                    AND vp.reservation_id=vrp.reservation_id AND vp.montant=rv.amount AND vp.statut='annulee' AND vp.deleted_at IS NULL AND vp.credit_id IS NULL AND vp.date_paiement=vrp.received_at
+                    AND vrp.account_id=a.id AND vrp.company_id=a.company_id AND vrp.bureau_id=a.bureau_id AND COALESCE(vac.new_amount,vrp.amount)=rv.amount AND vrp.allocated_amount=vrp.amount AND void_credit.id IS NULL
+                    AND prior.account_id=a.id AND prior.company_id=a.company_id AND prior.bureau_id=a.bureau_id AND prior.kind='rental_payment' AND prior.amount=vrp.amount AND prior.entry_key=CONCAT('payment:',vp.id) AND prior.occurred_at=vrp.received_at
+                    AND vp.reservation_id=vrp.reservation_id AND vp.montant=vrp.amount AND vp.statut='annulee' AND vp.deleted_at IS NULL AND vp.credit_id IS NULL AND vp.date_paiement=vrp.received_at
                     AND -rv.amount=e.amount AND e.amount<0 AND e.entry_key=CONCAT('void-payment:',vp.id) AND e.occurred_at=rv.recorded_at
+                    THEN 0
+                WHEN e.kind='payment_correction' AND cx.id IS NOT NULL AND rp.id IS NULL AND rf.id IS NULL AND fp.id IS NULL AND cf.id IS NULL AND rv.id IS NULL
+                    AND cx.company_id=a.company_id AND cx.bureau_id=a.bureau_id AND cx.account_id=a.id AND cx.reservation_id=crp.reservation_id AND cx.client_id=crp.client_id AND cx.vehicle_id=crp.vehicle_id
+                    AND crp.company_id=a.company_id AND crp.bureau_id=a.bureau_id AND crp.account_id=a.id AND crp.amount=crp.allocated_amount AND correction_credit.id IS NULL
+                    AND cp.reservation_id=crp.reservation_id AND cp.montant=crp.amount AND cp.statut IN ('payee','annulee') AND cp.deleted_at IS NULL AND cp.credit_id IS NULL AND cp.date_paiement=crp.received_at
+                    AND cprior.account_id=a.id AND cprior.company_id=a.company_id AND cprior.bureau_id=a.bureau_id AND cprior.kind='rental_payment' AND cprior.amount=crp.amount AND cprior.entry_key=CONCAT('payment:',cp.id) AND cprior.occurred_at=crp.received_at
+                    AND cx.new_amount>0 AND cx.old_amount>0 AND cx.new_amount<>cx.old_amount AND cx.adjustment_amount=cx.new_amount-cx.old_amount AND cx.adjustment_amount=e.amount AND cx.recorded_at=e.occurred_at AND e.entry_key=CONCAT('payment-correction:',crp.id,':',cx.source_version)
+                    AND ((cx.previous_correction_id IS NULL AND cx.old_amount=crp.amount) OR (prev.id IS NOT NULL AND prev.receipt_id=crp.id AND prev.new_amount=cx.old_amount AND prev.source_version<cx.source_version AND prev.company_id=a.company_id AND prev.bureau_id=a.bureau_id AND prev.account_id=a.id))
                     THEN 0 ELSE 1 END) AS invalid
             FROM financial_account_entry e JOIN financial_account a ON a.id=e.account_id
-            LEFT JOIN rental_payment_receipt rp ON rp.ledger_entry_id=e.id LEFT JOIN customer_credit cc ON cc.source_receipt_id=rp.id LEFT JOIN paiement p ON p.id=rp.payment_id
+            LEFT JOIN rental_payment_receipt rp ON rp.ledger_entry_id=e.id LEFT JOIN customer_credit cc ON cc.source_receipt_id=rp.id LEFT JOIN paiement p ON p.id=rp.payment_id LEFT JOIN rental_payment_correction ac ON ac.id=rp.active_correction_id
             LEFT JOIN rental_payment_void pv ON pv.receipt_id=rp.id LEFT JOIN financial_account_entry pve ON pve.id=pv.ledger_entry_id
             LEFT JOIN rental_refund rf ON rf.ledger_entry_id=e.id LEFT JOIN paiement outgoing ON outgoing.id=rf.payment_id LEFT JOIN rental_cancellation cancelled ON cancelled.id=rf.cancellation_id
             LEFT JOIN cancellation_fee_payment fp ON fp.ledger_entry_id=e.id LEFT JOIN paiement fee ON fee.id=fp.payment_id LEFT JOIN rental_cancellation_fee_decision fd ON fd.id=fp.decision_id
             LEFT JOIN customer_credit_refund cf ON cf.ledger_entry_id=e.id LEFT JOIN paiement credit_out ON credit_out.id=cf.payment_id LEFT JOIN customer_credit credit_source ON credit_source.id=cf.credit_id
-            LEFT JOIN rental_payment_void rv ON rv.ledger_entry_id=e.id LEFT JOIN rental_payment_receipt vrp ON vrp.id=rv.receipt_id LEFT JOIN paiement vp ON vp.id=vrp.payment_id LEFT JOIN financial_account_entry prior ON prior.id=vrp.ledger_entry_id LEFT JOIN customer_credit void_credit ON void_credit.source_receipt_id=vrp.id
+            LEFT JOIN rental_payment_void rv ON rv.ledger_entry_id=e.id LEFT JOIN rental_payment_receipt vrp ON vrp.id=rv.receipt_id LEFT JOIN paiement vp ON vp.id=vrp.payment_id LEFT JOIN rental_payment_correction vac ON vac.id=vrp.active_correction_id LEFT JOIN financial_account_entry prior ON prior.id=vrp.ledger_entry_id LEFT JOIN customer_credit void_credit ON void_credit.source_receipt_id=vrp.id
+            LEFT JOIN rental_payment_correction cx ON cx.ledger_entry_id=e.id LEFT JOIN rental_payment_receipt crp ON crp.id=cx.receipt_id LEFT JOIN paiement cp ON cp.id=crp.payment_id LEFT JOIN financial_account_entry cprior ON cprior.id=crp.ledger_entry_id LEFT JOIN customer_credit correction_credit ON correction_credit.source_receipt_id=crp.id LEFT JOIN rental_payment_correction prev ON prev.id=cx.previous_correction_id
             WHERE e.account_id IN (?) GROUP BY e.account_id".($lock?' FOR UPDATE':'');
         $rows=$db->fetchAllAssociative($sql,[$ids],[ArrayParameterType::INTEGER]);$result=[];$opening=[];
         foreach($rows as $row){

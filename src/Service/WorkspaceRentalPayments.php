@@ -82,11 +82,11 @@ final class WorkspaceRentalPayments
     }
     public function listing(Utilisateur $user,Request $request,int $id): array
     {
-        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);return $this->em->getConnection()->transactional(function()use($a,$request,$id):array{$r=$this->source($a,$id,false);$this->history->review($r,$a,false);
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);return $this->em->getConnection()->transactional(function()use($a,$request,$id):array{$r=$this->source($a,$id,false);$history=$this->history->review($r,$a,false);
         $q=$this->em->getRepository(RentalPaymentReceipt::class)->createQueryBuilder('p')->where('p.reservation=:r AND p.companyId=:company AND p.bureauId=:agency')
             ->setParameter('r',$r)->setParameter('company',$a->membership->getCompany()->getId())->setParameter('agency',$a->bureau->getId());
         $total=(int)(clone $q)->select('COUNT(p.id)')->getQuery()->getSingleScalarResult();$page=max(1,$request->query->getInt('page',1));$limit=min(100,max(1,$request->query->getInt('limit',20)));
         $rows=$q->orderBy('p.id','DESC')->setFirstResult(($page-1)*$limit)->setMaxResults($limit)->getQuery()->getResult();
-        return ['data'=>array_map(fn(RentalPaymentReceipt $p)=>$p->data(),$rows),'requestVersion'=>$r->getWorkspaceDraftVersion(),'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]];});
+        return ['data'=>array_map(fn(RentalPaymentReceipt $p)=>$p->data()+['effectiveAmount'=>$history['effectiveReceiptAmounts'][$p->getId()],'correctedAmount'=>$history['correctedReceiptAmounts'][$p->getId()]],$rows),'requestVersion'=>$r->getWorkspaceDraftVersion(),'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]];});
     }
 }

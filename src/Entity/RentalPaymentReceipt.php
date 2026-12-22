@@ -5,7 +5,7 @@ namespace App\Entity;
 use Doctrine\ORM\Mapping as ORM;
 
 /** Retained payment/allocation evidence; this is not yet a printable receipt document. */
-#[ORM\Entity(readOnly: true)]
+#[ORM\Entity]
 #[ORM\UniqueConstraint(name: 'uniq_rental_payment_request', columns: ['bureau_id', 'request_key'])]
 class RentalPaymentReceipt
 {
@@ -45,6 +45,16 @@ class RentalPaymentReceipt
     }
     #[ORM\OneToOne(mappedBy:'receipt',targetEntity:RentalPaymentVoid::class)]
     private ?RentalPaymentVoid $void=null;
+    #[ORM\OneToOne(targetEntity:RentalPaymentCorrection::class)]
+    #[ORM\JoinColumn(nullable:true,onDelete:'RESTRICT')]
+    private ?RentalPaymentCorrection $activeCorrection=null;
+    public function getActiveCorrection(): ?RentalPaymentCorrection {return $this->activeCorrection;}
+    public function recordCorrection(RentalPaymentCorrection $proof): void
+    {
+        $current=$this->activeCorrection?->getNewAmount()??$this->amount;
+        if($proof->getId()===null||$proof->getReceiptId()!==$this->id||$proof->getPreviousId()!==$this->activeCorrection?->getId()||$proof->getOldAmount()!==$current||$proof->getNewAmount()===$current||\App\Service\WorkspacePricingMoney::cents($proof->getNewAmount(),false)<=0)throw new \LogicException('A persisted eligible payment correction is required.');
+        $this->activeCorrection=$proof;
+    }
     public function getVoid(): ?RentalPaymentVoid {return $this->void;}
     public function recordVoid(RentalPaymentVoid $void): void {if($this->void!==null)throw new \LogicException('Payment void evidence cannot be replaced.');$this->void=$void;}
     public function getPayment(): Paiement {return $this->payment;}
@@ -67,7 +77,7 @@ class RentalPaymentReceipt
     public function data(): array
     {
         return ['id'=>$this->id,'reservationId'=>$this->reservation->getId(),'paymentId'=>$this->payment->getId(),'accountId'=>$this->account->getId(),'ledgerEntryId'=>$this->ledgerEntry->getId(),
-            'paymentStatus'=>$this->void!==null?'annulee':'payee','void'=>$this->void?->data(),'amount'=>$this->amount,'rentalAllocatedAmount'=>$this->allocatedAmount,'customerCreditAmount'=>$this->getExcessAmount(),'retainExcessAsCredit'=>$this->retainExcessAsCredit,'outstandingAfterPayment'=>$this->outstandingAfterPayment,'currency'=>'MAD','receivedAt'=>$this->receivedAt->format(DATE_ATOM),'recordedAt'=>$this->recordedAt->format(DATE_ATOM),
+            'activeCorrectionId'=>$this->activeCorrection?->getId(),'paymentStatus'=>$this->void!==null?'annulee':'payee','void'=>$this->void?->data(),'amount'=>$this->amount,'rentalAllocatedAmount'=>$this->allocatedAmount,'customerCreditAmount'=>$this->getExcessAmount(),'retainExcessAsCredit'=>$this->retainExcessAsCredit,'outstandingAfterPayment'=>$this->outstandingAfterPayment,'currency'=>'MAD','receivedAt'=>$this->receivedAt->format(DATE_ATOM),'recordedAt'=>$this->recordedAt->format(DATE_ATOM),
             'actorUserId'=>$this->actorUserId,'sourceVersion'=>$this->sourceVersion,'requestVersion'=>$this->sourceVersion+1,'acceptedPriceId'=>$this->acceptedPrice->getId(),'confirmationId'=>$this->confirmation->getId(),'reason'=>$this->reason];
     }
 }

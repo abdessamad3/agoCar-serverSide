@@ -122,3 +122,11 @@ evidence and compensating booked-ledger entry. No actual refund is recorded.
 Only active receipts enter new cancellation/refund snapshots, and fully voided
 collections can follow the reconciled unpaid cancellation/fee review workflow.
 Excess-backed and later operational corrections remain pending.
+
+## Subsequent increment 2.31
+
+[Atomic payment amount corrections](phase-2-payment-amount-corrections.md) retain
+the original payment and an ordered before/after chain while adjusting only the
+booked difference. Effective paid totals, full voids and subsequent refunds use
+the verified corrected amount. Excess-backed and later operational settlements
+remain guarded.

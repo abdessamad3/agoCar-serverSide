@@ -68,3 +68,10 @@ and container lint passed. Existing receipt backfill exercised down/up around
 /workspace/phase-2-logs/payment-void-*. Frontend and original V3 unchanged; no
 remote push/deployment, outbound communication or bank operation was performed.
 Whole Phase 2 remains incomplete.
+
+## Subsequent increment 2.31
+
+[Atomic payment amount corrections](phase-2-payment-amount-corrections.md) now
+cover ordinary active receipt amount changes. A later full void reverses the
+verified corrected amount while retaining the original payment and correction
+chain. Excess-backed and historical/operational settlements remain pending.
