@@ -43,6 +43,12 @@ class RentalPaymentReceipt
         $this->sourceVersion=$data['expectedVersion'];$this->requestKey=$data['requestKey'];$this->amount=$data['amount'];$this->outstandingAfterPayment=$remaining;$this->allocatedAmount=$data['allocatedAmount']??$data['amount'];$this->retainExcessAsCredit=$data['retainExcessAsCredit']??false;
         $this->receivedAt=$data['receivedAt'];$this->recordedAt=new \DateTimeImmutable('now',new \DateTimeZone('UTC'));$this->reason=$data['reason'];
     }
+    #[ORM\OneToOne(mappedBy:'receipt',targetEntity:RentalPaymentVoid::class)]
+    private ?RentalPaymentVoid $void=null;
+    public function getVoid(): ?RentalPaymentVoid {return $this->void;}
+    public function recordVoid(RentalPaymentVoid $void): void {if($this->void!==null)throw new \LogicException('Payment void evidence cannot be replaced.');$this->void=$void;}
+    public function getPayment(): Paiement {return $this->payment;}
+    public function getAccount(): FinancialAccount {return $this->account;}
     public function getId(): ?int {return $this->id;}
     public function getCompanyId(): int {return $this->companyId;}
     public function getBureauId(): int {return $this->bureauId;}
@@ -61,7 +67,7 @@ class RentalPaymentReceipt
     public function data(): array
     {
         return ['id'=>$this->id,'reservationId'=>$this->reservation->getId(),'paymentId'=>$this->payment->getId(),'accountId'=>$this->account->getId(),'ledgerEntryId'=>$this->ledgerEntry->getId(),
-            'amount'=>$this->amount,'rentalAllocatedAmount'=>$this->allocatedAmount,'customerCreditAmount'=>$this->getExcessAmount(),'retainExcessAsCredit'=>$this->retainExcessAsCredit,'outstandingAfterPayment'=>$this->outstandingAfterPayment,'currency'=>'MAD','receivedAt'=>$this->receivedAt->format(DATE_ATOM),'recordedAt'=>$this->recordedAt->format(DATE_ATOM),
+            'paymentStatus'=>$this->void!==null?'annulee':'payee','void'=>$this->void?->data(),'amount'=>$this->amount,'rentalAllocatedAmount'=>$this->allocatedAmount,'customerCreditAmount'=>$this->getExcessAmount(),'retainExcessAsCredit'=>$this->retainExcessAsCredit,'outstandingAfterPayment'=>$this->outstandingAfterPayment,'currency'=>'MAD','receivedAt'=>$this->receivedAt->format(DATE_ATOM),'recordedAt'=>$this->recordedAt->format(DATE_ATOM),
             'actorUserId'=>$this->actorUserId,'sourceVersion'=>$this->sourceVersion,'requestVersion'=>$this->sourceVersion+1,'acceptedPriceId'=>$this->acceptedPrice->getId(),'confirmationId'=>$this->confirmation->getId(),'reason'=>$this->reason];
     }
 }

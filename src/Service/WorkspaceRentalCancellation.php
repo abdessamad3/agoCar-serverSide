@@ -89,7 +89,7 @@ final class WorkspaceRentalCancellation
             }
             $db = $this->em->getConnection();
             if ($r->getWorkspaceDraftVersion() === null || $r->getWorkspaceDraftVersion() !== $d['expectedVersion'] || !in_array($r->getReservationStatus(), ['pending', 'confirmed'], true)) throw new ConflictHttpException('Use the current pre-delivery workspace cancellation workflow.');
-            if (!$preview && !$paid && (WorkspacePricingMoney::cents($r->getMontantPaye() ?? '0.00', false) !== 0 || $db->fetchOne('SELECT id FROM paiement WHERE reservation_id = ? LIMIT 1 FOR UPDATE', [$id]))) throw new ConflictHttpException('Payment history requires financial cancellation/refund review.');
+            if (!$preview && !$paid) $this->history->assertNoCollections($r,$current);
             foreach (['vehicle_delivery', 'vehicle_return_inspection'] as $table) if ($db->fetchOne('SELECT id FROM '.$table.' WHERE reservation_id = ? LIMIT 1 FOR UPDATE', [$id])) throw new ConflictHttpException('Delivery/return evidence requires the operational termination workflow.');
             if (($preview || $paid) && $r->getReservationStatus() !== 'confirmed') throw new ConflictHttpException('Financial cancellation preview requires a confirmed agreement.');
             $price = $this->prices->current($r, $current, true); $confirmation = null;
@@ -142,11 +142,12 @@ final class WorkspaceRentalCancellation
             }
             if ($preview) {
                 $payments = $db->fetchAllAssociative('SELECT id, montant, statut, deleted_at FROM paiement WHERE reservation_id = ? ORDER BY id FOR UPDATE', [$id]);
+                $extra=[];if($db->fetchOne('SELECT id FROM rental_payment_void WHERE reservation_id=? LIMIT 1 FOR UPDATE',[$id])){$reconciled=$this->history->review($r,$current);$payments=array_values(array_filter($payments,static fn(array $p)=>!isset($reconciled['voidedPaymentIds'][(int)$p['id']])));$extra['voidedPaymentCount']=count($reconciled['voidedPaymentIds']);}
                 return ['reservationId' => $id, 'requestVersion' => $r->getWorkspaceDraftVersion(), 'initiator' => $d['initiator'],
                     'acceptedPriceId' => $price->getId(), 'confirmationId' => $confirmation->getId(), 'currency' => 'MAD',
                     'advisoryOnly' => true, 'cancellationRecorded' => false, 'feeDebtPosted' => false, 'cashRefundRecorded' => false,
                     'executionAvailable' => false, 'refundPermissionGranted' => $current->allows('payment.refund')]
-                    + $this->settlement->review($r->getMontantPaye() ?? '0.00', $assessment, $payments);
+                    + $extra + $this->settlement->review($r->getMontantPaye() ?? '0.00', $assessment, $payments);
             }
             $proof = new RentalCancellation($r, $price, $confirmation, $user->getId(), $current->membership->getCompany()->getId(), $current->bureau->getId(), $d, $assessment);
             $this->em->persist($proof); $r->recordWorkspaceCancellation($proof); $r->setTotal('0.00'); $this->em->flush(); $this->lifecycle->cancelWorkspace($r, $proof);

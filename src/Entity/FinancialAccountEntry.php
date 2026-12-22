@@ -48,12 +48,17 @@ class FinancialAccountEntry
     {
         $entry=self::rentalRefund($account,$payment,$actor,$reason);$entry->entryKey='credit-refund:'.$payment->getId();$entry->kind='customer_credit_refund';return $entry;
     }
+    public static function paymentVoid(FinancialAccount $account,Paiement $payment,int $actor,string $reason,\DateTimeImmutable $at): self
+    {
+        if($payment->getId()===null||\App\Service\WorkspacePricingMoney::cents($payment->getMontant(),false)<=0)throw new \LogicException('A retained positive payment is required.');
+        $entry=new self($account,$actor);$entry->entryKey='void-payment:'.$payment->getId();$entry->kind='payment_void';$entry->amount=\App\Service\WorkspacePricingMoney::format(-\App\Service\WorkspacePricingMoney::cents($payment->getMontant(),false));$entry->occurredAt=$at;$entry->reason=$reason;return $entry;
+    }
     public function getId(): ?int { return $this->id; }
     public function data(): array
     {
         return ['id' => $this->id, 'accountId' => $this->account->getId(), 'kind' => $this->kind, 'amount' => $this->amount,
             'occurredAt' => $this->occurredAt->format(DATE_ATOM), 'recordedAt' => $this->recordedAt->format(DATE_ATOM),
             'actorUserId' => $this->actorUserId, 'agencyId' => $this->bureauId, 'reason' => $this->reason,
-            'affectsRentalRevenue' => false, 'customerPaymentRecorded' => $this->kind === 'rental_payment', 'customerRefundRecorded' => $this->kind === 'rental_refund', 'customerCreditRefundRecorded' => $this->kind === 'customer_credit_refund', 'cancellationFeePaymentRecorded' => $this->kind === 'cancellation_fee_payment'];
+            'paymentCorrectionRecorded' => $this->kind === 'payment_void', 'affectsRentalRevenue' => false, 'customerPaymentRecorded' => $this->kind === 'rental_payment', 'customerRefundRecorded' => $this->kind === 'rental_refund', 'customerCreditRefundRecorded' => $this->kind === 'customer_credit_refund', 'cancellationFeePaymentRecorded' => $this->kind === 'cancellation_fee_payment'];
     }
 }

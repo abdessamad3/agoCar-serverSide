@@ -94,7 +94,7 @@ final class WorkspaceCancellationFeeDecision
                 if (count($accounts) !== count($ids)) throw new ConflictHttpException('Review the scoped receiving accounts.');
                 foreach ($accounts as $account) $this->em->refresh($account, LockMode::PESSIMISTIC_WRITE);
                 $this->ledger->balances($accounts, $current, true);
-            } elseif (WorkspacePricingMoney::cents($r->getMontantPaye() ?? '0.00', false) !== 0 || $db->fetchOne('SELECT id FROM paiement WHERE reservation_id = ? LIMIT 1 FOR UPDATE', [$id])) throw new ConflictHttpException('Payment history requires the paid cancellation settlement workflow.');
+            } else { $this->history->assertNoCollections($r,$current); }
             foreach (['vehicle_delivery', 'vehicle_return_inspection'] as $table) if ($db->fetchOne('SELECT id FROM '.$table.' WHERE reservation_id = ? LIMIT 1 FOR UPDATE', [$id])) throw new ConflictHttpException('Delivery/return evidence requires operational review.');
             $price = $this->prices->current($r, $current, true);
             $confirmation = $this->em->getRepository(RentalConfirmation::class)->createQueryBuilder('f')->where('f.reservation = :r')->setParameter('r', $r)

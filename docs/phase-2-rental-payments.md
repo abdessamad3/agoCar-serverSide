@@ -113,3 +113,12 @@ to retain excess. Actual receipt/account entry remain singular, principal paid
 uses only the allocation, and the excess is a separately retained customer
 liability. The default rejection of unreviewed excess remains. Multi-claim
 allocation and credit spending/refund are still pending.
+
+## Subsequent increment 2.30
+
+[Full mistaken payment void](phase-2-rental-payment-voids.md) cancels an ordinary
+confirmed pre-delivery receipt with separate authority, retained correction
+evidence and compensating booked-ledger entry. No actual refund is recorded.
+Only active receipts enter new cancellation/refund snapshots, and fully voided
+collections can follow the reconciled unpaid cancellation/fee review workflow.
+Excess-backed and later operational corrections remain pending.

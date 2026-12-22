@@ -3,7 +3,7 @@
 declare(strict_types=1);
 namespace App\Service;
 
-use App\Entity\{AgencyMembership, FinancialAccount, FinancialAccountEntry, Paiement, RentalConfirmation, RentalPaymentReceipt, CustomerCredit, Reservation, Utilisateur};
+use App\Entity\{AgencyMembership, FinancialAccount, FinancialAccountEntry, Paiement, RentalConfirmation, RentalPaymentReceipt, RentalPaymentVoid, CustomerCredit, Reservation, Utilisateur};
 use App\Enum\StatusEnum;
 use App\Security\Workspace\{WorkspaceAccess, WorkspaceAccessResolver, WorkspaceRequestContext};
 use Doctrine\DBAL\LockMode;
@@ -57,7 +57,9 @@ final class WorkspaceRentalPayments
             if(!$account)throw new NotFoundHttpException('Financial account not found.');$this->em->refresh($account,LockMode::PESSIMISTIC_WRITE);
             $balance=$this->ledger->balances([$account],$current,true)[$account->getId()]['recordedBalance'];$paid=$this->history->review($r,$current)['collectedCents'];
             $existing=$this->em->getRepository(RentalPaymentReceipt::class)->createQueryBuilder('p')->where('p.bureauId=:agency AND p.requestKey=:key')->setParameter('agency',$current->bureau->getId())->setParameter('key',$d['requestKey'])->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
-            if($existing){$this->em->refresh($existing,LockMode::PESSIMISTIC_WRITE);if($existing->matches($id,$d)&&$existing->matchesSource($r,$current->membership->getCompany()->getId(),$current->bureau->getId()))return $existing->data();throw new ConflictHttpException('This request key already identifies a different payment.');}
+            if($existing){$this->em->refresh($existing,LockMode::PESSIMISTIC_WRITE);if($existing->matches($id,$d)&&$existing->matchesSource($r,$current->membership->getCompany()->getId(),$current->bureau->getId())){
+                $void=$this->em->getRepository(RentalPaymentVoid::class)->createQueryBuilder('v')->where('v.receipt=:receipt')->setParameter('receipt',$existing)->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();if($void){$this->em->refresh($void,LockMode::PESSIMISTIC_WRITE);if($existing->getVoid()===null)$existing->recordVoid($void);elseif($existing->getVoid()->getId()!==$void->getId())throw new ConflictHttpException('Payment void projection requires reconciliation.');}
+                return $existing->data();}throw new ConflictHttpException('This request key already identifies a different payment.');}
             if($r->getWorkspaceDraftVersion()!==$d['expectedVersion']||$r->getReservationStatus()!=='confirmed'||$r->getWorkspaceCancellation()!==null)throw new ConflictHttpException('Use the current confirmed workspace rental payment workflow.');
             if($d['receivedAt']<$account->getOpenedAt())throw new ConflictHttpException('Receipt predates the account opening.');
             $price=$this->prices->current($r,$current,true);$confirmation=$this->em->getRepository(RentalConfirmation::class)->createQueryBuilder('f')->where('f.reservation=:r')->setParameter('r',$r)->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();if($confirmation)$this->em->refresh($confirmation,LockMode::PESSIMISTIC_WRITE);
@@ -80,11 +82,11 @@ final class WorkspaceRentalPayments
     }
     public function listing(Utilisateur $user,Request $request,int $id): array
     {
-        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);$r=$this->source($a,$id,false);
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);return $this->em->getConnection()->transactional(function()use($a,$request,$id):array{$r=$this->source($a,$id,false);$this->history->review($r,$a,false);
         $q=$this->em->getRepository(RentalPaymentReceipt::class)->createQueryBuilder('p')->where('p.reservation=:r AND p.companyId=:company AND p.bureauId=:agency')
             ->setParameter('r',$r)->setParameter('company',$a->membership->getCompany()->getId())->setParameter('agency',$a->bureau->getId());
         $total=(int)(clone $q)->select('COUNT(p.id)')->getQuery()->getSingleScalarResult();$page=max(1,$request->query->getInt('page',1));$limit=min(100,max(1,$request->query->getInt('limit',20)));
         $rows=$q->orderBy('p.id','DESC')->setFirstResult(($page-1)*$limit)->setMaxResults($limit)->getQuery()->getResult();
-        return ['data'=>array_map(fn(RentalPaymentReceipt $p)=>$p->data(),$rows),'requestVersion'=>$r->getWorkspaceDraftVersion(),'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]];
+        return ['data'=>array_map(fn(RentalPaymentReceipt $p)=>$p->data(),$rows),'requestVersion'=>$r->getWorkspaceDraftVersion(),'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]];});
     }
 }
