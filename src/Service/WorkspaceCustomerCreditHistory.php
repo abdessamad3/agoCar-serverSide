@@ -29,15 +29,29 @@ final class WorkspaceCustomerCreditHistory
         $original=WorkspacePricingMoney::cents($row['amount'],false);$allocated=WorkspacePricingMoney::cents($row['allocated_amount'],false);
         if($original<=0||$allocated<=0||$original!==WorkspacePricingMoney::cents($row['received'],false)-$allocated)throw new ConflictHttpException('Customer credit allocation requires reconciliation.');
         $uses=$db->fetchAllAssociative('SELECT u.*,r.client_id AS target_client,r.voiture_id AS target_vehicle,r.bureau_id AS target_agency,f.reservation_id AS confirmed_rental,f.company_id AS confirmed_company,f.bureau_id AS confirmed_agency,f.accepted_price_id AS confirmed_price FROM customer_credit_use u LEFT JOIN reservation r ON r.id=u.reservation_id LEFT JOIN rental_confirmation f ON f.id=u.confirmation_id WHERE u.credit_id=? ORDER BY u.credit_version'.($lock?' FOR UPDATE':''),[$id]);
-        $used=0;$version=1;
+        $events=[];$useById=[];
         foreach($uses as $use){
-            $amount=WorkspacePricingMoney::cents($use['amount'],false);
             if((int)$use['company_id']!==(int)$row['company_id']||(int)$use['bureau_id']!==(int)$row['bureau_id']||(int)$use['client_id']!==(int)$row['client_id']||(int)$use['target_client']!==(int)$use['client_id']||(int)$use['target_vehicle']!==(int)$use['vehicle_id']||($use['target_agency']!==null&&(int)$use['target_agency']!==(int)$use['bureau_id'])
-                ||(int)$use['confirmed_rental']!==(int)$use['reservation_id']||(int)$use['confirmed_company']!==(int)$use['company_id']||(int)$use['confirmed_agency']!==(int)$use['bureau_id']||(int)$use['confirmed_price']!==(int)$use['accepted_price_id']
-                ||!(bool)$use['customer_approved']||(int)$use['credit_version']!==$version||$amount<=0||$amount>$original-$used||$use['available_after_use']!==WorkspacePricingMoney::format($original-$used-$amount))throw new ConflictHttpException('Customer credit use history requires reconciliation.');
-            $used+=$amount;++$version;
+                ||(int)$use['confirmed_rental']!==(int)$use['reservation_id']||(int)$use['confirmed_company']!==(int)$use['company_id']||(int)$use['confirmed_agency']!==(int)$use['bureau_id']||(int)$use['confirmed_price']!==(int)$use['accepted_price_id']||!(bool)$use['customer_approved'])throw new ConflictHttpException('Customer credit use history requires reconciliation.');
+            $useById[(int)$use['id']]=$use;$events[]=['kind'=>'use','row'=>$use];
         }
-        if($row['used_amount']!==WorkspacePricingMoney::format($used)||(int)$row['usage_version']!==$version)throw new ConflictHttpException('Customer credit balance does not match retained uses.');
-        return $row+['usedCents'=>$used,'availableCents'=>$original-$used];
+        $restorations=$db->fetchAllAssociative('SELECT x.*,c.reservation_id,c.company_id AS cancel_company,c.bureau_id AS cancel_agency,c.assessment,r.reservation_status AS target_status FROM customer_credit_restoration x LEFT JOIN rental_cancellation c ON c.id=x.cancellation_id LEFT JOIN reservation r ON r.id=c.reservation_id WHERE x.credit_id=? ORDER BY x.credit_version'.($lock?' FOR UPDATE':''),[$id]);
+        foreach($restorations as $restore){
+            $use=$useById[(int)$restore['credit_use_id']]??null;$assessment=json_decode($restore['assessment']??'{}',true);$plan=$assessment['reviewedSettlement']['creditRestorations']??[];$match=null;foreach($plan as $item)if(($item['creditUseId']??null)===(int)$restore['credit_use_id'])$match=$item;
+            if(!$use||(int)$restore['company_id']!==(int)$row['company_id']||(int)$restore['bureau_id']!==(int)$row['bureau_id']||(int)$restore['client_id']!==(int)$row['client_id']||(int)$restore['cancel_company']!==(int)$row['company_id']||(int)$restore['cancel_agency']!==(int)$row['bureau_id']||(int)$restore['reservation_id']!==(int)$use['reservation_id']||$restore['target_status']!=='annulee'||($assessment['paidSettlement']??false)!==true||($assessment['calculatedFee']??null)!=='0.00'||$restore['amount']!==$use['amount']
+                ||!$match||($match['creditId']??null)!==$id||($match['amount']??null)!==$restore['amount']||($match['creditVersion']??null)!==(int)$restore['credit_version']||($match['availableAfterRestoration']??null)!==$restore['available_after_restoration'])throw new ConflictHttpException('Customer credit restoration requires cancellation reconciliation.');
+            $events[]=['kind'=>'restore','row'=>$restore];
+        }
+        usort($events,static fn(array $a,array $b)=>(int)$a['row']['credit_version']<=>(int)$b['row']['credit_version']);$used=0;$version=1;$seen=[];$restored=[];
+        foreach($events as $event){$item=$event['row'];$amount=WorkspacePricingMoney::cents($item['amount'],false);
+            if((int)$item['credit_version']!==$version||$amount<=0)throw new ConflictHttpException('Credit event version requires reconciliation.');
+            if($event['kind']==='use'){
+                if($amount>$original-$used||$item['available_after_use']!==WorkspacePricingMoney::format($original-$used-$amount))throw new ConflictHttpException('Customer credit use history requires reconciliation.');$used+=$amount;$seen[(int)$item['id']]=true;
+            }else{
+                $useId=(int)$item['credit_use_id'];if(!isset($seen[$useId])||isset($restored[$useId])||$amount>$used||$item['available_after_restoration']!==WorkspacePricingMoney::format($original-$used+$amount))throw new ConflictHttpException('Customer credit restoration balance requires reconciliation.');$used-=$amount;$restored[$useId]=true;
+            }++$version;
+        }
+        if($row['used_amount']!==WorkspacePricingMoney::format($used)||(int)$row['usage_version']!==$version)throw new ConflictHttpException('Customer credit balance does not match retained uses/restorations.');
+        return $row+['usedCents'=>$used,'availableCents'=>$original-$used,'restoredUseIds'=>$restored];
     }
 }

@@ -39,7 +39,7 @@ Downgrade refuses any retained use or changed projection; legacy reset preserves
 history. A persisted proof can advance the credit only once. The previous credit
 backfill test now unwinds/replays 92 around 91 in the disposable test DB.
 
-Current limitation: cancellation (including advisory preview) of a credit-funded
+At the end of increment 2.27, cancellation (including advisory preview) of a credit-funded
 target returns 409 pending a credit restoration settlement workflow. It must not
 turn previously applied credit into an invented cash refund. Source rental cash
 cancellation/refund remains independent of the original excess credit. Restoration,
@@ -58,3 +58,11 @@ replayed 92/91; no full fresh-schema replay claimed. Logs are retained under
 /workspace/phase-2-logs/credit-use-*.log. Frontend and original V3 are unchanged;
 no remote push/deployment, external communication or bank operation was performed.
 Whole Phase 2 remains incomplete.
+
+## Subsequent increment 2.28
+
+[Fee-free cancellation restoration](phase-2-credit-restoration.md) now restores
+credit through reviewed paid-cancellation preview/execution with independent
+authority. Pure credit produces no cash refund; mixed settlement leaves only
+actual cash due. Use history includes linked restoration events. Credit-funded
+nonzero cancellation fee allocation and actual credit refunds remain pending.

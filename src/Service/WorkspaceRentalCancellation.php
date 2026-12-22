@@ -27,7 +27,7 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 final class WorkspaceRentalCancellation
 {
     public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context, private WorkspaceAccessResolver $resolver,
-        private WorkspaceAcceptedPrices $prices, private RentalCancellationFees $fees, private ReservationLifecycleManager $lifecycle, private RentalCancellationSettlement $settlement, private WorkspaceRentalPaymentHistory $history, private FinancialAccountLedger $ledger) {}
+        private WorkspaceAcceptedPrices $prices, private RentalCancellationFees $fees, private ReservationLifecycleManager $lifecycle, private RentalCancellationSettlement $settlement, private WorkspaceRentalPaymentHistory $history, private FinancialAccountLedger $ledger, private WorkspaceCreditCancellationRestoration $creditRestoration) {}
     private function authorize(WorkspaceAccess $a, string $initiator): void
     {
         foreach (['rental.cancel', 'rental.view', 'customer.view', 'vehicle.view', 'pricing.view', 'policy.view', ...($initiator === 'company' ? ['rental.cancel_company'] : [])] as $permission) {
@@ -75,7 +75,9 @@ final class WorkspaceRentalCancellation
                 ->where('r.id = :id AND r.deletedAt IS NULL AND v.bureau = :agency AND v.deletedAt IS NULL AND c.bureau = :agency AND c.deletedAt IS NULL')
                 ->andWhere('(r.bureau IS NULL OR r.bureau = :agency)')->setParameter('id', $id)->setParameter('agency', $current->bureau)->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
             if (!$r) throw new NotFoundHttpException('Réservation introuvable'); $this->em->refresh($r, LockMode::PESSIMISTIC_WRITE);
-            if($this->em->getConnection()->fetchOne('SELECT id FROM customer_credit_use WHERE reservation_id=? LIMIT 1 FOR UPDATE',[$id]))throw new ConflictHttpException('Credit-funded rental cancellation requires the credit restoration settlement workflow.');
+            $hasCreditUses=(bool)$this->em->getConnection()->fetchOne('SELECT id FROM customer_credit_use WHERE reservation_id=? LIMIT 1 FOR UPDATE',[$id]);
+            if($hasCreditUses&&!$paid)throw new ConflictHttpException('Use the paid cancellation review for credit restoration.');
+            if($hasCreditUses&&!$current->allows('payment.credit_restore'))throw new AccessDeniedHttpException('Credit restoration permission is required.');
             $existing = $this->em->getRepository(RentalCancellation::class)->createQueryBuilder('x')->where('x.reservation = :r')->setParameter('r', $r)->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
             if (($r->getReservationStatus() === 'confirmed' || ($existing && $existing->getOriginalStatus() === 'confirmed')) && !$current->allows('rental.cancel_confirmed')) throw new AccessDeniedHttpException('Confirmed cancellation permission is required.');
             if ($existing) {
@@ -117,19 +119,22 @@ final class WorkspaceRentalCancellation
             if ($paid) {
                 $history = $this->history->review($r, $current);
                 if ($history['collectedCents'] <= 0) throw new ConflictHttpException('A reconciled positive workspace advance is required.');
+                if($history['creditAppliedCents']>0&&$assessment['calculatedFee']!=='0.00')throw new ConflictHttpException('Credit-funded cancellation with fees requires a reviewed fee allocation workflow.');
+                $restorationPlan=$this->creditRestoration->plan($history['openCreditUses'],$current);
                 $ids = array_values(array_unique(array_column($history['payments'], 'accountId'))); sort($ids);
                 $accounts = $this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->where('a.id IN (:ids) AND a.bureau = :agency AND a.companyId = :company')->setParameter('ids', $ids)
                     ->setParameter('agency', $current->bureau)->setParameter('company', $current->membership->getCompany()->getId())->orderBy('a.id', 'ASC')->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getResult();
                 if (count($accounts) !== count($ids)) throw new ConflictHttpException('Review the scoped receiving accounts.');
                 foreach ($accounts as $account) $this->em->refresh($account, LockMode::PESSIMISTIC_WRITE);
                 $this->ledger->balances($accounts, $current, true);
-                $fee = WorkspacePricingMoney::cents($assessment['calculatedFee'], false); $collected = $history['collectedCents'];
+                $fee = WorkspacePricingMoney::cents($assessment['calculatedFee'], false); $collected = $history['collectedCents']-$history['creditAppliedCents'];
                 $reviewed = ['reservationId' => $id, 'requestVersion' => $r->getWorkspaceDraftVersion(), 'initiator' => $d['initiator'], 'currency' => 'MAD',
                     'acceptedPriceId' => $price->getId(), 'confirmationId' => $confirmation->getId(), 'originalAgreedTotal' => $r->getTotal(),
                     'originalCollectedAmount' => WorkspacePricingMoney::format($collected), 'calculatedFee' => $assessment['calculatedFee'],
                     'retainedFromAdvance' => WorkspacePricingMoney::format(min($fee, $collected)), 'amountToRefund' => WorkspacePricingMoney::format(max(0, $collected - $fee)),
                     'feeDifferencePendingReview' => WorkspacePricingMoney::format(max(0, $fee - $collected)), 'feePolicy' => $assessment['policy'], 'payments' => $history['payments'],
                     'cancellationExecutionAvailable' => true, 'refundExecutionAvailable' => false, 'cancellationRecorded' => false, 'cashRefundRecorded' => false, 'feeDebtPosted' => false];
+                if($history['creditAppliedCents']>0)$reviewed+=['creditRestorationAmount'=>WorkspacePricingMoney::format($history['creditAppliedCents']),'creditRestorations'=>$restorationPlan];
                 if ($preview) return $reviewed;
                 if ($this->canonical($d['reviewedSettlement']) !== $this->canonical($reviewed)) throw new ConflictHttpException('The reviewed settlement changed; preview again before cancelling.');
                 $assessment += ['paidSettlement' => true, 'reviewedSettlement' => $reviewed];
@@ -145,6 +150,7 @@ final class WorkspaceRentalCancellation
             }
             $proof = new RentalCancellation($r, $price, $confirmation, $user->getId(), $current->membership->getCompany()->getId(), $current->bureau->getId(), $d, $assessment);
             $this->em->persist($proof); $r->recordWorkspaceCancellation($proof); $r->setTotal('0.00'); $this->em->flush(); $this->lifecycle->cancelWorkspace($r, $proof);
+            if(!empty($restorationPlan)){$this->creditRestoration->record($proof,$restorationPlan,$user->getId());$r->setMontantPaye($reviewed['originalCollectedAmount']);$this->em->flush();}
             return $proof->data();
         });
     }

@@ -46,13 +46,13 @@ final class WorkspaceRentalPaymentHistory
             if($amount<=0||WorkspacePricingMoney::cents($row['montant'])!==-$amount||$refunded>WorkspacePricingMoney::MAX-$amount)throw new ConflictHttpException('Refund history has unsupported amounts.');$refunded+=$amount;
             $refunds[]=['refundId'=>(int)$row['refund_id'],'paymentId'=>(int)$row['id'],'ledgerEntryId'=>(int)$row['ledger_entry_id'],'accountId'=>(int)$row['account_id'],'amount'=>$row['amount']];
         }
-        $uses=$this->em->getConnection()->fetchAllAssociative('SELECT * FROM customer_credit_use WHERE reservation_id=? ORDER BY id'.($lock?' FOR UPDATE':''),[$r->getId()]);$applied=0;$reviewed=[];
+        $uses=$this->em->getConnection()->fetchAllAssociative('SELECT * FROM customer_credit_use WHERE reservation_id=? ORDER BY id'.($lock?' FOR UPDATE':''),[$r->getId()]);$applied=0;$reviewed=[];$openUses=[];
         foreach($uses as $use){
             if((int)$use['company_id']!==$a->membership->getCompany()->getId()||(int)$use['bureau_id']!==$a->bureau->getId()||(int)$use['client_id']!==$r->getClient()->getId()||(int)$use['vehicle_id']!==$r->getVoiture()->getId())throw new ConflictHttpException('Credit use scope requires reconciliation.');
-            $credit=(int)$use['credit_id'];if(!isset($reviewed[$credit]))$reviewed[$credit]=$this->credits->review($credit,$a,$lock);$amount=WorkspacePricingMoney::cents($use['amount'],false);if($amount<=0||$applied>WorkspacePricingMoney::MAX-$amount)throw new ConflictHttpException('Credit use has unsupported amounts.');$applied+=$amount;
+            $credit=(int)$use['credit_id'];if(!isset($reviewed[$credit]))$reviewed[$credit]=$this->credits->review($credit,$a,$lock);if(isset($reviewed[$credit]['restoredUseIds'][(int)$use['id']]))continue;$openUses[]=$use;$amount=WorkspacePricingMoney::cents($use['amount'],false);if($amount<=0||$applied>WorkspacePricingMoney::MAX-$amount)throw new ConflictHttpException('Credit use has unsupported amounts.');$applied+=$amount;
         }
         if($sum>WorkspacePricingMoney::MAX-$applied)throw new ConflictHttpException('Rental settlement exceeds supported amounts.');
         if($refunded>$sum||$sum-$refunded+$applied!==WorkspacePricingMoney::cents($r->getMontantPaye()??'0.00',false))throw new ConflictHttpException('Recorded paid total does not match scoped payment history.');
-        return ['collectedCents'=>$sum-$refunded+$applied,'creditAppliedCents'=>$applied,'grossCollectedCents'=>$sum,'refundedCents'=>$refunded,'payments'=>$payments,'refunds'=>$refunds];
+        return ['collectedCents'=>$sum-$refunded+$applied,'creditAppliedCents'=>$applied,'openCreditUses'=>$openUses,'grossCollectedCents'=>$sum,'refundedCents'=>$refunded,'payments'=>$payments,'refunds'=>$refunds];
     }
 }

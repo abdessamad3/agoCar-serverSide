@@ -48,4 +48,11 @@ class CustomerCredit
         if($proof->getId()===null||$proof->getCreditId()!==$this->id||$proof->getCreditVersion()!==$this->usageVersion||$amount<=0||$amount>$available||$proof->getAvailableAfterUse()!==WorkspacePricingMoney::format($available-$amount))throw new \LogicException('A persisted eligible credit use is required.');
         $this->usedAmount=WorkspacePricingMoney::format(WorkspacePricingMoney::cents($this->usedAmount,false)+$amount);++$this->usageVersion;
     }
+    public function recordRestoration(CustomerCreditRestoration $proof): void
+    {
+        $amount=WorkspacePricingMoney::cents($proof->getAmount(),false);$used=WorkspacePricingMoney::cents($this->usedAmount,false);
+        if($proof->getId()===null||$proof->getCreditId()!==$this->id||$proof->getCreditVersion()!==$this->usageVersion||$amount<=0||$amount>$used||$proof->getAvailableAfterRestoration()!==WorkspacePricingMoney::format(WorkspacePricingMoney::cents($this->amount,false)-$used+$amount))throw new \LogicException('A persisted eligible credit restoration is required.');
+        $this->usedAmount=WorkspacePricingMoney::format($used-$amount);++$this->usageVersion;
+    }
+
 }
