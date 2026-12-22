@@ -59,6 +59,14 @@ class FinancialAccountEntry
         if($receiptId<1||$version<1||\App\Service\WorkspacePricingMoney::cents($adjustment)===0)throw new \LogicException('A nonzero payment correction is required.');
         $entry=new self($account,$actor);$entry->entryKey='payment-correction:'.$receiptId.':'.$version;$entry->kind='payment_correction';$entry->amount=$adjustment;$entry->occurredAt=$at;$entry->reason=$reason;return $entry;
     }
+    public static function accountTransfer(FinancialAccount $account, int $actor, array $data, bool $incoming, \DateTimeImmutable $recordedAt): self
+    {
+        $amount=\App\Service\WorkspacePricingMoney::cents($data['amount'],false);
+        if($amount<=0)throw new \LogicException('A positive actual transfer is required.');
+        $entry=new self($account,$actor);$entry->entryKey='transfer:'.hash('sha256',$data['requestKey']).($incoming?':in':':out');
+        $entry->kind=$incoming?'account_transfer_in':'account_transfer_out';$entry->amount=\App\Service\WorkspacePricingMoney::format($incoming?$amount:-$amount);
+        $entry->occurredAt=$data['transferredAt'];$entry->recordedAt=$recordedAt;$entry->reason=$data['reason'];return $entry;
+    }
     public function getId(): ?int { return $this->id; }
     public function data(): array
     {

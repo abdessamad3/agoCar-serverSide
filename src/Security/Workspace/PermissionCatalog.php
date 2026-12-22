@@ -10,6 +10,7 @@ final class PermissionCatalog
     private const DEFAULTS = [
         'receipt.extra_copy' => [],
         'financial.account_open' => ['owner', 'accountant'],
+        'financial.transfer_record' => ['owner', 'manager', 'accountant'],
         'rental.cancellation_fee_decide' => ['owner'],
         'rental.cancel_confirmed' => ['owner', 'manager'],
         'rental.cancel' => ['owner', 'manager', 'employee'],

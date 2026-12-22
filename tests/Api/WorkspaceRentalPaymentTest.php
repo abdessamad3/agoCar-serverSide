@@ -1134,4 +1134,20 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
     }
     public static function historicalFilterStates(): iterable {foreach([true,false] as $enabled)foreach([true,false] as $missing)yield [$enabled,$missing];}
 
+
+    public function testActualAccountTransferConstrainsLaterPaymentCorrectionAndVoid(): void
+    {
+        $s=$this->preparePaymentVoid();$transfer=['sourceAccountId'=>$s['cash'],'targetAccountId'=>$s['bank'],'amount'=>'1200.00','requestKey'=>'deposit-before-correction','transferredAt'=>gmdate('Y-m-d\TH:i:s\Z'),'reason'=>'Actual deposit','confirmedActualTransfer'=>true];
+        $this->post('/api/financial-accounts/transfers',$transfer);$this->assertResponseIsSuccessful();
+        $this->voidPayment($s);$this->assertResponseStatusCodeSame(409);
+        $this->correctPayment($s,['correctedAmount'=>'100.00']);$this->assertResponseStatusCodeSame(409);
+        $this->correctPayment($s);$this->assertResponseIsSuccessful();$this->assertSame('200.00',$this->body()['paidAfterCorrection']);
+        $this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['recordedBalance']);
+        $transfer['sourceAccountId']=$s['bank'];$transfer['targetAccountId']=$s['cash'];$transfer['amount']='200.00';$transfer['requestKey']='withdraw-before-payment-void';$this->post('/api/financial-accounts/transfers',$transfer);$this->assertResponseIsSuccessful();
+        $this->voidPayment($s,['expectedVersion'=>6]);$this->assertResponseIsSuccessful();$this->assertSame('200.00',$this->body()['amount']);
+        $this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['recordedBalance']);
+        $this->httpClient->request('GET','/api/financial-accounts/'.$s['bank']);$this->assertResponseIsSuccessful();$this->assertSame('4000.00',$this->body()['recordedBalance']);
+        $this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_refund'));
+    }
+
 }

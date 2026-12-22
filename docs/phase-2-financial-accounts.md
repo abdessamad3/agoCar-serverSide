@@ -105,3 +105,9 @@ Increment 2.23 adds [actual full refunds and controlled PDF receipts](phase-2-re
 including linked negative payment/account entries and current derived refund
 state. Earlier limits describe the original increment. Partial refunds, paid-fee
 decisions, customer credit and other remaining operations are still pending.
+
+Increment 2.33 adds [manual same-agency account transfers](phase-2-account-transfers.md).
+One retained transfer links matching outgoing/incoming entries without new rental
+income or customer payment. Both sides reconcile before account reads/spending;
+shared accounts and cross-agency allocation remain pending. Earlier limits refer
+to their original increments.
