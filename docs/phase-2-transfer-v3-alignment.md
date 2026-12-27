@@ -17,7 +17,7 @@ interoperability fixture now grants its manager transfer authority explicitly.
 
 | V3 decision | Implemented scope | Remaining approved scope |
 | --- | --- | --- |
-| 169 — opening balance | Actual opening amount/date, zero default, owner/accountant defaults, retained entry | Later opening-balance correction with retained history |
+| 169 — opening balance | Actual opening amount/date, zero default, owner/accountant defaults, retained entry; 2.39: later amount correction with linked difference, reason/date and retained original | Shared-account opening scope follows 174; broader financial report/UI integration remains pending |
 | 170 — actual transfer | Atomic paired entries, same-agency account access, no new income, actual confirmation, exact retries; owner/accountant defaults corrected here | Same-company transfers involving other permitted agencies/shared accounts |
 | 171 — actual bank fees | 2.35: optional actual bankFeeAmount, zero default, one linked paid expense/payment and source debit. 2.36: documented expense VAT classification and current cost breakdown, nonrecoverable default | Overall expense/tax report integration remains pending |
 | 172 — account archive/reactivation | 2.37: zero reconciled balance/no future pending movement, owner/accountant defaults or explicit grant, retained state history and reactivation; archived accounts reject new entries | Future pending-money modules must integrate account-specific pending checks before cutover |

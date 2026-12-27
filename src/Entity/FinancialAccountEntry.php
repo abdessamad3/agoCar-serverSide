@@ -68,6 +68,14 @@ class FinancialAccountEntry
         $entry->kind=$incoming?'account_transfer_in':'account_transfer_out';$entry->amount=\App\Service\WorkspacePricingMoney::format($incoming?$amount:-$amount);
         $entry->occurredAt=$data['transferredAt'];$entry->recordedAt=$recordedAt;$entry->reason=$data['reason'];return $entry;
     }
+    public static function openingCorrection(FinancialAccount $account, int $actor, array $data, string $adjustment): self
+    {
+        if (\App\Service\WorkspacePricingMoney::cents($adjustment) === 0) throw new \LogicException('A nonzero opening correction is required.');
+        $entry = new self($account, $actor);
+        $entry->entryKey = 'opening-correction:'.$data['expectedVersion']; $entry->kind = 'opening_correction';
+        $entry->amount = $adjustment; $entry->occurredAt = $data['correctedAt']; $entry->reason = $data['reason'];
+        return $entry;
+    }
     public function getId(): ?int { return $this->id; }
     public static function expensePayment(FinancialAccount $account,PaiementDepense $payment,int $actor,string $reason): self
     {

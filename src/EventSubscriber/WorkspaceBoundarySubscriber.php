@@ -18,6 +18,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
     private const CONVERTED = [
         \App\Controller\Api\WorkspaceExpenseController::class => ['createSupplier', 'create', 'pay'],
         \App\Controller\Api\FinancialAccountStateController::class => ['archive', 'reactivate'],
+        \App\Controller\Api\FinancialOpeningCorrectionController::class => ['record'],
         \App\Controller\Api\ExpenseVatController::class => ['record', 'platformUpdate'],
         \App\Controller\Api\RentalPaymentCorrectionController::class => ['record'],
         \App\Controller\Api\RentalPaymentVoidController::class => ['record'],
@@ -45,6 +46,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
     private const READ_DIRECTORIES = [
         \App\Controller\Api\WorkspaceExpenseController::class => ['suppliers', 'supplierBalance', 'listing', 'read', 'payments'],
         \App\Controller\Api\FinancialAccountStateController::class => ['history'],
+        \App\Controller\Api\FinancialOpeningCorrectionController::class => ['history'],
         \App\Controller\Api\ExpenseVatController::class => ['read', 'settings', 'platformRead'],
         \App\Controller\Api\RentalPaymentCorrectionController::class => ['listing'],
         \App\Controller\Api\RentalPaymentVoidController::class => ['listing'],
