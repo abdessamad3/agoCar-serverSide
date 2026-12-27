@@ -22,11 +22,12 @@ final class WorkspaceAccessResolver
         return $this->em->getRepository(CompanyMembership::class)->findBy(['utilisateur' => $user, 'active' => true], ['id' => 'ASC']);
     }
 
-    /** Money writers acquire company bank mutexes before agency/account locks. */
+    /** Serialize company money writes even when no shared bank exists yet. */
     public function lockSharedBanks(WorkspaceAccess $access): void
     {
         $db=$this->em->getConnection();
         if(!$db->isTransactionActive()) throw new \LogicException('Shared bank locks require a transaction.');
+        $db->executeStatement('INSERT INTO financial_company_lock (company_id) VALUES (?) ON DUPLICATE KEY UPDATE company_id=VALUES(company_id)', [$access->membership->getCompany()->getId()]);
         $db->fetchFirstColumn('SELECT id FROM shared_bank_account WHERE company_id=? ORDER BY id FOR UPDATE', [$access->membership->getCompany()->getId()]);
     }
 

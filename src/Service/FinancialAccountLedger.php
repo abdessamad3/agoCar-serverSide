@@ -21,6 +21,22 @@ final class FinancialAccountLedger
         return $result;
     }
 
+    /** Internal integrity review of transfer counterparts; grants no visibility. */
+    public function reconcileCompanyAccounts(array $accounts,WorkspaceAccess $access,bool $lock=false): void
+    {
+        if(!$this->em->getConnection()->isTransactionActive()){
+            $this->em->getConnection()->transactional(function()use($accounts,$access,$lock):void{$this->reconcileCompanyAccounts($accounts,$access,$lock);});return;
+        }
+        $groups=[];$agencyIds=[];
+        foreach($accounts as $account){if($lock)$this->em->refresh($account,\Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);$agencyIds[]=$account->getBureau()->getId();}
+        $agencyCompanies=$agencyIds?$this->em->getConnection()->fetchAllKeyValue('SELECT id,company_id FROM bureau WHERE id IN (?)'.($lock?' FOR UPDATE':''),[array_values(array_unique($agencyIds))],[ArrayParameterType::INTEGER]):[];
+        foreach($accounts as $account){
+            if($account->getCompanyId()!==$access->membership->getCompany()->getId()||(int)($agencyCompanies[$account->getBureau()->getId()]??0)!==$access->membership->getCompany()->getId())throw new ConflictHttpException('Transfer counterpart company requires reconciliation.');
+            $groups[$account->getBureau()->getId()][]=$account;
+        }
+        ksort($groups);foreach($groups as $group){$scope=new WorkspaceAccess($access->membership,$group[0]->getBureau(),[],[]);$this->balances($group,$scope,$lock);}
+    }
+
     /** Internal reconciliation only; callers must authorize global visibility before returning it. */
     public function sharedBalance(\App\Entity\SharedBankAccount $bank,WorkspaceAccess $access,bool $lock=false): array
     {

@@ -3,7 +3,7 @@
 declare(strict_types=1);
 namespace App\Service;
 
-use App\Entity\{AgencyMembership,FinancialAccount,FinancialAccountEntry,FinancialAccountTransfer,Depense,PaiementDepense,Utilisateur};
+use App\Entity\{AgencyMembership,Bureau,FinancialAccount,FinancialAccountEntry,FinancialAccountTransfer,Depense,PaiementDepense,Utilisateur};
 use App\Security\Workspace\{WorkspaceAccess,WorkspaceAccessResolver,WorkspaceRequestContext};
 use App\Enum\{StatusEnum,PaymentMethodEnum,PaymentTypeEnum};
 use Doctrine\DBAL\LockMode;
@@ -37,14 +37,11 @@ final class WorkspaceAccountTransfers
     {
         $a=$this->context->selectedAgency($user,$request);$this->authorize($a,true);$d=$this->payload($request);if($d['bankFeeAmount']!=='0.00'&&!$a->allows('expense.record'))throw new AccessDeniedHttpException('Bank fee expense recording permission is required.');
         return $this->em->wrapInTransaction(function()use($user,$a,$d):array{
-            $this->em->refresh($user,LockMode::PESSIMISTIC_WRITE);$this->resolver->lockSharedBanks($a);$this->em->refresh($a->bureau,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->membership,LockMode::PESSIMISTIC_WRITE);
-            $assignment=$this->em->getRepository(AgencyMembership::class)->findOneBy(['membership'=>$a->membership,'bureau'=>$a->bureau]);if($assignment)$this->em->refresh($assignment,LockMode::PESSIMISTIC_WRITE);
-            $current=$this->resolver->resolve($user,$a->membership->getCompany()->getId(),$a->bureau->getId());$this->authorize($current,true);if($d['bankFeeAmount']!=='0.00'&&!$current->allows('expense.record'))throw new AccessDeniedHttpException('Bank fee expense recording permission is required.');
-            $ids=[$d['sourceAccountId'],$d['targetAccountId']];sort($ids);
-            $accounts=$this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->where('a.id IN (:ids) AND a.companyId=:company AND a.bureau=:agency')->setParameter('ids',$ids)->setParameter('company',$current->membership->getCompany()->getId())->setParameter('agency',$current->bureau)->orderBy('a.id','ASC')->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getResult();
-            if(count($accounts)!==2)throw new NotFoundHttpException('Transfer account not found.');$byId=[];
-            foreach($accounts as $account){$this->em->refresh($account,LockMode::PESSIMISTIC_WRITE);if($account->getCompanyId()!==$current->membership->getCompany()->getId()||$account->getBureau()->getId()!==$current->bureau->getId())throw new NotFoundHttpException('Transfer account not found.');$byId[$account->getId()]=$account;}
-            $balances=$this->ledger->balances($accounts,$current,true);
+            [$current,$targetAccess,$byId]=$this->lockedAccounts($user,$a,$d);
+            if($d['bankFeeAmount']!=='0.00'&&!$current->allows('expense.record'))throw new AccessDeniedHttpException('Bank fee expense recording permission is required.');
+            $source=$byId[$d['sourceAccountId']];$target=$byId[$d['targetAccountId']];
+            if($source->getSharedBank()&&$source->getSharedBank()->getId()===$target->getSharedBank()?->getId())throw new ConflictHttpException('Choose different physical accounts, not two channels of the same shared bank.');
+            $balances=$current->bureau->getId()===$targetAccess->bureau->getId()?$this->ledger->balances([$source,$target],$current,true):$this->ledger->balances([$source],$current,true)+$this->ledger->balances([$target],$targetAccess,true);
             $existing=$this->em->getRepository(FinancialAccountTransfer::class)->createQueryBuilder('t')->where('t.bureauId=:agency AND t.requestKey=:key')->setParameter('agency',$current->bureau->getId())->setParameter('key',$d['requestKey'])->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
             if($existing){$this->em->refresh($existing,LockMode::PESSIMISTIC_WRITE);if($existing->matches($d,$current->membership->getCompany()->getId(),$current->bureau->getId()))return $existing->data();throw new ConflictHttpException('This key identifies a different account transfer.');}
             $source=$byId[$d['sourceAccountId']];$target=$byId[$d['targetAccountId']];$amount=WorkspacePricingMoney::cents($d['amount'],false);$fee=WorkspacePricingMoney::cents($d['bankFeeAmount'],false);$debit=$amount+$fee;
@@ -65,12 +62,44 @@ final class WorkspaceAccountTransfers
     {
         $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);
         return $this->em->getConnection()->transactional(function()use($a,$request):array{
-            $q=$this->em->getRepository(FinancialAccountTransfer::class)->createQueryBuilder('t')->where('t.companyId=:company AND t.bureauId=:agency')->setParameter('company',$a->membership->getCompany()->getId())->setParameter('agency',$a->bureau->getId());
+            $q=$this->em->getRepository(FinancialAccountTransfer::class)->createQueryBuilder('t')->where('t.companyId=:company AND (t.bureauId=:agency OR t.targetBureauId=:agency)')->setParameter('company',$a->membership->getCompany()->getId())->setParameter('agency',$a->bureau->getId());
             $total=(int)(clone $q)->select('COUNT(t.id)')->getQuery()->getSingleScalarResult();$page=max(1,$request->query->getInt('page',1));$limit=min(100,max(1,$request->query->getInt('limit',20)));
             $rows=$q->orderBy('t.id','DESC')->setFirstResult(($page-1)*$limit)->setMaxResults($limit)->getQuery()->getResult();$ids=[];
             foreach($rows as $row){$data=$row->data();$ids[]=$data['sourceAccountId'];$ids[]=$data['targetAccountId'];}
-            if($ids){$accounts=$this->em->getRepository(FinancialAccount::class)->findBy(['id'=>array_values(array_unique($ids))]);$this->ledger->balances($accounts,$a);}
-            return ['data'=>array_map(fn(FinancialAccountTransfer $t)=>$t->data(),$rows),'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]];
+            if($ids){$ids=array_values(array_unique($ids));$accounts=$this->em->getRepository(FinancialAccount::class)->findBy(['id'=>$ids]);if(count($accounts)!==count($ids))throw new ConflictHttpException('Transfer account evidence is missing.');$this->ledger->reconcileCompanyAccounts($accounts,$a);}
+            return ['data'=>array_map(fn(FinancialAccountTransfer $t)=>$t->dataForAgency($a->bureau->getId()),$rows),'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]];
         });
+    }
+    private function lockedAccounts(Utilisateur $user,WorkspaceAccess $access,array $data): array
+    {
+        $this->em->refresh($user,LockMode::PESSIMISTIC_WRITE);$this->resolver->lockSharedBanks($access);
+        $company=$access->membership->getCompany()->getId();$ids=[$data['sourceAccountId'],$data['targetAccountId']];sort($ids);
+        $query=$this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->where('a.id IN (:ids) AND a.companyId=:company')->setParameter('ids',$ids)->setParameter('company',$company);
+        // Discover immutable posting agencies before taking their ordered locks.
+        $snapshot=(clone $query)->select('a.id','IDENTITY(a.bureau) AS agency')->getQuery()->getArrayResult();
+        if(count($snapshot)!==2)throw new NotFoundHttpException('Transfer account not found.');
+        $expected=[];foreach($snapshot as $row)$expected[(int)$row['id']]=(int)$row['agency'];
+        if($expected[$data['sourceAccountId']]!==$access->bureau->getId())throw new NotFoundHttpException('Source account is outside the selected agency.');
+        $agencyIds=array_values(array_unique($expected));sort($agencyIds);$agencies=[];
+        foreach($agencyIds as $id){$agency=$this->em->find(Bureau::class,$id,LockMode::PESSIMISTIC_WRITE);if(!$agency)throw new NotFoundHttpException('Transfer agency not found.');$this->em->refresh($agency,LockMode::PESSIMISTIC_WRITE);$agencies[$id]=$agency;}
+        $this->em->refresh($access->membership,LockMode::PESSIMISTIC_WRITE);$contexts=[];
+        foreach($agencies as $id=>$agency){$assignment=$this->em->getRepository(AgencyMembership::class)->findOneBy(['membership'=>$access->membership,'bureau'=>$agency]);if($assignment)$this->em->refresh($assignment,LockMode::PESSIMISTIC_WRITE);$scope=$this->resolver->resolve($user,$company,$id);$this->authorize($scope,true);$contexts[$id]=$scope;}
+        $accounts=$query->orderBy('a.id','ASC')->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getResult();
+        if(count($accounts)!==2)throw new NotFoundHttpException('Transfer account not found.');$byId=[];
+        foreach($accounts as $account){$this->em->refresh($account,LockMode::PESSIMISTIC_WRITE);if($account->getCompanyId()!==$company||$account->getBureau()->getId()!==$expected[$account->getId()])throw new NotFoundHttpException('Transfer account not found.');$byId[$account->getId()]=$account;}
+        return [$contexts[$access->bureau->getId()],$contexts[$expected[$data['targetAccountId']]],$byId];
+    }
+    public function options(Utilisateur $user,Request $request): array
+    {
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,true);$company=$a->membership->getCompany()->getId();$ids=[];
+        foreach($this->resolver->agencies($user,$company) as $agency){$scope=$this->resolver->resolve($user,$company,$agency->getId());if($scope->allows('financial.transfer_record')&&$scope->allows('report.financial_view'))$ids[]=$agency->getId();}
+        $q=$this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->where('a.companyId=:company AND a.bureau IN (:agencies) AND a.archivedAt IS NULL')->setParameter('company',$company)->setParameter('agencies',$ids);
+        if($request->query->has('sourceAccountId')){
+            $id=$request->query->getInt('sourceAccountId');if($id<1)throw new BadRequestHttpException('Use a positive source account ID.');$source=$this->em->getRepository(FinancialAccount::class)->findOneBy(['id'=>$id,'bureau'=>$a->bureau,'companyId'=>$company]);if(!$source)throw new NotFoundHttpException('Source account not found.');
+            $q->andWhere('a.id<>:source')->setParameter('source',$id);if($source->getSharedBank())$q->andWhere('(a.sharedBank IS NULL OR a.sharedBank<>:bank)')->setParameter('bank',$source->getSharedBank());
+        }
+        $total=(int)(clone $q)->select('COUNT(a.id)')->getQuery()->getSingleScalarResult();$page=max(1,$request->query->getInt('page',1));$limit=min(100,max(1,$request->query->getInt('limit',20)));
+        $rows=$q->select('a.id','a.name','a.kind','IDENTITY(a.bureau) AS agencyId','IDENTITY(a.sharedBank) AS sharedBankId')->orderBy('a.id','ASC')->setFirstResult(($page-1)*$limit)->setMaxResults($limit)->getQuery()->getArrayResult();
+        return ['data'=>$rows,'sourceAgencyId'=>$a->bureau->getId(),'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]];
     }
 }

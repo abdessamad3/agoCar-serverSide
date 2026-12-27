@@ -56,7 +56,7 @@ final class WorkspaceExpenseVat
         if($e->getVoiture()){$vehicleCompany=$this->em->getConnection()->fetchOne('SELECT b.company_id FROM voiture v JOIN bureau b ON b.id=v.bureau_id WHERE v.id=?'.($lock?' FOR UPDATE':''),[$e->getVoiture()->getId()]);if((int)$vehicleCompany!==$a->membership->getCompany()->getId())throw new ConflictHttpException('Review the expense vehicle scope.');}
         // Preserve the underlying fee proof; tax classification cannot cover a broken cash record.
         $rows=$this->em->getConnection()->fetchAllAssociative('SELECT source_account_id,target_account_id FROM financial_account_transfer WHERE bank_fee_expense_id=?'.($lock?' FOR UPDATE':''),[$id]);
-        if($rows){$ids=array_unique([...array_column($rows,'source_account_id'),...array_column($rows,'target_account_id')]);$accounts=$this->em->getRepository(FinancialAccount::class)->findBy(['id'=>$ids]);foreach($accounts as $account)if($lock)$this->em->refresh($account,LockMode::PESSIMISTIC_WRITE);$this->ledger->balances($accounts,$a,$lock);}
+        if($rows){$ids=array_unique([...array_column($rows,'source_account_id'),...array_column($rows,'target_account_id')]);$accounts=$this->em->getRepository(FinancialAccount::class)->findBy(['id'=>$ids]);foreach($accounts as $account)if($lock)$this->em->refresh($account,LockMode::PESSIMISTIC_WRITE);$this->ledger->reconcileCompanyAccounts($accounts,$a,$lock);}
         return $e;
         }finally{if(!$lock&&$filtered)$filters->enable('soft_delete');}
     }

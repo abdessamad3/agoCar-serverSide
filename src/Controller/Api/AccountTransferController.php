@@ -15,4 +15,6 @@ final class AccountTransferController extends AbstractController
     public function record(Request $request,WorkspaceAccountTransfers $service): JsonResponse {return $this->response($service->record($this->getUser(),$request));}
     #[Route('',methods:['GET'])]
     public function listing(Request $request,WorkspaceAccountTransfers $service): JsonResponse {return $this->response($service->listing($this->getUser(),$request));}
+    #[Route('/options',methods:['GET'])]
+    public function options(Request $request,WorkspaceAccountTransfers $service): JsonResponse {return $this->response($service->options($this->getUser(),$request));}
 }

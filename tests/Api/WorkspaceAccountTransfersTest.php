@@ -90,7 +90,8 @@ final class WorkspaceAccountTransfersTest extends ApiTestCase
     public function testSameAccountForeignAgencyAndCompanyCannotBeUsedOrListed(): void
     {
         $s=$this->scope();$this->transfer($s,['targetAccountId'=>$s['cash']->getId()]);$this->assertResponseStatusCodeSame(422);
-        foreach([$s['other']->getId(),$s['outside']->getId(),999999] as $id){$this->transfer($s,['targetAccountId'=>$id]);$this->assertResponseStatusCodeSame(404);}
+        foreach([$s['outside']->getId(),999999] as $id){$this->transfer($s,['targetAccountId'=>$id]);$this->assertResponseStatusCodeSame(404);}
+        $this->db()->update('agency_membership',['active'=>0],['membership_id'=>$s['member']->getId(),'bureau_id'=>$s['otherAgency']->getId()]);$this->transfer($s,['targetAccountId'=>$s['other']->getId()]);$this->assertResponseStatusCodeSame(404);$this->db()->update('agency_membership',['active'=>1],['membership_id'=>$s['member']->getId(),'bureau_id'=>$s['otherAgency']->getId()]);
         $this->transfer($s);$this->assertResponseIsSuccessful();$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['otherAgency']->getId());$this->httpClient->request('GET','/api/financial-accounts/transfers');$this->assertResponseIsSuccessful();$this->assertSame([],$this->data());$this->transfer($s);$this->assertResponseStatusCodeSame(404);
     }
     public function testDestinationBoundAndSourceOpeningDatesAreChecked(): void
