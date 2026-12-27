@@ -56,7 +56,8 @@ class FinancialAccountTransfer
             'outgoingEntryId'=>$this->outgoingEntry->getId(),'incomingEntryId'=>$this->incomingEntry->getId(),'amount'=>$this->amount,'currency'=>'MAD',
             'bankFeeAmount'=>$this->bankFeeAmount,'bankFeeExpenseId'=>$this->bankFeeExpense?->getId(),'bankFeePaymentId'=>$this->bankFeePayment?->getId(),'bankFeeEntryId'=>$this->bankFeeEntry?->getId(),
             'sourceDebitAmount'=>\App\Service\WorkspacePricingMoney::format(\App\Service\WorkspacePricingMoney::cents($this->amount)+\App\Service\WorkspacePricingMoney::cents($this->bankFeeAmount)),
-            'bankFeeVatRecoverable'=>false,
+            'bankFeeVatRecoverable'=>false,'bankFeeVatRecoverableAtRecording'=>false,
+            'bankFeeVatClassificationPath'=>$this->bankFeeExpense?->getId()!==null?'/api/expenses/'.$this->bankFeeExpense->getId().'/vat':null,
             'transferredAt'=>$this->transferredAt->format(DATE_ATOM),'recordedAt'=>$this->recordedAt->format(DATE_ATOM),'actorUserId'=>$this->actorUserId,'reason'=>$this->reason,
             'confirmedActualTransfer'=>true,'newRentalIncome'=>'0.00','newCustomerPayment'=>'0.00','bankIntegration'=>false];
     }

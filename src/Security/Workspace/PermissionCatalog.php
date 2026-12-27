@@ -45,6 +45,7 @@ final class PermissionCatalog
         'payment.record' => ['owner', 'manager', 'accountant', 'employee'],
         'payment.correct' => ['owner', 'manager', 'accountant'],
         'payment.cancel' => ['owner', 'manager', 'accountant'],
+        'expense.vat_classify' => ['accountant'],
         'expense.record' => ['owner', 'manager', 'accountant'],
         'list.export' => ['owner', 'manager', 'accountant'],
         'customer.archive' => ['owner', 'manager'],

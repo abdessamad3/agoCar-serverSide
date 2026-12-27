@@ -33,8 +33,9 @@ Legacy reset and downgrade refuse retained transfer evidence; fixture cleanup
 includes the new table. No shared accounts or cross-agency transfer allocation
 is introduced. Increment 2.35 adds optional bankFeeAmount (default 0.00) and
 [actual bank fee expense/payment evidence](phase-2-transfer-bank-fees.md), as approved
-in V3 decision 171. The full-expense/nonrecoverable default applies while the
-configured expense/VAT module remains pending.
+in V3 decision 171. Increment 2.36 adds [expense VAT classification](phase-2-expense-vat.md)
+with a nonrecoverable default and current breakdown through the expense summary;
+the original transfer cash proof is unchanged.
 Approved remaining work includes account archive/reactivation,
 shared company accounts and cross-agency allocation, frontend and remaining Phase 2.
 A suggested transfer reversal has not been independently approved. See the

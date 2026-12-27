@@ -64,3 +64,11 @@ entrypoint and private document storage preflights passed. No full fresh-schema
 replay. Logs/JUnit are under /workspace/phase-2-logs/transfer-bank-fee-*.
 Frontend and original V3 unchanged; no remote push/deployment or bank operation.
 Phase 2 remains incomplete.
+
+## Subsequent increment 2.36
+
+[Expense VAT classification](phase-2-expense-vat.md) now adds the company expense
+VAT gate, explicit documented VAT amount and authorized recoverability review.
+Current operating-cost/VAT breakdown is read from the linked expense summary;
+the transfer retains its original cash proof and recording-default metadata.
+Overall expense/tax reports and rental/invoice VAT pricing remain pending.
