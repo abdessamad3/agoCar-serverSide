@@ -53,7 +53,7 @@ final class WorkspaceCancellationFeeDecision
     {
         $access = $this->context->selectedAgency($user, $request); $this->authorize($access); $data = $this->payload($request);
         return $this->em->wrapInTransaction(function () use ($user, $access, $data, $id): array {
-            $this->em->refresh($user, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($access->bureau, LockMode::PESSIMISTIC_WRITE);
+            $this->em->refresh($user, LockMode::PESSIMISTIC_WRITE); $this->resolver->lockSharedBanks($access); $this->em->refresh($access->bureau, LockMode::PESSIMISTIC_WRITE);
             $this->em->refresh($access->membership, LockMode::PESSIMISTIC_WRITE);
             $assignment = $this->em->getRepository(AgencyMembership::class)->findOneBy(['membership' => $access->membership, 'bureau' => $access->bureau]);
             if ($assignment) $this->em->refresh($assignment, LockMode::PESSIMISTIC_WRITE);

@@ -40,7 +40,7 @@ final class WorkspaceFinancialAccounts
         $a = $this->query($access)->andWhere('a.id = :id')->setParameter('id', $id)->getQuery()->getOneOrNullResult();
         if (!$a) throw new NotFoundHttpException('Financial account not found.'); return $a;
     }
-    private function payload(Request $request): array
+    public function openingDefinition(Request $request): array
     {
         try { $d = json_decode($request->getContent(), true, 512, JSON_THROW_ON_ERROR); }
         catch (\JsonException) { throw new BadRequestHttpException('Invalid JSON.'); }
@@ -63,9 +63,9 @@ final class WorkspaceFinancialAccounts
     }
     public function open(Utilisateur $user, Request $request): array
     {
-        $access = $this->context->selectedAgency($user, $request); $this->authorize($access, true); $data = $this->payload($request);
+        $access = $this->context->selectedAgency($user, $request); $this->authorize($access, true); $data = $this->openingDefinition($request);
         return $this->em->wrapInTransaction(function () use ($user, $access, $data): array {
-            $this->em->refresh($user, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($access->bureau, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($access->membership, LockMode::PESSIMISTIC_WRITE);
+            $this->em->refresh($user, LockMode::PESSIMISTIC_WRITE); $this->resolver->lockSharedBanks($access); $this->em->refresh($access->bureau, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($access->membership, LockMode::PESSIMISTIC_WRITE);
             $assignment = $this->em->getRepository(AgencyMembership::class)->findOneBy(['membership' => $access->membership, 'bureau' => $access->bureau]);
             if ($assignment) $this->em->refresh($assignment, LockMode::PESSIMISTIC_WRITE);
             $current = $this->resolver->resolve($user, $access->membership->getCompany()->getId(), $access->bureau->getId()); $this->authorize($current, true);
@@ -73,6 +73,7 @@ final class WorkspaceFinancialAccounts
                 ->setParameter('agency', $current->bureau)->setParameter('key', $data['requestKey'])->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
             if ($account) {
                 $this->em->refresh($account, LockMode::PESSIMISTIC_WRITE);
+                if ($account->getSharedBank()) throw new ConflictHttpException('This request key belongs to a shared bank channel.');
                 if ($account->getCompanyId() !== $current->membership->getCompany()->getId() || !$account->matches($data)) throw new ConflictHttpException('This request key already identifies a different account opening.');
                 return $this->serialize($account, $current, true);
             }
@@ -90,7 +91,8 @@ final class WorkspaceFinancialAccounts
 
     private function serialize(FinancialAccount $a, WorkspaceAccess $access, bool $lock = false): array
     {
-        return $a->data() + $this->balances([$a], $access, $lock)[$a->getId()];
+        $balance=$this->balances([$a], $access, $lock)[$a->getId()];
+        return $a->getSharedBank()?$a->data()+['balanceVisible'=>false,'movementScope'=>'selected_agency']:$a->data()+$balance;
     }
     public function listing(Utilisateur $user, Request $request): array
     {
@@ -104,7 +106,7 @@ final class WorkspaceFinancialAccounts
         $total = (int)(clone $q)->select('COUNT(a.id)')->getQuery()->getSingleScalarResult();
         $rows = $q->orderBy('a.id', 'ASC')->setFirstResult(($page - 1) * $limit)->setMaxResults($limit)->getQuery()->getResult();
         $balances = $this->balances($rows, $access);
-        return ['data' => array_map(fn(FinancialAccount $a) => $a->data() + $balances[$a->getId()], $rows), 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]];
+        return ['data' => array_map(fn(FinancialAccount $a) => $a->getSharedBank()?$a->data()+['balanceVisible'=>false,'movementScope'=>'selected_agency']:$a->data()+$balances[$a->getId()], $rows), 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]];
     }
     public function receivingOptions(Utilisateur $user, Request $request): array
     {
@@ -118,10 +120,12 @@ final class WorkspaceFinancialAccounts
     {
         $access = $this->context->selectedAgency($user, $request);
         if (!$access->allows($permission)) throw new AccessDeniedHttpException('Payment recording permission is required.');
-        $q = $this->query($access)->andWhere('a.archivedAt IS NULL')->select('a.id', 'a.name', 'a.kind')->orderBy('a.id', 'ASC');
+        $q = $this->query($access)->andWhere('a.archivedAt IS NULL')->select('a.id', 'a.name', 'a.kind', 'IDENTITY(a.sharedBank) AS sharedBankId')->orderBy('a.id', 'ASC');
         $page = max(1, $request->query->getInt('page', 1)); $limit = min(100, max(1, $request->query->getInt('limit', 20)));
         $total = (int)(clone $q)->select('COUNT(a.id)')->getQuery()->getSingleScalarResult();
-        return ['data' => $q->setFirstResult(($page - 1) * $limit)->setMaxResults($limit)->getQuery()->getArrayResult(), 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]];
+        $rows=$q->setFirstResult(($page - 1) * $limit)->setMaxResults($limit)->getQuery()->getArrayResult();
+        foreach($rows as &$row)if($row['sharedBankId']===null)unset($row['sharedBankId']);unset($row);
+        return ['data' => $rows, 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]];
     }
     public function show(Utilisateur $user, Request $request, int $id): array
     {
@@ -134,6 +138,7 @@ final class WorkspaceFinancialAccounts
         $this->balances([$account], $access);
         $q = $this->em->getRepository(FinancialAccountEntry::class)->createQueryBuilder('e')->where('e.account = :account AND e.companyId = :company AND e.bureauId = :agency')
             ->setParameter('account', $account)->setParameter('company', $access->membership->getCompany()->getId())->setParameter('agency', $access->bureau->getId());
+        if($account->getSharedBank())$q->andWhere("e.kind NOT IN ('opening_balance','opening_correction')");
         $total = (int)(clone $q)->select('COUNT(e.id)')->getQuery()->getSingleScalarResult();
         $page = max(1, $request->query->getInt('page', 1)); $limit = min(100, max(1, $request->query->getInt('limit', 20)));
         $rows = $q->orderBy('e.id', 'DESC')->setFirstResult(($page - 1) * $limit)->setMaxResults($limit)->getQuery()->getResult();

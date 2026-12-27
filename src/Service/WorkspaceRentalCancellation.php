@@ -67,7 +67,7 @@ final class WorkspaceRentalCancellation
         $a = $this->context->selectedAgency($user, $request); $this->authorize($a, 'customer'); $d = $this->payload($request, $preview, $paid); $this->authorize($a, $d['initiator']);
         if (($preview || $paid) && !$a->allows('report.financial_view')) throw new AccessDeniedHttpException('Financial review permission is required.');
         return $this->em->wrapInTransaction(function () use ($a, $user, $d, $id, $preview, $paid): array {
-            $this->em->refresh($user, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($a->bureau, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($a->membership, LockMode::PESSIMISTIC_WRITE);
+            $this->em->refresh($user, LockMode::PESSIMISTIC_WRITE); $this->resolver->lockSharedBanks($a); $this->em->refresh($a->bureau, LockMode::PESSIMISTIC_WRITE); $this->em->refresh($a->membership, LockMode::PESSIMISTIC_WRITE);
             $assignment = $this->em->getRepository(AgencyMembership::class)->findOneBy(['membership' => $a->membership, 'bureau' => $a->bureau]); if ($assignment) $this->em->refresh($assignment, LockMode::PESSIMISTIC_WRITE);
             $current = $this->resolver->resolve($user, $a->membership->getCompany()->getId(), $a->bureau->getId()); $this->authorize($current, $d['initiator']);
             if (($preview || $paid) && !$current->allows('report.financial_view')) throw new AccessDeniedHttpException('Financial review permission is required.');

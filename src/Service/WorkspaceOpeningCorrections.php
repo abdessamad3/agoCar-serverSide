@@ -33,6 +33,7 @@ final class WorkspaceOpeningCorrections
         if ($account->getCompanyId() !== $access->membership->getCompany()->getId() || $account->getBureau()->getId() !== $access->bureau->getId()) {
             throw new NotFoundHttpException('Financial account not found.');
         }
+        if ($account->getSharedBank()) throw new ConflictHttpException('Shared bank opening must be managed as a whole.');
         return $account;
     }
     private function payload(Request $request): array
@@ -62,6 +63,7 @@ final class WorkspaceOpeningCorrections
         $data = $this->payload($request);
         return $this->em->wrapInTransaction(function () use ($user, $access, $data, $id): array {
             $this->em->refresh($user, LockMode::PESSIMISTIC_WRITE);
+            $this->resolver->lockSharedBanks($access);
             $this->em->refresh($access->bureau, LockMode::PESSIMISTIC_WRITE);
             $this->em->refresh($access->membership, LockMode::PESSIMISTIC_WRITE);
             $assignment = $this->em->getRepository(AgencyMembership::class)->findOneBy(['membership' => $access->membership, 'bureau' => $access->bureau]);

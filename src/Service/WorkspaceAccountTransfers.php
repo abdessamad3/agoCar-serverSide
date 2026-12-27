@@ -37,7 +37,7 @@ final class WorkspaceAccountTransfers
     {
         $a=$this->context->selectedAgency($user,$request);$this->authorize($a,true);$d=$this->payload($request);if($d['bankFeeAmount']!=='0.00'&&!$a->allows('expense.record'))throw new AccessDeniedHttpException('Bank fee expense recording permission is required.');
         return $this->em->wrapInTransaction(function()use($user,$a,$d):array{
-            $this->em->refresh($user,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->bureau,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->membership,LockMode::PESSIMISTIC_WRITE);
+            $this->em->refresh($user,LockMode::PESSIMISTIC_WRITE);$this->resolver->lockSharedBanks($a);$this->em->refresh($a->bureau,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->membership,LockMode::PESSIMISTIC_WRITE);
             $assignment=$this->em->getRepository(AgencyMembership::class)->findOneBy(['membership'=>$a->membership,'bureau'=>$a->bureau]);if($assignment)$this->em->refresh($assignment,LockMode::PESSIMISTIC_WRITE);
             $current=$this->resolver->resolve($user,$a->membership->getCompany()->getId(),$a->bureau->getId());$this->authorize($current,true);if($d['bankFeeAmount']!=='0.00'&&!$current->allows('expense.record'))throw new AccessDeniedHttpException('Bank fee expense recording permission is required.');
             $ids=[$d['sourceAccountId'],$d['targetAccountId']];sort($ids);

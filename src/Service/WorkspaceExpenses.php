@@ -16,7 +16,7 @@ final class WorkspaceExpenses
     private function access(Utilisateur $u,Request $r,bool $write): WorkspaceAccess{$a=$this->context->selectedAgency($u,$r);$this->authorize($a,$write);return $a;}
     private function locked(Utilisateur $u,WorkspaceAccess $a): WorkspaceAccess
     {
-        $this->em->refresh($u,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->bureau,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->membership,LockMode::PESSIMISTIC_WRITE);$assignment=$this->em->getRepository(AgencyMembership::class)->findOneBy(['membership'=>$a->membership,'bureau'=>$a->bureau]);if($assignment)$this->em->refresh($assignment,LockMode::PESSIMISTIC_WRITE);$current=$this->resolver->resolve($u,$a->membership->getCompany()->getId(),$a->bureau->getId());$this->authorize($current,true);return $current;
+        $this->em->refresh($u,LockMode::PESSIMISTIC_WRITE);$this->resolver->lockSharedBanks($a);$this->em->refresh($a->bureau,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->membership,LockMode::PESSIMISTIC_WRITE);$assignment=$this->em->getRepository(AgencyMembership::class)->findOneBy(['membership'=>$a->membership,'bureau'=>$a->bureau]);if($assignment)$this->em->refresh($assignment,LockMode::PESSIMISTIC_WRITE);$current=$this->resolver->resolve($u,$a->membership->getCompany()->getId(),$a->bureau->getId());$this->authorize($current,true);return $current;
     }
     private function json(Request $r,array $keys): array
     {
