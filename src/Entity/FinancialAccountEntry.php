@@ -25,6 +25,7 @@ class FinancialAccountEntry
 
     public function __construct(FinancialAccount $account, int $actor)
     {
+        if($account->isArchived())throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('Reactivate the archived account before recording a new movement.');
         $this->account = $account; $this->companyId = $account->getCompanyId(); $this->bureauId = $account->getBureau()->getId();
         $this->amount = $account->getOpeningAmount(); $this->occurredAt = $account->getOpenedAt(); $this->reason = $account->getOpeningReason();
         $this->actorUserId = $actor; $this->recordedAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));

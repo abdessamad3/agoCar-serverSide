@@ -5,7 +5,7 @@ namespace App\Entity;
 
 use Doctrine\ORM\Mapping as ORM;
 
-#[ORM\Entity(readOnly: true)]
+#[ORM\Entity]
 #[ORM\UniqueConstraint(name: 'uniq_financial_account_request', columns: ['bureau_id', 'request_key'])]
 class FinancialAccount
 {
@@ -21,6 +21,8 @@ class FinancialAccount
     #[ORM\Column(length: 1000)] private string $openingReason;
     #[ORM\Column] private int $actorUserId;
     #[ORM\Column(type: 'datetime_immutable')] private \DateTimeImmutable $createdAt;
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)] private ?\DateTimeImmutable $archivedAt = null;
+    #[ORM\Column(options: ['default' => 1])] private int $stateVersion = 1;
 
     public function __construct(Bureau $bureau, int $companyId, int $actor, array $data)
     {
@@ -30,6 +32,14 @@ class FinancialAccount
         $this->createdAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
     }
     public function getId(): ?int { return $this->id; }
+    public function isArchived(): bool {return $this->archivedAt!==null;}
+    public function getArchivedAt(): ?\DateTimeImmutable {return $this->archivedAt;}
+    public function getStateVersion(): int {return $this->stateVersion;}
+    public function recordStateChange(FinancialAccountStateChange $proof): void
+    {
+        if($proof->getId()===null||$proof->getAccountId()!==$this->id||$proof->getSourceVersion()!==$this->stateVersion||($proof->getAction()==='archive')===$this->isArchived())throw new \LogicException('A persisted current account state transition is required.');
+        $this->archivedAt=$proof->getAction()==='archive'?$proof->getRecordedAt():null;++$this->stateVersion;
+    }
     public function getKind(): string { return $this->kind; }
     public function getCompanyId(): int { return $this->companyId; }
     public function getBureau(): Bureau { return $this->bureau; }
@@ -44,7 +54,8 @@ class FinancialAccount
     public function data(): array
     {
         return ['id' => $this->id, 'companyId' => $this->companyId, 'agencyId' => $this->bureau->getId(), 'name' => $this->name,
-            'kind' => $this->kind, 'currency' => 'MAD', 'scope' => 'agency', 'shared' => false, 'version' => 1,
+            'kind' => $this->kind, 'currency' => 'MAD', 'scope' => 'agency', 'shared' => false, 'version' => $this->stateVersion,
+            'status'=>$this->isArchived()?'archived':'active','archivedAt'=>$this->archivedAt?->format(DATE_ATOM),
             'openingAmount' => $this->openingAmount, 'openedAt' => $this->openedAt->format(DATE_ATOM),
             'createdAt' => $this->createdAt->format(DATE_ATOM), 'actorUserId' => $this->actorUserId];
     }

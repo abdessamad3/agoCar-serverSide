@@ -11,7 +11,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 /** Internal integrity check. Callers authorize and lock the account before writes. */
 final class FinancialAccountLedger
 {
-    public function __construct(private EntityManagerInterface $em, private WorkspaceAccountTransferHistory $transfers) {}
+    public function __construct(private EntityManagerInterface $em, private WorkspaceAccountTransferHistory $transfers, private FinancialAccountStateHistory $states) {}
     public function balances(array $accounts, WorkspaceAccess $access, bool $lock=false): array
     {
         if (!$accounts) return [];
@@ -21,6 +21,7 @@ final class FinancialAccountLedger
         if ($lock && !$this->em->getConnection()->isTransactionActive()) throw new \LogicException('Ledger locking requires a transaction.');
         foreach ($accounts as $a) if ($a->getBureau()->getId()!==$access->bureau->getId() || $a->getCompanyId()!==$access->membership->getCompany()->getId()) throw new ConflictHttpException('Financial ledger scope mismatch.');
         $ids=array_map(fn(FinancialAccount $a)=>$a->getId(),$accounts);$db=$this->em->getConnection();
+        $this->states->review($accounts,$access,$lock);
         $this->transfers->review($ids,$access,$lock);
         $sql="SELECT e.account_id, SUM(e.amount) AS balance, COUNT(*) AS entries,
             SUM(CASE WHEN e.kind='opening_balance' AND e.entry_key='opening' THEN 1 ELSE 0 END) AS openings,
@@ -83,6 +84,7 @@ final class FinancialAccountLedger
         foreach($accounts as $a){
             if(!isset($result[$a->getId()]))throw new ConflictHttpException('Financial account opening evidence is missing.');
             if($opening[$a->getId()]!==$a->getOpeningAmount())throw new ConflictHttpException('Financial account opening amount requires review.');
+            if($a->isArchived()&&WorkspacePricingMoney::cents($result[$a->getId()]['recordedBalance'])!==0)throw new ConflictHttpException('Archived account balance requires reconciliation.');
         }
         return $result;
     }

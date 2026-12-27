@@ -111,3 +111,8 @@ One retained transfer links matching outgoing/incoming entries without new renta
 income or customer payment. Both sides reconcile before account reads/spending;
 shared accounts and cross-agency allocation remain pending. Earlier limits refer
 to their original increments.
+
+Increment 2.37 adds [account archive/reactivation](phase-2-account-state.md) for
+reconciled zero-balance accounts, with owner/accountant defaults or explicit
+grants, retained history and active-only receiving/refund options. Archived
+accounts reject new money entries while historical reads/retries remain usable.

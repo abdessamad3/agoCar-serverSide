@@ -95,6 +95,7 @@ final class WorkspaceFinancialAccounts
     public function listing(Utilisateur $user, Request $request): array
     {
         $access = $this->context->selectedAgency($user, $request); $this->authorize($access); $q = $this->query($access);
+        $state=$request->query->getString('status','active');if(!in_array($state,['active','archived','all'],true))throw new BadRequestHttpException('Invalid account status.');if($state!=='all')$q->andWhere($state==='active'?'a.archivedAt IS NULL':'a.archivedAt IS NOT NULL');
         $kind = $request->query->getString('kind');
         if ($kind !== '' && !in_array($kind, ['cash', 'bank'], true)) throw new BadRequestHttpException('Invalid account kind.');
         if ($kind !== '') $q->andWhere('a.kind = :kind')->setParameter('kind', $kind);
@@ -117,7 +118,7 @@ final class WorkspaceFinancialAccounts
     {
         $access = $this->context->selectedAgency($user, $request);
         if (!$access->allows($permission)) throw new AccessDeniedHttpException('Payment recording permission is required.');
-        $q = $this->query($access)->select('a.id', 'a.name', 'a.kind')->orderBy('a.id', 'ASC');
+        $q = $this->query($access)->andWhere('a.archivedAt IS NULL')->select('a.id', 'a.name', 'a.kind')->orderBy('a.id', 'ASC');
         $page = max(1, $request->query->getInt('page', 1)); $limit = min(100, max(1, $request->query->getInt('limit', 20)));
         $total = (int)(clone $q)->select('COUNT(a.id)')->getQuery()->getSingleScalarResult();
         return ['data' => $q->setFirstResult(($page - 1) * $limit)->setMaxResults($limit)->getQuery()->getArrayResult(), 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]];

@@ -1164,4 +1164,18 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         $this->assertSame('10.00',$this->db()->fetchOne('SELECT montant FROM depense'));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement_depense'));$this->assertSame('0.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));
     }
 
+
+    public function testArchivedAccountBlocksNewPaymentAndPositiveCorrectionButRetainsOriginalRetry(): void
+    {
+        $s=$this->preparePaymentVoid();$this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['financial.transfer_record','financial.account_manage_state'])],['id'=>$s['assignment']->getId()]);
+        $this->post('/api/financial-accounts/transfers',['sourceAccountId'=>$s['cash'],'targetAccountId'=>$s['bank'],'amount'=>'1300.00','requestKey'=>'empty-cash-before-archive','transferredAt'=>gmdate('Y-m-d\TH:i:s\Z'),'reason'=>'Actual transfer','confirmedActualTransfer'=>true]);$this->assertResponseIsSuccessful();
+        $this->post('/api/financial-accounts/'.$s['cash'].'/archive',['expectedVersion'=>1,'requestKey'=>'archive-settled-cash','reason'=>'Cash is fully settled']);$this->assertResponseIsSuccessful();
+        $this->pay($s);$this->assertResponseIsSuccessful();$this->assertSame($s['receiptId'],$this->body()['id']);
+        $this->pay($s,['expectedVersion'=>5,'requestKey'=>'new-payment-archived-cash','amount'=>'50.00']);$this->assertResponseStatusCodeSame(409);
+        $this->correctPayment($s,['correctedAmount'=>'400.00']);$this->assertResponseStatusCodeSame(409);
+        $this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_payment_correction'));$this->assertSame('300.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));
+        $this->post('/api/financial-accounts/'.$s['cash'].'/reactivate',['expectedVersion'=>2,'requestKey'=>'reactivate-cash-for-receipts','reason'=>'Cash is available again']);$this->assertResponseIsSuccessful();
+        $this->pay($s,['expectedVersion'=>5,'requestKey'=>'new-payment-archived-cash','amount'=>'50.00']);$this->assertResponseIsSuccessful();$this->assertSame('350.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));
+    }
+
 }
