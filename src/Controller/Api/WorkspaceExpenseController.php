@@ -21,6 +21,12 @@ final class WorkspaceExpenseController extends AbstractController
     public function updateSupplier(int $id,Request $r,WorkspaceSupplierProfiles $s): JsonResponse{return $this->response($s->update($this->getUser(),$r,$id));}
     #[Route('/suppliers/{id}/profile-history',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
     public function supplierProfileHistory(int $id,Request $r,WorkspaceSupplierProfiles $s): JsonResponse{return $this->response($s->history($this->getUser(),$r,$id));}
+    #[Route('/suppliers/{id}/archive',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
+    public function archiveSupplier(int $id,Request $r,WorkspaceSupplierProfiles $s): JsonResponse{return $this->response($s->changeState($this->getUser(),$r,$id,'archive'));}
+    #[Route('/suppliers/{id}/reactivate',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
+    public function reactivateSupplier(int $id,Request $r,WorkspaceSupplierProfiles $s): JsonResponse{return $this->response($s->changeState($this->getUser(),$r,$id,'reactivate'));}
+    #[Route('/suppliers/{id}/state-history',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
+    public function supplierStateHistory(int $id,Request $r,WorkspaceSupplierProfiles $s): JsonResponse{return $this->response($s->stateHistory($this->getUser(),$r,$id));}
     #[Route('',methods:['GET'])]
     public function listing(Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->listing($this->getUser(),$r));}
     #[Route('',methods:['POST'])]

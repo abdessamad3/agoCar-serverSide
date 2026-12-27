@@ -17,7 +17,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
 {
     private const CONVERTED = [
         \App\Controller\Api\SharedBankController::class => ['create', 'provision', 'archive', 'reactivate', 'correctOpening'],
-        \App\Controller\Api\WorkspaceExpenseController::class => ['createSupplier', 'create', 'pay', 'updateSupplier'],
+        \App\Controller\Api\WorkspaceExpenseController::class => ['createSupplier', 'create', 'pay', 'updateSupplier', 'archiveSupplier', 'reactivateSupplier'],
         \App\Controller\Api\FinancialAccountStateController::class => ['archive', 'reactivate'],
         \App\Controller\Api\FinancialOpeningCorrectionController::class => ['record'],
         \App\Controller\Api\ExpenseVatController::class => ['record', 'platformUpdate'],
@@ -46,7 +46,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
     ];
     private const READ_DIRECTORIES = [
         \App\Controller\Api\SharedBankController::class => ['listing', 'show', 'entries', 'access', 'stateHistory', 'openingHistory'],
-        \App\Controller\Api\WorkspaceExpenseController::class => ['suppliers', 'supplierBalance', 'listing', 'read', 'payments', 'supplierProfileHistory'],
+        \App\Controller\Api\WorkspaceExpenseController::class => ['suppliers', 'supplierBalance', 'listing', 'read', 'payments', 'supplierProfileHistory', 'supplierStateHistory'],
         \App\Controller\Api\FinancialAccountStateController::class => ['history'],
         \App\Controller\Api\FinancialOpeningCorrectionController::class => ['history'],
         \App\Controller\Api\ExpenseVatController::class => ['read', 'settings', 'platformRead'],

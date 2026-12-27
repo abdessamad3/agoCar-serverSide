@@ -15,7 +15,8 @@ zero errors/failures/skips. The verified local commit is recorded in
 received this full run after focused/affected verification per increment.
 Previous full baseline: 2.39 / df9a36d, 1464 tests / 9449 assertions, exit 0.
 
-Current batch counter: 0/6 after 2.45. Increment 2.46 will be change 1.
+Current batch counter: 1/6 after completing increment 2.46.
+Last full baseline remains 2.45 / 7e09aad; no full run for 2.46 alone.
 The next full regression is due after six further functional changes, expected
 2.51 if increments 2.46 through 2.51 remain six distinct changes.
 

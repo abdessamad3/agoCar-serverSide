@@ -11,7 +11,7 @@ use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,BadRequest
 
 final class WorkspaceExpenses
 {
-    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private WorkspaceExpenseEvidence $evidence,private FinancialAccountLedger $ledger,private WorkspaceRentalPolicies $policies,private WorkspaceExpenseVat $vat,private ActivityLogService $activity){}
+    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private WorkspaceExpenseEvidence $evidence,private FinancialAccountLedger $ledger,private WorkspaceRentalPolicies $policies,private WorkspaceExpenseVat $vat,private ActivityLogService $activity,private SupplierStateHistory $supplierStates){}
     private function authorize(WorkspaceAccess $a,bool $write): void{if(!$a->allows('report.financial_view')||($write&&!$a->allows('expense.record')))throw new AccessDeniedHttpException('Expense permission is required.');}
     private function access(Utilisateur $u,Request $r,bool $write): WorkspaceAccess{$a=$this->context->selectedAgency($u,$r);$this->authorize($a,$write);return $a;}
     private function locked(Utilisateur $u,WorkspaceAccess $a): WorkspaceAccess
@@ -31,9 +31,9 @@ final class WorkspaceExpenses
     private function supplier(WorkspaceAccess $a,int $id,bool $lock,bool $active=true): Fournisseur
     {
         $filters=$this->em->getFilters();$filtered=$filters->isEnabled('soft_delete');if($filtered&&!$active)$filters->disable('soft_delete');
-        try{$q=$this->em->getRepository(Fournisseur::class)->createQueryBuilder('f')->where('f.id=:id AND f.bureau=:agency')->setParameter('id',$id)->setParameter('agency',$a->bureau)->getQuery();if($lock)$q->setLockMode(LockMode::PESSIMISTIC_WRITE);$f=$q->getOneOrNullResult();if(!$f)throw new NotFoundHttpException('Supplier not found.');if($lock)$this->em->refresh($f,LockMode::PESSIMISTIC_WRITE);if($f->getBureau()?->getId()!==$a->bureau->getId()||($active&&$f->getDeletedAt()!==null))throw new NotFoundHttpException('Supplier not found.');return $f;}finally{if($filtered&&!$active)$filters->enable('soft_delete');}
+        try{$q=$this->em->getRepository(Fournisseur::class)->createQueryBuilder('f')->where('f.id=:id AND f.bureau=:agency')->setParameter('id',$id)->setParameter('agency',$a->bureau)->getQuery();if($lock)$q->setLockMode(LockMode::PESSIMISTIC_WRITE);$f=$q->getOneOrNullResult();if(!$f)throw new NotFoundHttpException('Supplier not found.');if($lock)$this->em->refresh($f,LockMode::PESSIMISTIC_WRITE);if($f->getBureau()?->getId()!==$a->bureau->getId()||($active&&$f->getDeletedAt()!==null))throw new NotFoundHttpException('Supplier not found.');$this->supplierStates->review($f,$a,$lock);return $f;}finally{if($filtered&&!$active)$filters->enable('soft_delete');}
     }
-    private function supplierData(Fournisseur $f): array{return $f->workspaceProfile()+['id'=>$f->getId(),'agencyId'=>$f->getBureau()->getId(),'archived'=>$f->getDeletedAt()!==null,'version'=>$f->getProfileVersion()];}
+    private function supplierData(Fournisseur $f): array{return $f->workspaceProfile()+['id'=>$f->getId(),'agencyId'=>$f->getBureau()->getId(),'archived'=>$f->getDeletedAt()!==null,'version'=>$f->getProfileVersion(),'stateVersion'=>$f->getStateVersion(),'status'=>$f->getDeletedAt()===null?'active':'archived'];}
     public function createSupplier(Utilisateur $u,Request $request): array
     {
         $a=$this->access($u,$request,true);$raw=$this->json($request,array_merge(['requestKey','name','phone','email','address'],array_keys(Fournisseur::EXTRA_PROFILE_LIMITS)));$d=['requestKey'=>$this->key($raw),'name'=>$this->text($raw['name']??null,255),'phone'=>$this->text($raw['phone']??null,30,true),'email'=>$this->text($raw['email']??null,180,true),'address'=>$this->text($raw['address']??null,255,true)];if($d['email']!==null&&!filter_var($d['email'],FILTER_VALIDATE_EMAIL))throw new UnprocessableEntityHttpException('Use a valid supplier email.');foreach(Fournisseur::EXTRA_PROFILE_LIMITS as $field=>$max)$d[$field]=$this->text($raw[$field]??null,$max,true);
@@ -44,7 +44,11 @@ final class WorkspaceExpenses
     }
     public function suppliers(Utilisateur $u,Request $request): array
     {
-        $a=$this->access($u,$request,false);$q=$this->em->getRepository(Fournisseur::class)->createQueryBuilder('f')->where('f.bureau=:agency')->setParameter('agency',$a->bureau);if(($search=trim($request->query->getString('search')))!=='')$q->andWhere('(f.raisonSociale LIKE :s OR f.telephone LIKE :s)')->setParameter('s','%'.$search.'%');$total=(int)(clone $q)->select('COUNT(f.id)')->getQuery()->getSingleScalarResult();$page=max(1,$request->query->getInt('page',1));$limit=min(100,max(1,$request->query->getInt('limit',20)));$rows=$q->orderBy('f.id','ASC')->setFirstResult(($page-1)*$limit)->setMaxResults($limit)->getQuery()->getResult();return ['data'=>array_map(fn(Fournisseur $f)=>$this->supplierData($f),$rows),'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]];
+        $a=$this->access($u,$request,false);$status=$request->query->getString('status','active');if(!in_array($status,['active','archived','all'],true))throw new UnprocessableEntityHttpException('Use active, archived or all supplier status.');
+        $filters=$this->em->getFilters();$filtered=$filters->isEnabled('soft_delete');if($filtered)$filters->disable('soft_delete');
+        try{
+            $q=$this->em->getRepository(Fournisseur::class)->createQueryBuilder('f')->where('f.bureau=:agency')->setParameter('agency',$a->bureau);if($status!=='all')$q->andWhere('f.deletedAt IS '.($status==='active'?'NULL':'NOT NULL'));if(($search=trim($request->query->getString('search')))!=='')$q->andWhere('(f.raisonSociale LIKE :s OR f.telephone LIKE :s)')->setParameter('s','%'.$search.'%');$total=(int)(clone $q)->select('COUNT(f.id)')->getQuery()->getSingleScalarResult();$page=max(1,$request->query->getInt('page',1));$limit=min(100,max(1,$request->query->getInt('limit',20)));$rows=$q->orderBy('f.id','ASC')->setFirstResult(($page-1)*$limit)->setMaxResults($limit)->getQuery()->getResult();return ['data'=>array_map(fn(Fournisseur $f)=>$this->supplierData($f),$rows),'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]];
+        }finally{if($filtered)$filters->enable('soft_delete');}
     }
     public function create(Utilisateur $u,Request $request): array
     {

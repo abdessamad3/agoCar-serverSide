@@ -15,6 +15,13 @@ class Fournisseur
     #[ORM\Column(length:80,nullable:true)] private ?string $workspaceRequestKey=null;
     #[ORM\Column(type:'json',nullable:true)] private ?array $workspaceCreation=null;
     #[ORM\Column(options:['default'=>1])] private int $profileVersion=1;
+    #[ORM\Column(options:['default'=>1])] private int $stateVersion=1;
+    public function getStateVersion(): int{return $this->stateVersion;}
+    public function recordStateChange(SupplierStateChange $proof): void
+    {
+        $d=$proof->data();if($proof->getId()===null||$d['supplierId']!==$this->id||$d['sourceVersion']!==$this->stateVersion||(($this->deletedAt===null)!==($d['action']==='archive')))throw new \LogicException('A persisted current supplier state change is required.');
+        $this->deletedAt=$d['action']==='archive'?$proof->getRecordedAt():null;++$this->stateVersion;
+    }
     public function getProfileVersion(): int{return $this->profileVersion;}
     public function getWorkspaceCreation(): ?array{return $this->workspaceCreation;}
     public const EXTRA_PROFILE_LIMITS=['contactFirstName'=>100,'contactLastName'=>100,'city'=>100,'taxIdentifier'=>20,'bankDetails'=>10000,'notes'=>10000];
