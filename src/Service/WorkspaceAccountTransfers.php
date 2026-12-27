@@ -46,7 +46,7 @@ final class WorkspaceAccountTransfers
             if($existing){$this->em->refresh($existing,LockMode::PESSIMISTIC_WRITE);if($existing->matches($d,$current->membership->getCompany()->getId(),$current->bureau->getId()))return $existing->data();throw new ConflictHttpException('This key identifies a different account transfer.');}
             $source=$byId[$d['sourceAccountId']];$target=$byId[$d['targetAccountId']];$amount=WorkspacePricingMoney::cents($d['amount'],false);$fee=WorkspacePricingMoney::cents($d['bankFeeAmount'],false);$debit=$amount+$fee;
             if($d['transferredAt']<$source->getOpenedAt()||$d['transferredAt']<$target->getOpenedAt())throw new ConflictHttpException('Transfer predates an account opening.');
-            if($debit>WorkspacePricingMoney::MAX||WorkspacePricingMoney::cents($balances[$source->getId()]['recordedBalance'],false)<$debit||WorkspacePricingMoney::cents($balances[$target->getId()]['recordedBalance'],false)>WorkspacePricingMoney::MAX-$amount)throw new ConflictHttpException('Review available funds and destination balance limits.');
+            if($debit>WorkspacePricingMoney::MAX||WorkspacePricingMoney::cents($balances[$source->getId()]['recordedBalance'])<$debit||WorkspacePricingMoney::cents($balances[$target->getId()]['recordedBalance'])>WorkspacePricingMoney::MAX-$amount)throw new ConflictHttpException('Review available funds and destination balance limits.');
             $at=new \DateTimeImmutable('now',new \DateTimeZone('UTC'));$out=FinancialAccountEntry::accountTransfer($source,$user->getId(),$d,false,$at);$in=FinancialAccountEntry::accountTransfer($target,$user->getId(),$d,true,$at);
             $expense=null;$feePayment=null;$feeEntry=null;
             if($fee>0){

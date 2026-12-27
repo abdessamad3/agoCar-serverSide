@@ -36,7 +36,7 @@ final class WorkspaceOpeningCorrections
         if ($account->getSharedBank()) throw new ConflictHttpException('Shared bank opening must be managed as a whole.');
         return $account;
     }
-    private function payload(Request $request): array
+    public function correctionDefinition(Request $request): array
     {
         try { $data = json_decode($request->getContent(), true, 512, JSON_THROW_ON_ERROR); }
         catch (\JsonException) { throw new BadRequestHttpException('Invalid JSON.'); }
@@ -60,7 +60,7 @@ final class WorkspaceOpeningCorrections
     public function record(Utilisateur $user, Request $request, int $id): array
     {
         $access = $this->context->selectedAgency($user, $request); $this->authorize($access, true);
-        $data = $this->payload($request);
+        $data = $this->correctionDefinition($request);
         return $this->em->wrapInTransaction(function () use ($user, $access, $data, $id): array {
             $this->em->refresh($user, LockMode::PESSIMISTIC_WRITE);
             $this->resolver->lockSharedBanks($access);
@@ -83,6 +83,7 @@ final class WorkspaceOpeningCorrections
             if ($data['correctedAt'] < $account->getOpenedAt()) throw new ConflictHttpException('Correction cannot precede account opening.');
             $delta = WorkspacePricingMoney::cents($data['newAmount'], false) - WorkspacePricingMoney::cents($balance['currentOpeningAmount'], false);
             if ($delta === 0) throw new ConflictHttpException('The opening amount is unchanged.');
+            if (abs(WorkspacePricingMoney::cents($balance['recordedBalance']) + $delta) > WorkspacePricingMoney::MAX) throw new ConflictHttpException('Corrected account balance exceeds supported monetary limits.');
             $entry = FinancialAccountEntry::openingCorrection($account, $user->getId(), $data, WorkspacePricingMoney::format($delta));
             $proof = new FinancialOpeningCorrection($account, $entry, $user->getId(), $data, $balance['currentOpeningAmount']);
             $this->em->persist($entry); $this->em->persist($proof); $this->em->flush();

@@ -203,4 +203,16 @@ final class WorkspaceOpeningCorrectionsTest extends ApiTestCase
         $this->assertSame(0, (int)$this->db()->fetchOne('SELECT COUNT(*) FROM depense'));
         $this->assertSame(0, (int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));
     }
+    public function testCorrectionCannotOverflowCurrentOrdinaryAccountBalance(): void
+    {
+        $s=$this->scope();$cash=new FinancialAccount($s['agency'],$s['company']->getId(),$s['user']->getId(),[
+            'requestKey'=>'large-actual-cash-opening','name'=>'Actual cash','kind'=>'cash','openingAmount'=>'99999999.99',
+            'openedAt'=>new \DateTimeImmutable('2026-01-01T00:00:00Z'),'reason'=>'Actual existing cash']);
+        $this->em->persist($cash);$this->em->persist(new FinancialAccountEntry($cash,$s['user']->getId()));$this->em->flush();
+        $this->httpClient->request('POST','/api/financial-accounts/transfers',server:['CONTENT_TYPE'=>'application/json'],content:json_encode([
+            'sourceAccountId'=>$cash->getId(),'targetAccountId'=>$s['account']->getId(),'amount'=>'99997999.99','requestKey'=>'actual-ordinary-bank-deposit',
+            'transferredAt'=>'2026-02-02T00:00:00Z','reason'=>'Actual bank deposit','confirmedActualTransfer'=>true]));
+        $this->assertResponseIsSuccessful();$this->record($s,['newAmount'=>'2001.00']);$this->assertResponseStatusCodeSame(409);
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_opening_correction'));
+    }
 }

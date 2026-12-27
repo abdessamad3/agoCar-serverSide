@@ -71,7 +71,7 @@ final class WorkspaceRentalPayments
             if($total<=$paid)throw new ConflictHttpException('This rental has no remaining principal to collect.');
             if($amount>$total-$paid&&!$d['retainExcessAsCredit'])throw new ConflictHttpException('Explicitly review retaining excess as customer credit.');
             $allocated=min($amount,$total-$paid);$d['allocatedAmount']=WorkspacePricingMoney::format($allocated);
-            if(WorkspacePricingMoney::cents($balance,false)>WorkspacePricingMoney::MAX-$amount)throw new UnprocessableEntityHttpException('Account balance exceeds supported monetary limits.');
+            if(WorkspacePricingMoney::cents($balance)>WorkspacePricingMoney::MAX-$amount)throw new UnprocessableEntityHttpException('Account balance exceeds supported monetary limits.');
             $payment=(new Paiement())->setReservation($r)->setMontant($d['amount'])->setDatePaiement($d['receivedAt'])->setStatut(StatusEnum::PAYEE)->setModePaiement($account->getKind()==='cash'?'especes':'virement')->setNote($d['reason'])->setCreePar($user)->setCreeAu(new \DateTimeImmutable('now',new \DateTimeZone('UTC')));
             $this->em->persist($payment);$this->em->flush();$entry=FinancialAccountEntry::rentalPayment($account,$payment,$user->getId(),$d['reason']);
             $proof=new RentalPaymentReceipt($r,$payment,$entry,$account,$price,$confirmation,$user->getId(),$d,WorkspacePricingMoney::format($total-$paid-$allocated));$this->em->persist($entry);$this->em->persist($proof);

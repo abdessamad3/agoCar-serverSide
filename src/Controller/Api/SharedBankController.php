@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace App\Controller\Api;
 use App\Service\WorkspaceSharedBanks;
 use App\Service\WorkspaceSharedBankState;
+use App\Service\WorkspaceSharedBankOpeningCorrections;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\{JsonResponse,Request};
 use Symfony\Component\Routing\Attribute\Route;
@@ -25,6 +26,10 @@ final class SharedBankController extends AbstractController
     public function reactivate(int $id,Request $r,WorkspaceSharedBankState $s): JsonResponse { return $this->response($s->record($this->getUser(),$r,$id,'reactivate')); }
     #[Route('/api/shared-bank-accounts/{id}/state-history',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
     public function stateHistory(int $id,Request $r,WorkspaceSharedBankState $s): JsonResponse { return $this->response($s->history($this->getUser(),$r,$id)); }
+    #[Route('/api/shared-bank-accounts/{id}/opening-corrections',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
+    public function correctOpening(int $id,Request $r,WorkspaceSharedBankOpeningCorrections $s): JsonResponse { return $this->response($s->record($this->getUser(),$r,$id)); }
+    #[Route('/api/shared-bank-accounts/{id}/opening-corrections',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
+    public function openingHistory(int $id,Request $r,WorkspaceSharedBankOpeningCorrections $s): JsonResponse { return $this->response($s->history($this->getUser(),$r,$id)); }
     #[IsGranted('ROLE_PLATFORM_ADMIN')]
     #[Route('/api/platform/companies/{companyId}/shared-bank-accounts/{bankId}/members/{memberId}',requirements:['companyId'=>'[1-9][0-9]{0,9}','bankId'=>'[1-9][0-9]{0,9}','memberId'=>'[1-9][0-9]{0,9}'],methods:['PUT'])]
     public function provision(int $companyId,int $bankId,int $memberId,Request $r,WorkspaceSharedBanks $s): JsonResponse { return $this->response($s->provision($this->getUser(),$r,$companyId,$bankId,$memberId)); }

@@ -11,7 +11,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 /** Internal integrity check. Callers authorize and lock the account before writes. */
 final class FinancialAccountLedger
 {
-    public function __construct(private EntityManagerInterface $em, private WorkspaceAccountTransferHistory $transfers, private FinancialAccountStateHistory $states, private WorkspaceExpenseEvidence $expenses, private FinancialOpeningHistory $openingHistory, private SharedBankStateHistory $sharedStates) {}
+    public function __construct(private EntityManagerInterface $em, private WorkspaceAccountTransferHistory $transfers, private FinancialAccountStateHistory $states, private WorkspaceExpenseEvidence $expenses, private FinancialOpeningHistory $openingHistory, private SharedBankStateHistory $sharedStates, private SharedBankOpeningHistory $sharedOpenings) {}
     public function balances(array $accounts, WorkspaceAccess $access, bool $lock=false): array
     {
         $result=$this->localBalances($accounts,$access,$lock);
@@ -44,6 +44,7 @@ final class FinancialAccountLedger
         if($lock)$this->em->refresh($bank,\Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
         if($bank->getCompany()->getId()!==$access->membership->getCompany()->getId())throw new ConflictHttpException('Shared bank company mismatch.');
         $state=$this->sharedStates->review($bank,$lock);
+        $opening=$this->sharedOpenings->review($bank,$lock);
         $filters=$this->em->getFilters();$filtered=$filters->isEnabled('soft_delete');if($filtered)$filters->disable('soft_delete');
         try{$query=$this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->select('a','b')->innerJoin('a.bureau','b')->where('a.sharedBank=:bank')->setParameter('bank',$bank)->orderBy('a.id','ASC')->getQuery();if($lock)$query->setLockMode(\Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);$accounts=$query->getResult();}finally{if($filtered)$filters->enable('soft_delete');}
         $definition=$bank->definition();$expected=$definition['agencyIds'];$actual=[];$total=0;$entries=0;
@@ -55,7 +56,7 @@ final class FinancialAccountLedger
         }
         sort($actual);if($actual!==$expected)throw new ConflictHttpException('Shared bank agency links require reconciliation.');
         if($state['status']==='archived'&&$total!==0)throw new ConflictHttpException('Archived shared bank balance requires reconciliation.');
-        return ['recordedBankBalance'=>WorkspacePricingMoney::format($total),'entryCount'=>$entries,'agencyIds'=>$expected]+$state;
+        return ['recordedBankBalance'=>WorkspacePricingMoney::format($total),'entryCount'=>$entries,'agencyIds'=>$expected]+$state+$opening;
     }
 
     private function localBalances(array $accounts, WorkspaceAccess $access, bool $lock=false, bool $sharedStateReviewed=false): array
@@ -67,7 +68,7 @@ final class FinancialAccountLedger
         if ($lock && !$this->em->getConnection()->isTransactionActive()) throw new \LogicException('Ledger locking requires a transaction.');
         foreach ($accounts as $a) if ($a->getBureau()->getId()!==$access->bureau->getId() || $a->getCompanyId()!==$access->membership->getCompany()->getId()) throw new ConflictHttpException('Financial ledger scope mismatch.');
         foreach($accounts as $a)if($bank=$a->getSharedBank()){
-            if(!$sharedStateReviewed)$this->sharedStates->review($bank,$lock);
+            if(!$sharedStateReviewed){$this->sharedStates->review($bank,$lock);$this->sharedOpenings->review($bank,$lock);}
             $d=$bank->definition();$expected=$a->getBureau()->getId()===$d['openingAgencyId']?$d['openingAmount']:'0.00';
             if($bank->getCompany()->getId()!==$a->getCompanyId()||!in_array($a->getBureau()->getId(),$d['agencyIds'],true)||$a->getKind()!=='bank'||$a->getOpeningAmount()!==$expected||$a->getOpenedAt()->format(DATE_ATOM)!==$d['openedAt'])throw new ConflictHttpException('Shared bank channel scope requires reconciliation.');
         }

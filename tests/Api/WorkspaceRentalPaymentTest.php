@@ -431,6 +431,13 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         return array_replace(['expectedVersion'=>7,'feeDecisionId'=>$s['feeDecisionId'],'requestKey'=>'fee-collection-0001','accountId'=>$s['cash'],'amount'=>'100.00','receivedAt'=>$s['feeReceivedAt'],'reason'=>'Actual approved fee payment received'],$extra);
     }
     private function collectFee(array $s,array $extra=[]): void{$this->post('/api/reservation/'.$s['r']->getId().'/cancellation-fee-payments',$this->feeCollectionPayload($s,$extra));}
+    public function testActualFeeCollectionCanPartlyRestoreNegativeAccountAfterOpeningCorrection(): void
+    {
+        $s=$this->prepareFeeCollection();$this->db()->update('agency_membership',['allowed_permissions'=>'["financial.account_correct_opening"]'],['id'=>$s['assignment']->getId()]);
+        $this->post('/api/financial-accounts/transfers',['sourceAccountId'=>$s['bank'],'targetAccountId'=>$s['cash'],'amount'=>'3000.00','requestKey'=>'actual-bank-funds-moved-out','transferredAt'=>'2026-02-01T00:00:00Z','reason'=>'Actual funds transfer','confirmedActualTransfer'=>true]);$this->assertResponseIsSuccessful();
+        $this->post('/api/financial-accounts/'.$s['bank'].'/opening-corrections',['expectedVersion'=>1,'requestKey'=>'correct-negative-fee-bank-opening','newAmount'=>'2800.00','correctedAt'=>'2026-02-02T00:00:00Z','reason'=>'Original bank opening error']);$this->assertResponseIsSuccessful();
+        $this->collectFee($s,['accountId'=>$s['bank']]);$this->assertResponseIsSuccessful();$this->assertSame('100.00',$this->body()['outstandingAfterCollection']);$this->httpClient->request('GET','/api/financial-accounts/'.$s['bank']);$this->assertResponseIsSuccessful();$this->assertSame('-100.00',$this->body()['recordedBalance']);
+    }
     public function testFeeCollectionsReduceDebtAcrossCashAndBankWithoutNewIncomeOrRentalPrincipal(): void
     {
         $s=$this->prepareFeeCollection();$this->collectFee($s);$this->assertResponseIsSuccessful();$first=$this->body();$this->assertSame('100.00',$first['outstandingAfterCollection']);$this->assertSame('0.00',$first['newFeeIncome']);
