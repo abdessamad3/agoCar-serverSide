@@ -47,15 +47,18 @@ final class WorkspaceExpenseVat
     }
     private function source(WorkspaceAccess $a,int $id,bool $lock): Depense
     {
-        $q=$this->em->getRepository(Depense::class)->createQueryBuilder('e')->where('e.id=:id AND e.bureau=:agency AND e.deletedAt IS NULL')->setParameter('id',$id)->setParameter('agency',$a->bureau)->getQuery();if($lock)$q->setLockMode(LockMode::PESSIMISTIC_WRITE);
+        $filters=$this->em->getFilters();$filtered=$filters->isEnabled('soft_delete');if(!$lock&&$filtered)$filters->disable('soft_delete');
+        try{
+        $q=$this->em->getRepository(Depense::class)->createQueryBuilder('e')->where('e.id=:id AND e.bureau=:agency')->setParameter('id',$id)->setParameter('agency',$a->bureau);if($lock)$q->andWhere('e.deletedAt IS NULL');$q=$q->getQuery();if($lock)$q->setLockMode(LockMode::PESSIMISTIC_WRITE);
         $e=$q->getOneOrNullResult();if(!$e)throw new NotFoundHttpException('Expense not found.');if($lock)$this->em->refresh($e,LockMode::PESSIMISTIC_WRITE);
-        if($e->getBureau()?->getId()!==$a->bureau->getId()||$e->getDeletedAt()!==null)throw new NotFoundHttpException('Expense not found.');
+        if($e->getBureau()?->getId()!==$a->bureau->getId()||($lock&&$e->getDeletedAt()!==null))throw new NotFoundHttpException('Expense not found.');
         $gross=WorkspacePricingMoney::cents($e->getMontant(),false);if($gross<=0)throw new ConflictHttpException('Review the recorded expense amount.');
         if($e->getVoiture()){$vehicleCompany=$this->em->getConnection()->fetchOne('SELECT b.company_id FROM voiture v JOIN bureau b ON b.id=v.bureau_id WHERE v.id=?'.($lock?' FOR UPDATE':''),[$e->getVoiture()->getId()]);if((int)$vehicleCompany!==$a->membership->getCompany()->getId())throw new ConflictHttpException('Review the expense vehicle scope.');}
         // Preserve the underlying fee proof; tax classification cannot cover a broken cash record.
         $rows=$this->em->getConnection()->fetchAllAssociative('SELECT source_account_id,target_account_id FROM financial_account_transfer WHERE bank_fee_expense_id=?'.($lock?' FOR UPDATE':''),[$id]);
         if($rows){$ids=array_unique([...array_column($rows,'source_account_id'),...array_column($rows,'target_account_id')]);$accounts=$this->em->getRepository(FinancialAccount::class)->findBy(['id'=>$ids]);foreach($accounts as $account)if($lock)$this->em->refresh($account,LockMode::PESSIMISTIC_WRITE);$this->ledger->balances($accounts,$a,$lock);}
         return $e;
+        }finally{if(!$lock&&$filtered)$filters->enable('soft_delete');}
     }
     private function history(WorkspaceAccess $a,Depense $expense,bool $lock): array
     {
@@ -64,6 +67,17 @@ final class WorkspaceExpenseVat
         if($rows&&end($rows)['gross_amount']!==$expense->getMontant())throw new ConflictHttpException('Expense amount changed; reconcile retained VAT before classification.');return $rows;
     }
     public function settings(Utilisateur $user,Request $request): array{$a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);return $this->policy($a->membership->getCompany(),false)[1];}
+    /** Internal cost-only batch over caller-reconciled expenses; no rate or cash is inferred. */
+    public function costBreakdowns(WorkspaceAccess $a,array $expenses): array
+    {
+        $this->authorize($a,false);if(!$this->em->getConnection()->isTransactionActive())throw new \LogicException('VAT cost batches require a consistent transaction.');$result=[];
+        foreach(array_chunk($expenses,400) as $chunk){$gross=[];$versions=[];$latest=[];
+            foreach($chunk as $e){if($e->getBureau()?->getId()!==$a->bureau->getId())throw new ConflictHttpException('Expense VAT batch scope mismatch.');$amount=WorkspacePricingMoney::cents($e->getMontant());if($amount<=0)throw new ConflictHttpException('Review the expense amount.');$gross[$e->getId()]=$e->getMontant();$versions[$e->getId()]=0;$result[$e->getId()]=['operatingCost'=>$e->getMontant(),'recoverableVatAmount'=>'0.00'];}
+            $rows=$this->em->getConnection()->fetchAllAssociative('SELECT * FROM expense_vat_assessment WHERE expense_id IN (?) ORDER BY expense_id,version',[array_keys($gross)],[\Doctrine\DBAL\ArrayParameterType::INTEGER]);
+            foreach($rows as $r){$id=(int)$r['expense_id'];$total=WorkspacePricingMoney::cents($r['gross_amount']);$vat=WorkspacePricingMoney::cents($r['vat_amount']);if((int)$r['company_id']!==$a->membership->getCompany()->getId()||(int)$r['bureau_id']!==$a->bureau->getId()||(int)$r['version']!==++$versions[$id]||(int)$r['policy_version']<1||!in_array((int)$r['recoverable'],[0,1],true)||$total<=0||$vat<0||$vat>$total)throw new ConflictHttpException('Expense VAT history requires reconciliation.');$latest[$id]=$r['gross_amount'];$result[$id]=['operatingCost'=>WorkspacePricingMoney::format((bool)$r['recoverable']?$total-$vat:$total),'recoverableVatAmount'=>(bool)$r['recoverable']?$r['vat_amount']:'0.00'];}
+            foreach($latest as $id=>$amount)if($amount!==$gross[$id])throw new ConflictHttpException('Expense amount changed; reconcile retained VAT.');
+        }return $result;
+    }
     public function read(Utilisateur $user,Request $request,int $id): array
     {
         $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);

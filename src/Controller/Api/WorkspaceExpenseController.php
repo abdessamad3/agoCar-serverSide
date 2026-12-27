@@ -1,0 +1,29 @@
+<?php
+declare(strict_types=1);
+namespace App\Controller\Api;
+use App\Service\WorkspaceExpenses;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\{JsonResponse,Request};
+use Symfony\Component\Routing\Attribute\Route;
+
+#[Route('/api/expenses')]
+final class WorkspaceExpenseController extends AbstractController
+{
+    private function response(array $data): JsonResponse{$r=$this->json($data);$r->headers->set('Cache-Control','private, no-store');return $r;}
+    #[Route('/suppliers',methods:['GET'])]
+    public function suppliers(Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->suppliers($this->getUser(),$r));}
+    #[Route('/suppliers',methods:['POST'])]
+    public function createSupplier(Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->createSupplier($this->getUser(),$r));}
+    #[Route('/suppliers/{id}',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
+    public function supplierBalance(int $id,Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->supplierBalance($this->getUser(),$r,$id));}
+    #[Route('',methods:['GET'])]
+    public function listing(Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->listing($this->getUser(),$r));}
+    #[Route('',methods:['POST'])]
+    public function create(Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->create($this->getUser(),$r));}
+    #[Route('/{id}',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
+    public function read(int $id,Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->read($this->getUser(),$r,$id));}
+    #[Route('/{id}/payments',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
+    public function pay(int $id,Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->pay($this->getUser(),$r,$id));}
+    #[Route('/{id}/payments',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
+    public function payments(int $id,Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->payments($this->getUser(),$r,$id));}
+}

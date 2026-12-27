@@ -21,6 +21,7 @@ interoperability fixture now grants its manager transfer authority explicitly.
 | 170 — actual transfer | Atomic paired entries, same-agency account access, no new income, actual confirmation, exact retries; owner/accountant defaults corrected here | Same-company transfers involving other permitted agencies/shared accounts |
 | 171 — actual bank fees | 2.35: optional actual bankFeeAmount, zero default, one linked paid expense/payment and source debit. 2.36: documented expense VAT classification and current cost breakdown, nonrecoverable default | Overall expense/tax report integration remains pending |
 | 172 — account archive/reactivation | 2.37: zero reconciled balance/no future pending movement, owner/accountant defaults or explicit grant, retained state history and reactivation; archived accounts reject new entries | Future pending-money modules must integrate account-specific pending checks before cutover |
+| 173 — supplier expense balance | 2.38: scoped supplier/expense definitions, gross/paid/remaining balance and actual partial/full payments without a second cost; optional due dates and retained evidence | Specialized expense-source conversion, supplier profile/lifecycle controls, attachments and expense/payment corrections/refunds |
 | 174 — shared company bank account | Current accounts remain agency-owned | Multi-agency association, full-account authority versus agency movement visibility, consistent API/report/export scope |
 
 An automatically offered reversal of an erroneous transfer was a subsequent

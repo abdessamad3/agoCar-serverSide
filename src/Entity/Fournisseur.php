@@ -6,8 +6,18 @@ use App\Repository\FournisseurRepository;
 use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: FournisseurRepository::class)]
+#[ORM\UniqueConstraint(name:'uniq_supplier_workspace_request',columns:['bureau_id','workspace_request_key'])]
 class Fournisseur
 {
+    #[ORM\ManyToOne(targetEntity:Bureau::class)]
+    #[ORM\JoinColumn(nullable:true,onDelete:'RESTRICT')]
+    private ?Bureau $bureau=null;
+    #[ORM\Column(length:80,nullable:true)] private ?string $workspaceRequestKey=null;
+    #[ORM\Column(type:'json',nullable:true)] private ?array $workspaceCreation=null;
+    public function getBureau(): ?Bureau{return $this->bureau;}
+    public function setBureau(?Bureau $bureau): static{$this->bureau=$bureau;return $this;}
+    public function registerWorkspace(string $key,array $data): void{if($this->workspaceRequestKey!==null)throw new \LogicException('Supplier creation evidence is retained.');$this->workspaceRequestKey=$key;$this->workspaceCreation=$data;}
+    public function matchesWorkspaceCreation(array $data): bool{$stored=$this->workspaceCreation;if($stored===null)return false;ksort($stored);ksort($data);return $stored===$data;}
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]

@@ -32,7 +32,7 @@ final class SetupClientCommandTest extends KernelTestCase
 
         $this->db->executeStatement('SET FOREIGN_KEY_CHECKS=0');
         try {
-            foreach (['paiement_depense', 'depense', 'expense_vat_assessment', 'company_vat_policy', 'financial_account_state_change', 'financial_account_transfer', 'rental_payment_correction', 'rental_payment_void', 'credit_refund_receipt_access', 'customer_credit_refund', 'customer_credit_restoration', 'customer_credit_use', 'customer_credit', 'cancellation_fee_payment', 'refund_receipt_access', 'rental_refund', 'rental_payment_receipt', 'financial_account_entry', 'financial_account', 'rental_cancellation_fee_decision', 'rental_cancellation', 'rental_agreement_revision', 'rental_confirmation', 'rental_follow_up', 'rental_price_acceptance', 'rental_policy_change', 'agency_rental_policy', 'rental_policy', 'workspace_access_change', 'agency_membership', 'company_membership', 'utilisateur', 'bureau', 'company', 'parametres', 'conditions_contrat'] as $t) {
+            foreach (['paiement_depense', 'depense', 'expense_vat_assessment', 'company_vat_policy', 'fournisseur', 'expense_payment_receipt', 'workspace_expense_record', 'financial_account_state_change', 'financial_account_transfer', 'rental_payment_correction', 'rental_payment_void', 'credit_refund_receipt_access', 'customer_credit_refund', 'customer_credit_restoration', 'customer_credit_use', 'customer_credit', 'cancellation_fee_payment', 'refund_receipt_access', 'rental_refund', 'rental_payment_receipt', 'financial_account_entry', 'financial_account', 'rental_cancellation_fee_decision', 'rental_cancellation', 'rental_agreement_revision', 'rental_confirmation', 'rental_follow_up', 'rental_price_acceptance', 'rental_policy_change', 'agency_rental_policy', 'rental_policy', 'workspace_access_change', 'agency_membership', 'company_membership', 'utilisateur', 'bureau', 'company', 'parametres', 'conditions_contrat'] as $t) {
                 $this->db->executeStatement("TRUNCATE TABLE `$t`");
             }
             $this->db->executeStatement('INSERT INTO workspace_mode_state (id, enabled, activated_at) VALUES (1, 0, NULL) ON DUPLICATE KEY UPDATE enabled = 0, activated_at = NULL');
@@ -169,4 +169,11 @@ final class SetupClientCommandTest extends KernelTestCase
         $this->assertSame(1, (int) $this->db->fetchOne('SELECT id FROM conditions_contrat'));
         $this->assertSame(1, (int) $this->db->fetchOne('SELECT COUNT(*) FROM conditions_contrat'));
     }
+
+    public function testScopedSupplierAlonePreventsLegacyReset(): void
+    {
+        $tester=new CommandTester($this->makeCommand());$exit=$tester->execute(['--admin-email'=>'supplier-admin@test.local','--admin-password'=>'Password123','--force'=>true],['interactive'=>false]);$this->assertSame(Command::SUCCESS,$exit);$bureau=(int)$this->db->fetchOne('SELECT id FROM bureau LIMIT 1');$this->db->insert('fournisseur',['raison_sociale'=>'Scoped supplier','bureau_id'=>$bureau,'cree_au'=>gmdate('Y-m-d H:i:s')]);
+        $next=new CommandTester($this->makeCommand());$exit=$next->execute(['--admin-email'=>'replacement@test.local','--admin-password'=>'Password123','--force'=>true],['interactive'=>false]);$this->assertSame(Command::FAILURE,$exit);$this->assertSame(1,(int)$this->db->fetchOne('SELECT COUNT(*) FROM fournisseur WHERE bureau_id=?',[$bureau]));$this->assertSame(1,(int)$this->db->fetchOne("SELECT COUNT(*) FROM utilisateur WHERE email='supplier-admin@test.local'"));
+    }
+
 }

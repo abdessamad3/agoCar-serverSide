@@ -16,6 +16,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
 {
     private const CONVERTED = [
+        \App\Controller\Api\WorkspaceExpenseController::class => ['createSupplier', 'create', 'pay'],
         \App\Controller\Api\FinancialAccountStateController::class => ['archive', 'reactivate'],
         \App\Controller\Api\ExpenseVatController::class => ['record', 'platformUpdate'],
         \App\Controller\Api\RentalPaymentCorrectionController::class => ['record'],
@@ -42,6 +43,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
         \App\Controller\Api\ErrorLogController::class => ['reportClientError'],
     ];
     private const READ_DIRECTORIES = [
+        \App\Controller\Api\WorkspaceExpenseController::class => ['suppliers', 'supplierBalance', 'listing', 'read', 'payments'],
         \App\Controller\Api\FinancialAccountStateController::class => ['history'],
         \App\Controller\Api\ExpenseVatController::class => ['read', 'settings', 'platformRead'],
         \App\Controller\Api\RentalPaymentCorrectionController::class => ['listing'],

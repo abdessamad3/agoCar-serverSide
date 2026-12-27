@@ -69,6 +69,11 @@ class FinancialAccountEntry
         $entry->occurredAt=$data['transferredAt'];$entry->recordedAt=$recordedAt;$entry->reason=$data['reason'];return $entry;
     }
     public function getId(): ?int { return $this->id; }
+    public static function expensePayment(FinancialAccount $account,PaiementDepense $payment,int $actor,string $reason): self
+    {
+        if($payment->getId()===null||\App\Service\WorkspacePricingMoney::cents($payment->getMontant(),false)<=0)throw new \LogicException('A persisted positive expense payment is required.');
+        $entry=new self($account,$actor);$entry->entryKey='expense-payment:'.$payment->getId();$entry->kind='expense_payment';$entry->amount=\App\Service\WorkspacePricingMoney::format(-\App\Service\WorkspacePricingMoney::cents($payment->getMontant(),false));$entry->occurredAt=$payment->getDatePaiement();$entry->recordedAt=$payment->getCreeAu();$entry->reason=$reason;return $entry;
+    }
     public static function transferBankFee(FinancialAccount $account,int $actor,array $data,\DateTimeImmutable $recordedAt): self
     {
         $fee=\App\Service\WorkspacePricingMoney::cents($data['bankFeeAmount'],false);if($fee<=0)throw new \LogicException('A positive actual bank fee is required.');
