@@ -17,16 +17,32 @@ class Fournisseur
     #[ORM\Column(options:['default'=>1])] private int $profileVersion=1;
     public function getProfileVersion(): int{return $this->profileVersion;}
     public function getWorkspaceCreation(): ?array{return $this->workspaceCreation;}
-    public function workspaceProfile(): array{return ['name'=>$this->raisonSociale,'phone'=>$this->telephone,'email'=>$this->email,'address'=>$this->adresse];}
+    public const EXTRA_PROFILE_LIMITS=['contactFirstName'=>100,'contactLastName'=>100,'city'=>100,'taxIdentifier'=>20,'bankDetails'=>10000,'notes'=>10000];
+    public function workspaceProfile(): array{return ['name'=>$this->raisonSociale,'phone'=>$this->telephone,'email'=>$this->email,'address'=>$this->adresse,'contactFirstName'=>$this->prenom,'contactLastName'=>$this->nom,'city'=>$this->ville,'taxIdentifier'=>$this->ice,'bankDetails'=>$this->infoBancaire,'notes'=>$this->notes];}
+    /** Expand older four-contact evidence without rewriting its stored JSON. */
+    public static function normalizeWorkspaceProfile(array $profile): array
+    {
+        $base=['name'=>null,'phone'=>null,'email'=>null,'address'=>null];$defaults=$base+array_fill_keys(array_keys(self::EXTRA_PROFILE_LIMITS),null);
+        if(array_diff(array_keys($base),array_keys($profile))||array_diff(array_keys($profile),array_keys($defaults)))throw new \UnexpectedValueException('Unsupported supplier profile evidence.');
+        return array_replace($defaults,$profile);
+    }
+    public function applyExtraWorkspaceProfile(array $profile): static
+    {
+        return $this->setPrenom($profile['contactFirstName'])->setNom($profile['contactLastName'])->setVille($profile['city'])->setIce($profile['taxIdentifier'])->setInfoBancaire($profile['bankDetails'])->setNotes($profile['notes']);
+    }
     public function recordProfileChange(SupplierProfileChange $proof): void
     {
         $d=$proof->data();if($proof->getId()===null||$d['supplierId']!==$this->id||$d['sourceVersion']!==$this->profileVersion||$d['before']!==$this->workspaceProfile())throw new \LogicException('A persisted current supplier profile change is required.');
-        $this->setRaisonSociale($d['after']['name'])->setTelephone($d['after']['phone'])->setEmail($d['after']['email'])->setAdresse($d['after']['address'])->setEditAu($proof->getRecordedAt());++$this->profileVersion;
+        $this->setRaisonSociale($d['after']['name'])->setTelephone($d['after']['phone'])->setEmail($d['after']['email'])->setAdresse($d['after']['address'])->setEditAu($proof->getRecordedAt())->applyExtraWorkspaceProfile($d['after']);++$this->profileVersion;
     }
     public function getBureau(): ?Bureau{return $this->bureau;}
     public function setBureau(?Bureau $bureau): static{$this->bureau=$bureau;return $this;}
     public function registerWorkspace(string $key,array $data): void{if($this->workspaceRequestKey!==null)throw new \LogicException('Supplier creation evidence is retained.');$this->workspaceRequestKey=$key;$this->workspaceCreation=$data;}
-    public function matchesWorkspaceCreation(array $data): bool{$stored=$this->workspaceCreation;if($stored===null)return false;ksort($stored);ksort($data);return $stored===$data;}
+    public function matchesWorkspaceCreation(array $data): bool
+    {
+        $stored=$this->workspaceCreation;if($stored===null||($stored['requestKey']??null)!==($data['requestKey']??null))return false;unset($stored['requestKey'],$data['requestKey']);
+        try{return self::normalizeWorkspaceProfile($stored)===self::normalizeWorkspaceProfile($data);}catch(\UnexpectedValueException){return false;}
+    }
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]

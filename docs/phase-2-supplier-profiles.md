@@ -59,7 +59,10 @@ DB/schema/public PHP/private document preflights passed. Development migration
 (3 SQL), mapping/schema validation and container lint passed. This is functional change 5/6 after the last full backend
 baseline (2.39 / df9a36d, 1464 tests / 9449 assertions). No full backend run here.
 
-Frontend integration, supplier lifecycle actions, legacy adoption, additional V1
-supplier fields, attachments, specialized expense sources, expense/payment
+Frontend integration, supplier lifecycle actions, legacy adoption, attachments, specialized expense sources, expense/payment
 corrections/refunds and broader reports remain pending. No V3 requirement change,
 remote push, PR or deployment is included.
+
+Increment 2.45 extends these same scoped profiles with the retained V1 contact
+names, city, ICE, bank details and notes. See `phase-2-supplier-extra-fields.md`
+for the complete replacement payload and compatibility with old evidence.

@@ -87,4 +87,23 @@ final class WorkspaceSupplierProfilesTest extends ApiTestCase
     }
     public static function committedChanges(): iterable{foreach(['retry','stale','revocation','scope'] as $kind)yield [$kind];}
 
+    public function testExtendedSupplierFieldsAreCreatedEditedClearedAndRetainedWithoutMoney(): void
+    {
+        $s=$this->scope();$extra=['contactFirstName'=>'Amine','contactLastName'=>'Bennani','city'=>'Casablanca','taxIdentifier'=>'001234567890123','bankDetails'=>'Bank details entered manually','notes'=>'Call before delivery'];$creation=array_replace($s['creation'],$extra,['requestKey'=>'supplier-with-extra-fields']);$this->send('POST','/api/expenses/suppliers',$creation);$this->assertResponseIsSuccessful();$id=$this->body()['id'];foreach($extra as $key=>$value)$this->assertSame($value,$this->body()[$key]);
+        $local=array_replace($s,['id'=>$id]);$changed=array_replace($extra,['city'=>'Rabat','notes'=>'New contact instructions']);$this->edit($local,$changed);$this->assertResponseIsSuccessful();$first=$this->body();$this->assertSame($extra['city'],$first['before']['city']);$this->assertSame('Rabat',$first['after']['city']);$this->assertSame($extra['bankDetails'],$first['after']['bankDetails']);
+        $this->send('POST','/api/expenses/suppliers',$creation);$this->assertResponseIsSuccessful();$this->assertSame($id,$this->body()['id']);$this->assertSame('Rabat',$this->body()['city']);$this->assertSame(2,$this->body()['version']);
+        $this->edit($local,['expectedVersion'=>2,'requestKey'=>'clear-extra-fields']);$this->assertResponseIsSuccessful();foreach($extra as $key=>$value)$this->assertNull($this->body()['after'][$key]);$this->edit($local,$changed);$this->assertResponseIsSuccessful();$this->assertSame($first,$this->body());$this->history($local);$this->assertResponseIsSuccessful();$this->assertSame(3,$this->body()['version']);$this->assertSame(2,$this->body()['meta']['total']);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM depense'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));
+    }
+    public function testOlderFourFieldEvidenceAndRetrySurviveExtendedProfiles(): void
+    {
+        $s=$this->scope();$this->edit($s);$this->assertResponseIsSuccessful();$proof=$this->body();$id=$proof['id'];$keys=array_flip(['name','phone','email','address']);$before=array_intersect_key($proof['before'],$keys);$after=array_intersect_key($proof['after'],$keys);$creation=array_intersect_key($s['creation'],$keys+['requestKey'=>true]);$this->db()->update('fournisseur',['workspace_creation'=>json_encode($creation)],['id'=>$s['id']]);$this->db()->update('supplier_profile_change',['before_profile'=>json_encode(array_reverse($before,true)),'after_profile'=>json_encode(array_reverse($after,true))],['id'=>$id]);$raw=$this->db()->fetchAssociative('SELECT before_profile,after_profile FROM supplier_profile_change WHERE id=?',[$id]);
+        $this->history($s);$this->assertResponseIsSuccessful();$this->assertNull($this->body()['profile']['city']);$this->edit($s,['expectedVersion'=>2,'requestKey'=>'extended-after-old-proof','city'=>'Fes']);$this->assertResponseIsSuccessful();$this->edit($s);$this->assertResponseIsSuccessful();$this->assertSame($id,$this->body()['id']);$this->assertSame(array_reverse($after,true),$this->body()['after']);$this->send('POST','/api/expenses/suppliers',$s['creation']);$this->assertResponseIsSuccessful();$this->assertSame('Fes',$this->body()['city']);$this->assertSame($raw,$this->db()->fetchAssociative('SELECT before_profile,after_profile FROM supplier_profile_change WHERE id=?',[$id]));
+    }
+    #[DataProvider('invalidExtraFields')]
+    public function testExtraFieldsValidateBeforeCreateOrEdit(string $field,mixed $value): void
+    {
+        $s=$this->scope();$this->edit($s,[$field=>$value]);$this->assertResponseStatusCodeSame(422);$this->send('POST','/api/expenses/suppliers',array_replace($s['creation'],['requestKey'=>'invalid-extra-create',$field=>$value]));$this->assertResponseStatusCodeSame(422);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM fournisseur'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM supplier_profile_change'));
+    }
+    public static function invalidExtraFields(): iterable{foreach(\App\Entity\Fournisseur::EXTRA_PROFILE_LIMITS as $key=>$max){yield [$key,str_repeat('x',$max+1)];yield [$key,123];yield [$key,' '];}}
+
 }

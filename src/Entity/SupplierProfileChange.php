@@ -26,6 +26,6 @@ class SupplierProfileChange
     }
     public function getId(): ?int{return $this->id;}
     public function getRecordedAt(): \DateTimeImmutable{return $this->recordedAt;}
-    public function matches(int $supplierId,array $data,array $after): bool{return $this->supplier->getId()===$supplierId&&$this->sourceVersion===$data['expectedVersion']&&$this->requestKey===$data['requestKey']&&$this->reason===$data['reason']&&$this->afterProfile===$after;}
+    public function matches(int $supplierId,array $data,array $after): bool{return $this->supplier->getId()===$supplierId&&$this->sourceVersion===$data['expectedVersion']&&$this->requestKey===$data['requestKey']&&$this->reason===$data['reason']&&Fournisseur::normalizeWorkspaceProfile($this->afterProfile)===$after;}
     public function data(): array{return ['id'=>$this->id,'supplierId'=>$this->supplier->getId(),'companyId'=>$this->companyId,'agencyId'=>$this->bureauId,'actorUserId'=>$this->actorUserId,'sourceVersion'=>$this->sourceVersion,'requestVersion'=>$this->sourceVersion+1,'before'=>$this->beforeProfile,'after'=>$this->afterProfile,'reason'=>$this->reason,'recordedAt'=>$this->recordedAt->format(DATE_ATOM)];}
 }
