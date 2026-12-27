@@ -8,6 +8,8 @@ namespace App\Security\Workspace;
 final class PermissionCatalog
 {
     private const DEFAULTS = [
+        'expense.attachment_view' => [],
+        'expense.attachment_upload' => [],
         'supplier.state_manage' => [],
         'supplier.profile_manage' => [],
         'financial.account_correct_opening' => [],

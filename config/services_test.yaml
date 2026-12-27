@@ -1,2 +1,3 @@
 parameters:
     customer_document_storage: '%kernel.project_dir%/var/test-customer-documents'
+    expense_attachment_storage: '%kernel.project_dir%/var/test-expense-attachments'

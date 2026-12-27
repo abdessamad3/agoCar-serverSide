@@ -4,6 +4,8 @@
 # Put parameters here that don't need to change on each machine where the app is deployed
 # https://symfony.com/doc/current/best_practices.html#use-parameters-for-application-configuration
 parameters:
+    expense_attachment_storage_default: '%kernel.project_dir%/var/private/expense-attachments'
+    expense_attachment_storage: '%env(default:expense_attachment_storage_default:EXPENSE_ATTACHMENT_STORAGE)%'
     customer_document_storage_default: '%kernel.project_dir%/var/private/client-documents'
     customer_document_storage: '%env(default:customer_document_storage_default:CUSTOMER_DOCUMENT_STORAGE)%'
     mailer.sender: '%env(MAILER_SENDER)%'
@@ -54,4 +56,9 @@ services:
     App\Service\PrivateCustomerDocumentStorage:
         arguments:
             $directory: '%customer_document_storage%'
+            $publicDirectory: '%kernel.project_dir%/public'
+
+    App\Service\PrivateExpenseAttachmentStorage:
+        arguments:
+            $directory: '%expense_attachment_storage%'
             $publicDirectory: '%kernel.project_dir%/public'
