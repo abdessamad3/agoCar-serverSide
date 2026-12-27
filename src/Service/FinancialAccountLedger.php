@@ -11,7 +11,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 /** Internal integrity check. Callers authorize and lock the account before writes. */
 final class FinancialAccountLedger
 {
-    public function __construct(private EntityManagerInterface $em, private WorkspaceAccountTransferHistory $transfers, private FinancialAccountStateHistory $states, private WorkspaceExpenseEvidence $expenses, private FinancialOpeningHistory $openingHistory) {}
+    public function __construct(private EntityManagerInterface $em, private WorkspaceAccountTransferHistory $transfers, private FinancialAccountStateHistory $states, private WorkspaceExpenseEvidence $expenses, private FinancialOpeningHistory $openingHistory, private SharedBankStateHistory $sharedStates) {}
     public function balances(array $accounts, WorkspaceAccess $access, bool $lock=false): array
     {
         $result=$this->localBalances($accounts,$access,$lock);
@@ -43,20 +43,22 @@ final class FinancialAccountLedger
         if(!$this->em->getConnection()->isTransactionActive())return $this->em->getConnection()->transactional(fn()=>$this->sharedBalance($bank,$access,$lock));
         if($lock)$this->em->refresh($bank,\Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
         if($bank->getCompany()->getId()!==$access->membership->getCompany()->getId())throw new ConflictHttpException('Shared bank company mismatch.');
+        $state=$this->sharedStates->review($bank,$lock);
         $filters=$this->em->getFilters();$filtered=$filters->isEnabled('soft_delete');if($filtered)$filters->disable('soft_delete');
         try{$query=$this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->select('a','b')->innerJoin('a.bureau','b')->where('a.sharedBank=:bank')->setParameter('bank',$bank)->orderBy('a.id','ASC')->getQuery();if($lock)$query->setLockMode(\Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);$accounts=$query->getResult();}finally{if($filtered)$filters->enable('soft_delete');}
         $definition=$bank->definition();$expected=$definition['agencyIds'];$actual=[];$total=0;$entries=0;
         foreach($accounts as $account){if($lock)$this->em->refresh($account,\Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);$agency=$account->getBureau();$actual[]=$agency->getId();
-            if($account->getCompanyId()!==$bank->getCompany()->getId()||$agency->getCompany()?->getId()!==$bank->getCompany()->getId()||$account->getKind()!=='bank'||$account->isArchived()
+            if($account->getCompanyId()!==$bank->getCompany()->getId()||$agency->getCompany()?->getId()!==$bank->getCompany()->getId()||$account->getKind()!=='bank'
                 ||$account->getOpeningAmount()!==($agency->getId()===$definition['openingAgencyId']?$definition['openingAmount']:'0.00')||$account->getOpenedAt()->format(DATE_ATOM)!==$definition['openedAt'])throw new ConflictHttpException('Shared bank channels require reconciliation.');
-            $scope=new WorkspaceAccess($access->membership,$agency,[],[]);$balance=$this->localBalances([$account],$scope,$lock)[$account->getId()];
+            $scope=new WorkspaceAccess($access->membership,$agency,[],[]);$balance=$this->localBalances([$account],$scope,$lock,true)[$account->getId()];
             $total+=WorkspacePricingMoney::cents($balance['recordedBalance']);$entries+=$balance['entryCount'];
         }
         sort($actual);if($actual!==$expected)throw new ConflictHttpException('Shared bank agency links require reconciliation.');
-        return ['recordedBankBalance'=>WorkspacePricingMoney::format($total),'entryCount'=>$entries,'agencyIds'=>$expected];
+        if($state['status']==='archived'&&$total!==0)throw new ConflictHttpException('Archived shared bank balance requires reconciliation.');
+        return ['recordedBankBalance'=>WorkspacePricingMoney::format($total),'entryCount'=>$entries,'agencyIds'=>$expected]+$state;
     }
 
-    private function localBalances(array $accounts, WorkspaceAccess $access, bool $lock=false): array
+    private function localBalances(array $accounts, WorkspaceAccess $access, bool $lock=false, bool $sharedStateReviewed=false): array
     {
         if (!$accounts) return [];
         if (!$lock && !$this->em->getConnection()->isTransactionActive()) {
@@ -65,6 +67,7 @@ final class FinancialAccountLedger
         if ($lock && !$this->em->getConnection()->isTransactionActive()) throw new \LogicException('Ledger locking requires a transaction.');
         foreach ($accounts as $a) if ($a->getBureau()->getId()!==$access->bureau->getId() || $a->getCompanyId()!==$access->membership->getCompany()->getId()) throw new ConflictHttpException('Financial ledger scope mismatch.');
         foreach($accounts as $a)if($bank=$a->getSharedBank()){
+            if(!$sharedStateReviewed)$this->sharedStates->review($bank,$lock);
             $d=$bank->definition();$expected=$a->getBureau()->getId()===$d['openingAgencyId']?$d['openingAmount']:'0.00';
             if($bank->getCompany()->getId()!==$a->getCompanyId()||!in_array($a->getBureau()->getId(),$d['agencyIds'],true)||$a->getKind()!=='bank'||$a->getOpeningAmount()!==$expected||$a->getOpenedAt()->format(DATE_ATOM)!==$d['openedAt'])throw new ConflictHttpException('Shared bank channel scope requires reconciliation.');
         }
@@ -138,7 +141,7 @@ final class FinancialAccountLedger
         foreach($accounts as $a){
             if(!isset($result[$a->getId()]))throw new ConflictHttpException('Financial account opening evidence is missing.');
             if($opening[$a->getId()]!==$a->getOpeningAmount())throw new ConflictHttpException('Financial account opening amount requires review.');
-            if($a->isArchived()&&WorkspacePricingMoney::cents($result[$a->getId()]['recordedBalance'])!==0)throw new ConflictHttpException('Archived account balance requires reconciliation.');
+            if($a->isArchived()&&!$a->getSharedBank()&&WorkspacePricingMoney::cents($result[$a->getId()]['recordedBalance'])!==0)throw new ConflictHttpException('Archived account balance requires reconciliation.');
             $result[$a->getId()] += $correctedOpenings[$a->getId()];
         }
         return $result;

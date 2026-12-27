@@ -13,7 +13,7 @@ final class WorkspaceSharedBanks
 {
     public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context,
         private WorkspaceAccessResolver $resolver, private WorkspaceFinancialAccounts $accounts,
-        private FinancialAccountLedger $ledger, private ActivityLogService $activity) {}
+        private FinancialAccountLedger $ledger, private ActivityLogService $activity, private SharedBankStateHistory $states) {}
 
     private function json(Request $request, array $keys): array
     {
@@ -69,17 +69,20 @@ final class WorkspaceSharedBanks
     public function listing(Utilisateur $user,Request $request): array
     {
         $a=$this->context->selectedAgency($user,$request);$this->authorize($a);
+        return $this->em->getConnection()->transactional(function()use($a,$request):array{
         $q=$this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->select('a','b')->innerJoin('a.sharedBank','b')->where('a.bureau=:agency AND a.companyId=:company AND b.company=:company')->setParameter('agency',$a->bureau)->setParameter('company',$a->membership->getCompany()->getId());
+        $status=$request->query->getString('status','active');if(!in_array($status,['active','archived','all'],true))throw new BadRequestHttpException('Invalid shared bank status.');if($status!=='all')$q->andWhere($status==='active'?'a.archivedAt IS NULL':'a.archivedAt IS NOT NULL');
         $total=(int)(clone $q)->select('COUNT(a.id)')->getQuery()->getSingleScalarResult();$page=max(1,$request->query->getInt('page',1));$limit=min(100,max(1,$request->query->getInt('limit',20)));
         $rows=$q->orderBy('b.id','ASC')->setFirstResult(($page-1)*$limit)->setMaxResults($limit)->getQuery()->getResult();
-        return ['data'=>array_map(fn(FinancialAccount $c)=>$c->getSharedBank()->data()+['accountId'=>$c->getId(),'fullVisibility'=>$this->full($a,$c->getSharedBank()->getId())],$rows),'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]];
+        return ['data'=>array_map(fn(FinancialAccount $c)=>$c->getSharedBank()->data()+$this->states->review($c->getSharedBank())+['accountId'=>$c->getId(),'fullVisibility'=>$this->full($a,$c->getSharedBank()->getId())],$rows),'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]];
+        });
     }
     public function show(Utilisateur $user,Request $request,int $id): array
     {
         $a=$this->context->selectedAgency($user,$request);$this->authorize($a);
         return $this->em->getConnection()->transactional(function()use($a,$id):array{
             $channel=$this->channel($a,$id);$bank=$channel->getSharedBank();
-            if(!$this->full($a,$id))return $bank->data()+['accountId'=>$channel->getId(),'visibility'=>'agency_movements','balanceVisible'=>false,'agencyId'=>$a->bureau->getId()];
+            if(!$this->full($a,$id))return $bank->data()+$this->states->review($bank)+['accountId'=>$channel->getId(),'visibility'=>'agency_movements','balanceVisible'=>false,'agencyId'=>$a->bureau->getId()];
             return $bank->data()+$this->ledger->sharedBalance($bank,$a)+['visibility'=>'full_bank','balanceVisible'=>true];
         });
     }

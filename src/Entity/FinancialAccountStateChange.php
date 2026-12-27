@@ -19,10 +19,10 @@ class FinancialAccountStateChange
     #[ORM\Column(length:80)] private string $requestKey;
     #[ORM\Column(length:1000)] private string $reason;
     #[ORM\Column(type:'datetime_immutable')] private \DateTimeImmutable $recordedAt;
-    public function __construct(FinancialAccount $account,int $actor,string $action,array $d)
+    public function __construct(FinancialAccount $account,int $actor,string $action,array $d,?\DateTimeImmutable $recordedAt=null)
     {
         if(!in_array($action,['archive','reactivate'],true))throw new \LogicException('A supported account state action is required.');
-        $this->account=$account;$this->companyId=$account->getCompanyId();$this->bureauId=$account->getBureau()->getId();$this->actorUserId=$actor;$this->sourceVersion=$d['expectedVersion'];$this->action=$action;$this->requestKey=$d['requestKey'];$this->reason=$d['reason'];$this->recordedAt=new \DateTimeImmutable('now',new \DateTimeZone('UTC'));
+        $this->account=$account;$this->companyId=$account->getCompanyId();$this->bureauId=$account->getBureau()->getId();$this->actorUserId=$actor;$this->sourceVersion=$d['expectedVersion'];$this->action=$action;$this->requestKey=$d['requestKey'];$this->reason=$d['reason'];$this->recordedAt=$recordedAt??new \DateTimeImmutable('now',new \DateTimeZone('UTC'));
     }
     public function getId(): ?int{return $this->id;}
     public function getAccountId(): int{return $this->account->getId();}
@@ -30,5 +30,5 @@ class FinancialAccountStateChange
     public function getAction(): string{return $this->action;}
     public function getRecordedAt(): \DateTimeImmutable{return $this->recordedAt;}
     public function matches(int $id,int $company,int $agency,string $action,array $d): bool{return $this->getAccountId()===$id&&$this->companyId===$company&&$this->bureauId===$agency&&$this->sourceVersion===$d['expectedVersion']&&$this->action===$action&&$this->requestKey===$d['requestKey']&&$this->reason===$d['reason'];}
-    public function data(): array{return ['id'=>$this->id,'accountId'=>$this->getAccountId(),'companyId'=>$this->companyId,'agencyId'=>$this->bureauId,'action'=>$this->action,'sourceVersion'=>$this->sourceVersion,'requestVersion'=>$this->sourceVersion+1,'status'=>$this->action==='archive'?'archived':'active','recordedAt'=>$this->recordedAt->format(DATE_ATOM),'actorUserId'=>$this->actorUserId,'reason'=>$this->reason,'recordedBalanceAtChange'=>'0.00','newCashMovement'=>'0.00'];}
+    public function data(): array{$data=['id'=>$this->id,'accountId'=>$this->getAccountId(),'companyId'=>$this->companyId,'agencyId'=>$this->bureauId,'action'=>$this->action,'sourceVersion'=>$this->sourceVersion,'requestVersion'=>$this->sourceVersion+1,'status'=>$this->action==='archive'?'archived':'active','recordedAt'=>$this->recordedAt->format(DATE_ATOM),'actorUserId'=>$this->actorUserId,'reason'=>$this->reason,'recordedBalanceAtChange'=>'0.00','newCashMovement'=>'0.00'];if($this->account->getSharedBank()){unset($data['recordedBalanceAtChange']);$data+=['balanceScope'=>'whole_shared_bank','sharedBankId'=>$this->account->getSharedBank()->getId(),'recordedBankBalanceAtChange'=>'0.00'];}return $data;}
 }
