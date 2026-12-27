@@ -14,6 +14,15 @@ class Fournisseur
     private ?Bureau $bureau=null;
     #[ORM\Column(length:80,nullable:true)] private ?string $workspaceRequestKey=null;
     #[ORM\Column(type:'json',nullable:true)] private ?array $workspaceCreation=null;
+    #[ORM\Column(options:['default'=>1])] private int $profileVersion=1;
+    public function getProfileVersion(): int{return $this->profileVersion;}
+    public function getWorkspaceCreation(): ?array{return $this->workspaceCreation;}
+    public function workspaceProfile(): array{return ['name'=>$this->raisonSociale,'phone'=>$this->telephone,'email'=>$this->email,'address'=>$this->adresse];}
+    public function recordProfileChange(SupplierProfileChange $proof): void
+    {
+        $d=$proof->data();if($proof->getId()===null||$d['supplierId']!==$this->id||$d['sourceVersion']!==$this->profileVersion||$d['before']!==$this->workspaceProfile())throw new \LogicException('A persisted current supplier profile change is required.');
+        $this->setRaisonSociale($d['after']['name'])->setTelephone($d['after']['phone'])->setEmail($d['after']['email'])->setAdresse($d['after']['address'])->setEditAu($proof->getRecordedAt());++$this->profileVersion;
+    }
     public function getBureau(): ?Bureau{return $this->bureau;}
     public function setBureau(?Bureau $bureau): static{$this->bureau=$bureau;return $this;}
     public function registerWorkspace(string $key,array $data): void{if($this->workspaceRequestKey!==null)throw new \LogicException('Supplier creation evidence is retained.');$this->workspaceRequestKey=$key;$this->workspaceCreation=$data;}

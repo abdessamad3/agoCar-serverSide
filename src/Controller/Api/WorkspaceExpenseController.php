@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace App\Controller\Api;
 use App\Service\WorkspaceExpenses;
+use App\Service\WorkspaceSupplierProfiles;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\{JsonResponse,Request};
 use Symfony\Component\Routing\Attribute\Route;
@@ -16,6 +17,10 @@ final class WorkspaceExpenseController extends AbstractController
     public function createSupplier(Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->createSupplier($this->getUser(),$r));}
     #[Route('/suppliers/{id}',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
     public function supplierBalance(int $id,Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->supplierBalance($this->getUser(),$r,$id));}
+    #[Route('/suppliers/{id}',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['PUT'])]
+    public function updateSupplier(int $id,Request $r,WorkspaceSupplierProfiles $s): JsonResponse{return $this->response($s->update($this->getUser(),$r,$id));}
+    #[Route('/suppliers/{id}/profile-history',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
+    public function supplierProfileHistory(int $id,Request $r,WorkspaceSupplierProfiles $s): JsonResponse{return $this->response($s->history($this->getUser(),$r,$id));}
     #[Route('',methods:['GET'])]
     public function listing(Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->listing($this->getUser(),$r));}
     #[Route('',methods:['POST'])]

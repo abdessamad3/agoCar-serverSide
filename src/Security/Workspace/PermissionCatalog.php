@@ -8,6 +8,7 @@ namespace App\Security\Workspace;
 final class PermissionCatalog
 {
     private const DEFAULTS = [
+        'supplier.profile_manage' => [],
         'financial.account_correct_opening' => [],
         'receipt.extra_copy' => [],
         'financial.account_manage_state' => ['owner', 'accountant'],
