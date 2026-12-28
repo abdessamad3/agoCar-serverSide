@@ -89,3 +89,7 @@ Next approved work includes settlement request/approval/refusal, actual residual
 posting, related payment correction links, frontend integration, broader reports
 and the other recorded V3 workflows. This is not completion of the financial
 module or V3. Canonical V3 and frontend are unchanged.
+
+Increment 2.50 adds retained settlement requests and rejection without posting
+money. See `phase-2-cash-settlement-requests.md`; approval with its linked entry
+and historical correction integration remain pending.

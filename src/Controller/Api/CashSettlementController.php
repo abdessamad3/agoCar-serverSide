@@ -1,0 +1,20 @@
+<?php
+declare(strict_types=1);
+namespace App\Controller\Api;
+use App\Service\WorkspaceCashSettlements;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\{JsonResponse,Request};
+use Symfony\Component\Routing\Attribute\Route;
+#[Route('/api/financial-accounts/{id}/cash-settlements',requirements:['id'=>'[1-9][0-9]{0,9}'])]
+final class CashSettlementController extends AbstractController
+{
+    private function response(array $d): JsonResponse{$r=$this->json($d);$r->headers->set('Cache-Control','private, no-store');return $r;}
+    #[Route('',methods:['POST'])]
+    public function record(int $id,Request $r,WorkspaceCashSettlements $s): JsonResponse{return $this->response($s->record($this->getUser(),$r,$id));}
+    #[Route('',methods:['GET'])]
+    public function listing(int $id,Request $r,WorkspaceCashSettlements $s): JsonResponse{return $this->response($s->listing($this->getUser(),$r,$id));}
+    #[Route('/{settlementId}',requirements:['settlementId'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
+    public function detail(int $id,int $settlementId,Request $r,WorkspaceCashSettlements $s): JsonResponse{return $this->response($s->listing($this->getUser(),$r,$id,$settlementId));}
+    #[Route('/{settlementId}/reject',requirements:['settlementId'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
+    public function reject(int $id,int $settlementId,Request $r,WorkspaceCashSettlements $s): JsonResponse{return $this->response($s->reject($this->getUser(),$r,$id,$settlementId));}
+}
