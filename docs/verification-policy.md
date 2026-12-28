@@ -15,11 +15,11 @@ zero errors/failures/skips. The verified local commit is recorded in
 received this full run after focused/affected verification per increment.
 Previous full baseline: 2.39 / df9a36d, 1464 tests / 9449 assertions, exit 0.
 
-Current batch counter: 3/6 after completing increments 2.46 through 2.48.
-Last full baseline remains 2.45 / 7e09aad; no full run for 2.46 through 2.48 alone.
+Current batch counter: 4/6 after completing increments 2.46 through 2.49.
+Last full baseline remains 2.45 / 7e09aad; no full run for 2.46 through 2.49 alone.
 The next full regression is due after completing the six-change batch since
 baseline 2.45: expected 2.51 if increments 2.46 through 2.51 remain six distinct
-changes. Three changes remain after 2.48.
+changes. Two changes remain after 2.49.
 
 Focused failures are fixed and retested immediately; the batch schedule does not
 defer a failing change's own verification. Development schema validation,

@@ -10,7 +10,7 @@ use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,BadRequest
 
 final class WorkspaceFinancialAccountState
 {
-    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private FinancialAccountLedger $ledger,private ActivityLogService $activity){}
+    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private FinancialAccountLedger $ledger,private ActivityLogService $activity,private CashReviewHistory $cashReviews){}
     private function authorize(WorkspaceAccess $a,bool $write): void{if(!$a->allows('report.financial_view')||($write&&!$a->allows('financial.account_manage_state')))throw new AccessDeniedHttpException('Account archive/reactivation permission is required.');}
     private function source(WorkspaceAccess $a,int $id,bool $lock): FinancialAccount
     {
@@ -30,6 +30,7 @@ final class WorkspaceFinancialAccountState
             if($existing){$this->em->refresh($existing,LockMode::PESSIMISTIC_WRITE);if($existing->matches($id,$current->membership->getCompany()->getId(),$current->bureau->getId(),$action,$d))return $existing->data();throw new ConflictHttpException('This key identifies another account state change.');}
             if($account->getStateVersion()!==$d['expectedVersion']||($action==='archive')===$account->isArchived())throw new ConflictHttpException('Use the current account state and version.');
             if(WorkspacePricingMoney::cents($balance)!==0)throw new ConflictHttpException('Settle the actual recorded balance to zero before changing account state.');
+            if($action==='archive'&&$account->getKind()==='cash'&&$this->cashReviews->inspect($account,$current,true)['latestDifference']!=='0.00')throw new ConflictHttpException('Review the unresolved cash count difference before archiving this account.');
             $pending=$this->em->getConnection()->fetchOne('SELECT id FROM financial_account_entry WHERE account_id=? AND occurred_at>? LIMIT 1 FOR UPDATE',[$id,gmdate('Y-m-d H:i:s')]);if($pending)throw new ConflictHttpException('Resolve pending or future account movements first.');
             $proof=new FinancialAccountStateChange($account,$user->getId(),$action,$d);$this->em->persist($proof);$this->em->flush();$account->recordStateChange($proof);$this->em->flush();$this->activity->logCreate('FinancialAccountStateChange',$proof->getId(),$proof->data(),$current->bureau);return $proof->data();
         });

@@ -8,6 +8,7 @@ namespace App\Security\Workspace;
 final class PermissionCatalog
 {
     private const DEFAULTS = [
+        'financial.cash_review_record' => ['owner', 'manager', 'accountant'],
         'expense.attachment_view' => [],
         'expense.attachment_upload' => [],
         'supplier.state_manage' => [],
