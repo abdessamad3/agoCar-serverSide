@@ -23,7 +23,7 @@ final class CashReviewHistory
             $lastReview=(int)$review['id'];$latestDifference=$difference;$from=$cutoff;++$version;
         }
         $currentPeriod=array_slice($entries,$cursor);foreach($currentPeriod as $entry){$sum+=WorkspacePricingMoney::cents($entry['amount']);$lastId=$entry['id'];}
-        return ['reviewVersion'=>$version,'previousReviewId'=>$lastReview,'previousEntryId'=>$from,'cutoffEntryId'=>$lastId,'entryCount'=>count($currentPeriod),'entryDigest'=>self::digest($currentPeriod),'expectedAmount'=>WorkspacePricingMoney::format($sum),'latestDifference'=>$latestDifference,'entries'=>$entries];
+        return ['reviewVersion'=>$version,'previousReviewId'=>$lastReview,'previousEntryId'=>$from,'cutoffEntryId'=>$lastId,'entryCount'=>count($currentPeriod),'entryDigest'=>self::digest($currentPeriod),'expectedAmount'=>WorkspacePricingMoney::format($sum),'latestDifference'=>$latestDifference,'entries'=>$entries,'reviews'=>$reviews];
     }
     public static function digest(array $entries): string{return hash('sha256',json_encode($entries,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));}
 }

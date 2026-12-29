@@ -16,7 +16,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
 {
     private const CONVERTED = [
-        \App\Controller\Api\CashSettlementController::class => ['record', 'reject'],
+        \App\Controller\Api\CashSettlementController::class => ['record', 'reject', 'approve'],
         \App\Controller\Api\CashReviewController::class => ['record'],
         \App\Controller\Api\ExpenseAttachmentController::class => ['upload'],
         \App\Controller\Api\SharedBankController::class => ['create', 'provision', 'archive', 'reactivate', 'correctOpening'],

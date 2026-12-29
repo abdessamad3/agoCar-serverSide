@@ -11,7 +11,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 /** Internal integrity check. Callers authorize and lock the account before writes. */
 final class FinancialAccountLedger
 {
-    public function __construct(private EntityManagerInterface $em, private WorkspaceAccountTransferHistory $transfers, private FinancialAccountStateHistory $states, private WorkspaceExpenseEvidence $expenses, private FinancialOpeningHistory $openingHistory, private SharedBankStateHistory $sharedStates, private SharedBankOpeningHistory $sharedOpenings) {}
+    public function __construct(private EntityManagerInterface $em, private WorkspaceAccountTransferHistory $transfers, private FinancialAccountStateHistory $states, private WorkspaceExpenseEvidence $expenses, private FinancialOpeningHistory $openingHistory, private SharedBankStateHistory $sharedStates, private SharedBankOpeningHistory $sharedOpenings,private CashSettlementHistory $cashSettlements) {}
     public function balances(array $accounts, WorkspaceAccess $access, bool $lock=false): array
     {
         $result=$this->localBalances($accounts,$access,$lock);
@@ -77,6 +77,7 @@ final class FinancialAccountLedger
         $this->transfers->review($ids,$access,$lock);
         $this->expenses->reviewAccounts($ids,$access,$lock);
         $correctedOpenings = $this->openingHistory->review($accounts, $lock);
+        $this->cashSettlements->reviewAccounts(array_values(array_filter($accounts,fn(FinancialAccount $a)=>$a->getKind()==='cash')),$access,$lock);
         $sql="SELECT e.account_id, SUM(e.amount) AS balance, COUNT(*) AS entries,
             SUM(CASE WHEN e.kind='opening_balance' AND e.entry_key='opening' THEN 1 ELSE 0 END) AS openings,
             SUM(CASE WHEN e.kind='opening_balance' AND e.entry_key='opening' THEN e.amount ELSE 0 END) AS opening_amount,
@@ -85,6 +86,10 @@ final class FinancialAccountLedger
                 WHEN e.kind IN ('account_transfer_out','account_transfer_in','transfer_bank_fee') AND atf.id IS NOT NULL THEN 0
                 WHEN e.kind='expense_payment' AND exp.id IS NOT NULL THEN 0
                 WHEN e.kind='opening_correction' AND oc.id IS NOT NULL AND oc.account_id=a.id AND oc.company_id=a.company_id AND oc.bureau_id=a.bureau_id THEN 0
+                WHEN e.kind='cash_settlement' AND a.kind='cash' AND a.shared_bank_id IS NULL AND csd.outcome='approve' AND csr.account_id=a.id AND csr.company_id=a.company_id AND csr.bureau_id=a.bureau_id
+                    AND csd.company_id=a.company_id AND csd.bureau_id=a.bureau_id AND csd.actor_user_id=e.actor_user_id AND e.reason=csd.reason
+                    AND csr.amount=e.amount AND e.entry_key=CONCAT('cash-settlement:',csr.id) AND e.occurred_at=csd.recorded_at AND e.recorded_at=csd.recorded_at
+                    AND rp.id IS NULL AND rf.id IS NULL AND fp.id IS NULL AND cf.id IS NULL AND rv.id IS NULL AND cx.id IS NULL AND oc.id IS NULL AND exp.id IS NULL AND atf.id IS NULL THEN 0
                 WHEN e.kind='rental_payment' AND rp.id IS NOT NULL AND rp.account_id=a.id AND rp.company_id=a.company_id AND rp.bureau_id=a.bureau_id
                     AND rp.amount=e.amount AND p.montant=e.amount AND rp.received_at=e.occurred_at AND p.date_paiement=rp.received_at AND e.amount>0 AND p.deleted_at IS NULL
                     AND ((pv.id IS NULL AND p.statut='payee') OR (pv.id IS NOT NULL AND p.statut='annulee' AND pv.reservation_id=rp.reservation_id AND pv.company_id=rp.company_id AND pv.bureau_id=rp.bureau_id AND pv.client_id=rp.client_id AND pv.vehicle_id=rp.vehicle_id AND pv.account_id=a.id AND pv.amount=COALESCE(ac.new_amount,rp.amount) AND rp.allocated_amount=rp.amount AND cc.id IS NULL
@@ -123,6 +128,7 @@ final class FinancialAccountLedger
                     AND ((cx.previous_correction_id IS NULL AND cx.old_amount=crp.amount) OR (prev.id IS NOT NULL AND prev.receipt_id=crp.id AND prev.new_amount=cx.old_amount AND prev.source_version<cx.source_version AND prev.company_id=a.company_id AND prev.bureau_id=a.bureau_id AND prev.account_id=a.id))
                     THEN 0 ELSE 1 END) AS invalid
             FROM financial_account_entry e JOIN financial_account a ON a.id=e.account_id
+            LEFT JOIN cash_settlement_decision csd ON csd.entry_id=e.id LEFT JOIN cash_settlement_request csr ON csr.id=csd.request_id
             LEFT JOIN financial_opening_correction oc ON oc.entry_id=e.id
             LEFT JOIN expense_payment_receipt exp ON exp.entry_id=e.id
             LEFT JOIN financial_account_transfer atf ON atf.outgoing_entry_id=e.id OR atf.incoming_entry_id=e.id OR atf.bank_fee_entry_id=e.id

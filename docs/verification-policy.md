@@ -15,11 +15,13 @@ zero errors/failures/skips. The verified local commit is recorded in
 received this full run after focused/affected verification per increment.
 Previous full baseline: 2.39 / df9a36d, 1464 tests / 9449 assertions, exit 0.
 
-Current batch counter: 5/6 after completing increments 2.46 through 2.50.
+Current batch: sixth functional change 2.51 has passed focused/affected checks;
+full regression for 2.46–2.51 is now due and pending. Do not claim a new full
+baseline or reset the counter until that run passes.
 Last full baseline remains 2.45 / 7e09aad; no full run for 2.46 through 2.50 alone.
 The next full regression is due after completing the six-change batch since
 baseline 2.45: expected 2.51 if increments 2.46 through 2.51 remain six distinct
-changes. One change remains after 2.50.
+changes. The final full-run result and verified checkpoint are in /workspace/phase-2-status.md.
 
 Focused failures are fixed and retested immediately; the batch schedule does not
 defer a failing change's own verification. Development schema validation,

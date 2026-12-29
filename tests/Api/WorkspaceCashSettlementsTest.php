@@ -2,26 +2,12 @@
 declare(strict_types=1);
 namespace App\Tests\Api;
 use App\Entity\{ActivityLog,FinancialAccount,FinancialAccountEntry,Utilisateur};
-use App\Tests\Support\WorkspaceFixtures;
+use App\Tests\Support\CashSettlementFixtures;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Request;
 final class WorkspaceCashSettlementsTest extends ApiTestCase
 {
-    use WorkspaceFixtures;
-    private function post(string $url,array $d): void{$this->httpClient->request('POST',$url,server:['CONTENT_TYPE'=>'application/json'],content:json_encode((object)$d));}
-    private function body(): array{return json_decode($this->httpClient->getResponse()->getContent(),true);}
-    private function observeCash(array $s,string $amount='900.00',string $kind='cash'): array
-    {
-        $id=$s['accounts'][$kind]->getId();$this->httpClient->request('GET','/api/financial-accounts/'.$id.'/cash-review-preview');$this->assertResponseIsSuccessful();$p=$this->body();$this->post('/api/financial-accounts/'.$id.'/cash-reviews',['expectedReviewVersion'=>$p['reviewVersion'],'expectedEntryId'=>$p['expectedEntryId'],'countedAmount'=>$amount,'requestKey'=>'settlement-count-'.$kind.'-'.$p['reviewVersion'],'reason'=>'Actual count investigated']);$this->assertResponseIsSuccessful();return $this->body();
-    }
-    private function scope(bool $grant=true,bool $owner=true,string $counted='900.00',string $opening='1000.00'): array
-    {
-        $company=$this->company('Cash settlements');$agency=$this->agency($company,'Local');$other=$this->agency($company,'Other');$foreign=$this->agency($this->company('Foreign'),'Foreign');$user=$this->makeUser('cash-settlements@test.local',['ROLE_USER'],$foreign);$member=$this->member($company,$user,$owner);$assignment=$this->assign($member,$agency,['accountant']);$this->assign($member,$other,['accountant']);if($grant)$assignment->setAllowedPermissions(['financial.cash_settlement_request']);$accounts=[];
-        foreach([['cash',$agency,$opening],['zero',$agency,'0.00'],['bank',$agency,'0.00'],['other',$other,'0.00'],['foreign',$foreign,'0.00']] as [$name,$bureau,$amount]){$account=new FinancialAccount($bureau,$bureau->getCompany()->getId(),$user->getId(),['requestKey'=>'settlement-account-'.$name,'name'=>$name,'kind'=>$name==='bank'?'bank':'cash','openingAmount'=>$amount,'openedAt'=>new \DateTimeImmutable('2026-01-01T00:00:00Z'),'reason'=>'Existing funds']);$this->em->persist($account);$this->em->persist(new FinancialAccountEntry($account,$user->getId()));$accounts[$name]=$account;}$this->em->flush();$this->authenticate($this->token($user));$this->httpClient->setServerParameter('HTTP_X_COMPANY_ID',(string)$company->getId());$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$agency->getId());$s=compact('company','agency','other','foreign','user','member','assignment','accounts');$s['review']=$this->observeCash($s,$counted);return $s;
-    }
-    private function payload(array $s,array $extra=[]): array{return array_replace(['reviewId'=>$s['review']['id'],'expectedReviewVersion'=>$s['review']['reviewVersion'],'expectedEntryId'=>$s['review']['cutoffEntryId'],'requestKey'=>'cash-settlement-original','reason'=>'Residual remains after investigation'],$extra);}
-    private function record(array $s,array $extra=[],string $kind='cash'): void{$this->post('/api/financial-accounts/'.$s['accounts'][$kind]->getId().'/cash-settlements',$this->payload($s,$extra));}
-    private function reject(array $s,int $id,array $extra=[],string $kind='cash'): void{$this->post('/api/financial-accounts/'.$s['accounts'][$kind]->getId().'/cash-settlements/'.$id.'/reject',array_replace(['expectedVersion'=>1,'requestKey'=>'cash-settlement-rejection','reason'=>'Review source records again'],$extra));}
+    use CashSettlementFixtures;
     #[DataProvider('differences')]
     public function testPendingRequestAndRefusalRetainSignedResidualWithoutMovingMoney(string $counted,string $difference): void
     {
@@ -58,7 +44,7 @@ final class WorkspaceCashSettlementsTest extends ApiTestCase
     public static function badRequests(): iterable{foreach([['amount'=>'-50.00'],['approved'=>true],['companyId'=>1],['reason'=>''],['requestKey'=>'x'],['reviewId'=>'1'],['expectedReviewVersion'=>'1'],['expectedEntryId'=>0]] as $d)yield [$d,422];yield [['expectedReviewVersion'=>2],409];}
     public function testMissingPreconditionsChangedRetriesAndRepeatedDecisionsAreRejected(): void
     {
-        $s=$this->scope();$d=$this->payload($s);unset($d['expectedEntryId']);$this->post('/api/financial-accounts/'.$s['accounts']['cash']->getId().'/cash-settlements',$d);$this->assertResponseStatusCodeSame(428);$this->record($s);$this->assertResponseIsSuccessful();$id=$this->body()['request']['id'];$this->record($s,['reason'=>'Changed request']);$this->assertResponseStatusCodeSame(409);$this->reject($s,$id,['expectedVersion'=>2]);$this->assertResponseStatusCodeSame(409);$this->reject($s,$id);$this->assertResponseIsSuccessful();$this->reject($s,$id,['reason'=>'Changed reason']);$this->assertResponseStatusCodeSame(409);$this->reject($s,$id,['requestKey'=>'another-rejection']);$this->assertResponseStatusCodeSame(409);$this->httpClient->request('POST','/api/financial-accounts/'.$s['accounts']['cash']->getId().'/cash-settlements/'.$id.'/approve',server:['CONTENT_TYPE'=>'application/json'],content:'{}');$this->assertResponseStatusCodeSame(404);
+        $s=$this->scope();$d=$this->payload($s);unset($d['expectedEntryId']);$this->post('/api/financial-accounts/'.$s['accounts']['cash']->getId().'/cash-settlements',$d);$this->assertResponseStatusCodeSame(428);$this->record($s);$this->assertResponseIsSuccessful();$id=$this->body()['request']['id'];$this->record($s,['reason'=>'Changed request']);$this->assertResponseStatusCodeSame(409);$this->reject($s,$id,['expectedVersion'=>2]);$this->assertResponseStatusCodeSame(409);$this->reject($s,$id);$this->assertResponseIsSuccessful();$this->reject($s,$id,['reason'=>'Changed reason']);$this->assertResponseStatusCodeSame(409);$this->reject($s,$id,['requestKey'=>'another-rejection']);$this->assertResponseStatusCodeSame(409);$this->httpClient->request('POST','/api/financial-accounts/'.$s['accounts']['cash']->getId().'/cash-settlements/'.$id.'/approve',server:['CONTENT_TYPE'=>'application/json'],content:'{}');$this->assertResponseStatusCodeSame(428);
     }
     #[DataProvider('corruptions')]
     public function testBrokenRequestOrDecisionEvidenceCannotBeUsed(string $kind): void

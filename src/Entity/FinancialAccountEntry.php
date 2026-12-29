@@ -76,6 +76,12 @@ class FinancialAccountEntry
         $entry->amount = $adjustment; $entry->occurredAt = $data['correctedAt']; $entry->reason = $data['reason'];
         return $entry;
     }
+    public static function cashSettlement(FinancialAccount $account,CashSettlementRequest $request,int $actor,string $reason,\DateTimeImmutable $at): self
+    {
+        if($request->getId()===null||$request->getAccountId()!==$account->getId()||\App\Service\WorkspacePricingMoney::cents($request->getAmount())===0)throw new \LogicException('A persisted scoped residual request is required.');
+        $entry=new self($account,$actor);$entry->entryKey='cash-settlement:'.$request->getId();$entry->kind='cash_settlement';$entry->amount=$request->getAmount();$entry->occurredAt=$at;$entry->recordedAt=$at;$entry->reason=$reason;return $entry;
+    }
+    public function getAccount(): FinancialAccount{return $this->account;}
     public function getId(): ?int { return $this->id; }
     public static function expensePayment(FinancialAccount $account,PaiementDepense $payment,int $actor,string $reason): self
     {
@@ -93,6 +99,6 @@ class FinancialAccountEntry
         return ['id' => $this->id, 'accountId' => $this->account->getId(), 'kind' => $this->kind, 'amount' => $this->amount,
             'occurredAt' => $this->occurredAt->format(DATE_ATOM), 'recordedAt' => $this->recordedAt->format(DATE_ATOM),
             'actorUserId' => $this->actorUserId, 'agencyId' => $this->bureauId, 'reason' => $this->reason,
-            'paymentAmountCorrectionRecorded' => $this->kind === 'payment_correction', 'paymentCorrectionRecorded' => $this->kind === 'payment_void', 'affectsRentalRevenue' => false, 'customerPaymentRecorded' => $this->kind === 'rental_payment', 'customerRefundRecorded' => $this->kind === 'rental_refund', 'customerCreditRefundRecorded' => $this->kind === 'customer_credit_refund', 'cancellationFeePaymentRecorded' => $this->kind === 'cancellation_fee_payment'];
+            'cashSettlementRecorded'=>$this->kind==='cash_settlement', 'paymentAmountCorrectionRecorded' => $this->kind === 'payment_correction', 'paymentCorrectionRecorded' => $this->kind === 'payment_void', 'affectsRentalRevenue' => false, 'customerPaymentRecorded' => $this->kind === 'rental_payment', 'customerRefundRecorded' => $this->kind === 'rental_refund', 'customerCreditRefundRecorded' => $this->kind === 'customer_credit_refund', 'cancellationFeePaymentRecorded' => $this->kind === 'cancellation_fee_payment'];
     }
 }

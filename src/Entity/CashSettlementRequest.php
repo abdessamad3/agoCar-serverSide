@@ -24,5 +24,7 @@ class CashSettlementRequest
     {
         $this->account=$account;$this->review=$review;$this->companyId=$account->getCompanyId();$this->bureauId=$account->getBureau()->getId();$this->actorUserId=$actor;$this->reviewVersion=$d['expectedReviewVersion'];$this->cutoffEntryId=$d['expectedEntryId'];$this->amount=$amount;$this->requestKey=$d['requestKey'];$this->reason=$d['reason'];$this->recordedAt=new \DateTimeImmutable('now',new \DateTimeZone('UTC'));
     }
+    public function getAccountId(): int{return $this->account->getId();}
+    public function getAmount(): string{return $this->amount;}
     public function getId(): ?int{return $this->id;}
 }

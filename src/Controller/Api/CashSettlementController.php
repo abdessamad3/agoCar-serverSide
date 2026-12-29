@@ -16,5 +16,7 @@ final class CashSettlementController extends AbstractController
     #[Route('/{settlementId}',requirements:['settlementId'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
     public function detail(int $id,int $settlementId,Request $r,WorkspaceCashSettlements $s): JsonResponse{return $this->response($s->listing($this->getUser(),$r,$id,$settlementId));}
     #[Route('/{settlementId}/reject',requirements:['settlementId'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
-    public function reject(int $id,int $settlementId,Request $r,WorkspaceCashSettlements $s): JsonResponse{return $this->response($s->reject($this->getUser(),$r,$id,$settlementId));}
+    public function reject(int $id,int $settlementId,Request $r,WorkspaceCashSettlements $s): JsonResponse{return $this->response($s->reject($this->getUser(),$r,$id,$settlementId));}    #[Route('/{settlementId}/approve',requirements:['settlementId'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
+    public function approve(int $id,int $settlementId,Request $r,WorkspaceCashSettlements $s): JsonResponse{return $this->response($s->approve($this->getUser(),$r,$id,$settlementId));}
+
 }

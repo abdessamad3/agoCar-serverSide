@@ -12,7 +12,7 @@ use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException, BadReques
 final class WorkspaceOpeningCorrections
 {
     public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context,
-        private WorkspaceAccessResolver $resolver, private FinancialAccountLedger $ledger, private ActivityLogService $activity) {}
+        private WorkspaceAccessResolver $resolver, private FinancialAccountLedger $ledger, private ActivityLogService $activity, private CashSettlementHistory $cashSettlements) {}
 
     private function authorize(WorkspaceAccess $access, bool $write): void
     {
@@ -79,6 +79,7 @@ final class WorkspaceOpeningCorrections
                 if ($existing->matches($id, $data)) return $existing->data();
                 throw new ConflictHttpException('This key identifies another opening correction.');
             }
+            $this->cashSettlements->assertHistoricalCorrectionAllowed($account,0,$current);
             if ($account->isArchived() || $balance['openingVersion'] !== $data['expectedVersion']) throw new ConflictHttpException('Use the current opening version of an active account.');
             if ($data['correctedAt'] < $account->getOpenedAt()) throw new ConflictHttpException('Correction cannot precede account opening.');
             $delta = WorkspacePricingMoney::cents($data['newAmount'], false) - WorkspacePricingMoney::cents($balance['currentOpeningAmount'], false);
