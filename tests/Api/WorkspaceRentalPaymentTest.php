@@ -373,6 +373,32 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         $this->httpClient->request('GET','/api/workspaces/cancellation-fees?'.http_build_query(['from'=>'2026-11-01T11:00:00+01:00','to'=>'2026-11-01T11:00:01+01:00']));$this->assertResponseIsSuccessful();$this->assertSame('200.00',$this->body()['summary']['recognizedFeeIncome']);$this->assertSame('fee_approved',$this->data()[0]['type']);
         $this->httpClient->request('GET','/api/workspaces/cancellation-fees?'.http_build_query(['from'=>'2026-02-01T00:00:00Z','to'=>'2026-03-01T00:00:00Z']));$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['summary']['recognizedFeeIncome']);$this->assertSame([],$this->data());
     }
+    private function feeCalendarReport(array $filters): void
+    {
+        $this->httpClient->request('GET','/api/workspaces/cancellation-fees?'.http_build_query($filters));
+    }
+    #[DataProvider('feeCalendarClockChanges')]
+    public function testFeeCalendarIncludesLocalStartAndExcludesNextMidnightWithMatchingTotals(string $day,string $start,string $end): void
+    {
+        $s=$this->prepareRefund('500.00');$this->paidFeeDecision($s);$this->assertResponseIsSuccessful();$this->db()->executeStatement("UPDATE rental_policy SET platform_values=JSON_SET(platform_values,'$.timezone','America/New_York') WHERE company_id=?",[$s['company']->getId()]);$this->db()->update('rental_cancellation',['cancelled_at'=>$start],['id'=>$s['cancelId']]);$this->db()->update('rental_cancellation_fee_decision',['decided_at'=>$end],['cancellation_id'=>$s['cancelId']]);$before=$this->linkedCashEvidence();
+        $this->feeCalendarReport(['dateFrom'=>$day,'dateTo'=>$day]);$this->assertResponseIsSuccessful();$this->assertSame(['dateFrom'=>$day,'dateTo'=>$day,'timezone'=>'America/New_York'],$this->body()['calendar']);$this->assertSame('300.00',$this->body()['summary']['recognizedFeeIncome']);$this->assertSame(1,$this->body()['meta']['total']);$this->assertSame('retained_advance',$this->data()[0]['type']);
+        $this->feeCalendarReport(['dateTo'=>$day]);$this->assertResponseIsSuccessful();$this->assertSame('300.00',$this->body()['summary']['recognizedFeeIncome']);$this->feeCalendarReport(['dateFrom'=>$day]);$this->assertResponseIsSuccessful();$this->assertSame('500.00',$this->body()['summary']['recognizedFeeIncome']);$this->assertSame(2,$this->body()['meta']['total']);$this->assertSame($before,$this->linkedCashEvidence());
+        $inside=(new \DateTimeImmutable($end,new \DateTimeZone('UTC')))->modify('-1 second')->format('Y-m-d H:i:s');$this->db()->update('rental_cancellation_fee_decision',['decided_at'=>$inside],['cancellation_id'=>$s['cancelId']]);$this->feeCalendarReport(['dateFrom'=>$day,'dateTo'=>$day,'limit'=>1]);$this->assertResponseIsSuccessful();$this->assertSame('500.00',$this->body()['summary']['recognizedFeeIncome']);$this->assertSame(2,$this->body()['meta']['total']);$this->assertCount(1,$this->data());$this->assertSame('0.00',$this->body()['summary']['newCashMovement']);
+    }
+    public static function feeCalendarClockChanges(): iterable
+    {
+        yield ['2026-03-08','2026-03-08 05:00:00','2026-03-09 04:00:00'];yield ['2026-11-01','2026-11-01 04:00:00','2026-11-02 05:00:00'];
+    }
+    public function testFeeCalendarRejectsInvalidAndAmbiguousPeriodsWithoutWrites(): void
+    {
+        $s=$this->prepareRefund('500.00');$this->paidFeeDecision($s);$this->assertResponseIsSuccessful();$before=$this->linkedCashEvidence();
+        foreach([['dateFrom'=>'2025-02-29'],['dateFrom'=>'2026-02-02','dateTo'=>'2026-02-01'],['dateTo'=>''],['dateFrom'=>['2026-01-01']],['dateFrom'=>'2026-01-01','from'=>'2026-01-01T00:00:00Z','to'=>'2026-02-01T00:00:00Z'],['dateTo'=>'2026-01-01','from'=>''],['timezone'=>'UTC']] as $q){$this->feeCalendarReport($q);$this->assertResponseStatusCodeSame(422);}$this->assertSame($before,$this->linkedCashEvidence());
+    }
+    public function testFeeCalendarRetainsViewPermissionsAndAgencyScope(): void
+    {
+        $s=$this->prepareRefund('500.00');$this->paidFeeDecision($s);$this->assertResponseIsSuccessful();$q=['dateFrom'=>'2020-01-01'];
+        foreach(['report.financial_view','rental.view','customer.view','vehicle.view','pricing.view','policy.view'] as $permission){$this->db()->update('agency_membership',['denied_permissions'=>json_encode([$permission])],['id'=>$s['assignment']->getId()]);$this->feeCalendarReport($q);$this->assertResponseStatusCodeSame(403);}$this->db()->update('agency_membership',['denied_permissions'=>'[]'],['id'=>$s['assignment']->getId()]);$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['otherAgency']->getId());$this->feeCalendarReport($q);$this->assertResponseIsSuccessful();$this->assertSame([],$this->data());$this->assertSame('0.00',$this->body()['summary']['recognizedFeeIncome']);
+    }
     public function testFeeApprovalAndIncomeStayInOriginalAgencyAfterInternalVehicleTransfer(): void
     {
         $s=$this->prepareRefund('500.00');$this->db()->update('voiture',['bureau_id'=>$s['otherAgency']->getId()],['id'=>$s['car']->getId()]);$this->paidFeeDecision($s);$this->assertResponseIsSuccessful();
