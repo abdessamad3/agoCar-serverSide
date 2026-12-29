@@ -25,4 +25,6 @@ final class CashSettlementController extends AbstractController
     public function correctionPreview(int $id,int $settlementId,Request $r,WorkspaceCashCorrectionPreview $s): JsonResponse{return $this->response($s->preview($this->getUser(),$r,$id,$settlementId));}
     #[Route('/{settlementId}/payment-corrections',requirements:['settlementId'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
     public function correctPayments(int $id,int $settlementId,Request $r,WorkspaceCashCorrections $s): JsonResponse{return $this->response($s->record($this->getUser(),$r,$id,$settlementId));}
+    #[Route('/corrections',methods:['GET'])]
+    public function corrections(int $id,Request $r,WorkspaceCashSettlements $s): JsonResponse{return $this->response($s->correctionHistory($this->getUser(),$r,$id));}
 }

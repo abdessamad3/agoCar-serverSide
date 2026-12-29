@@ -49,7 +49,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
     ];
     private const READ_DIRECTORIES = [
         \App\Controller\Api\SharedBankController::class => ['listing', 'show', 'entries', 'access', 'stateHistory', 'openingHistory'],
-        \App\Controller\Api\CashSettlementController::class => ['listing', 'detail'],
+        \App\Controller\Api\CashSettlementController::class => ['listing', 'detail', 'corrections'],
         \App\Controller\Api\CashReviewController::class => ['preview', 'listing', 'detail'],
         \App\Controller\Api\ExpenseAttachmentController::class => ['listing', 'download'],
         \App\Controller\Api\WorkspaceExpenseController::class => ['suppliers', 'supplierBalance', 'listing', 'read', 'payments', 'supplierProfileHistory', 'supplierStateHistory'],
