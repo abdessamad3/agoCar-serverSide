@@ -117,6 +117,7 @@ final class FinancialAccountLedger
                     AND credit_source.company_id=cf.company_id AND credit_source.bureau_id=cf.bureau_id AND credit_source.client_id=cf.client_id
                     THEN 0
                 WHEN e.kind='payment_void' AND rv.id IS NOT NULL AND rp.id IS NULL AND rf.id IS NULL AND fp.id IS NULL AND cf.id IS NULL
+                    AND ((rv.cash_correction_id IS NULL AND rv.settlement_portion IS NULL AND rv.source_correction_id IS NULL) OR (a.kind='cash' AND a.shared_bank_id IS NULL AND vlc.id IS NOT NULL AND vlc.account_id=a.id AND vlc.company_id=a.company_id AND vlc.bureau_id=a.bureau_id AND rv.settlement_portion>0 AND (rv.source_correction_id <=> vrp.active_correction_id) AND vlc.actor_user_id=rv.actor_user_id AND vlc.reason=rv.reason AND vlc.recorded_at=rv.recorded_at))
                     AND rv.account_id=a.id AND rv.company_id=a.company_id AND rv.bureau_id=a.bureau_id AND rv.reservation_id=vrp.reservation_id AND rv.client_id=vrp.client_id AND rv.vehicle_id=vrp.vehicle_id
                     AND vrp.account_id=a.id AND vrp.company_id=a.company_id AND vrp.bureau_id=a.bureau_id AND COALESCE(vac.new_amount,vrp.amount)=rv.amount AND vrp.allocated_amount=vrp.amount AND void_credit.id IS NULL
                     AND prior.account_id=a.id AND prior.company_id=a.company_id AND prior.bureau_id=a.bureau_id AND prior.kind='rental_payment' AND prior.amount=vrp.amount AND prior.entry_key=CONCAT('payment:',vp.id) AND prior.occurred_at=vrp.received_at
@@ -144,6 +145,7 @@ final class FinancialAccountLedger
             LEFT JOIN cancellation_fee_payment fp ON fp.ledger_entry_id=e.id LEFT JOIN paiement fee ON fee.id=fp.payment_id LEFT JOIN rental_cancellation_fee_decision fd ON fd.id=fp.decision_id
             LEFT JOIN customer_credit_refund cf ON cf.ledger_entry_id=e.id LEFT JOIN paiement credit_out ON credit_out.id=cf.payment_id LEFT JOIN customer_credit credit_source ON credit_source.id=cf.credit_id
             LEFT JOIN rental_payment_void rv ON rv.ledger_entry_id=e.id LEFT JOIN rental_payment_receipt vrp ON vrp.id=rv.receipt_id LEFT JOIN paiement vp ON vp.id=vrp.payment_id LEFT JOIN rental_payment_correction vac ON vac.id=vrp.active_correction_id LEFT JOIN financial_account_entry prior ON prior.id=vrp.ledger_entry_id LEFT JOIN customer_credit void_credit ON void_credit.source_receipt_id=vrp.id
+            LEFT JOIN cash_settlement_correction vlc ON vlc.id=rv.cash_correction_id
             LEFT JOIN rental_payment_correction cx ON cx.ledger_entry_id=e.id LEFT JOIN rental_payment_receipt crp ON crp.id=cx.receipt_id LEFT JOIN paiement cp ON cp.id=crp.payment_id LEFT JOIN financial_account_entry cprior ON cprior.id=crp.ledger_entry_id LEFT JOIN customer_credit correction_credit ON correction_credit.source_receipt_id=crp.id LEFT JOIN rental_payment_correction prev ON prev.id=cx.previous_correction_id
             LEFT JOIN cash_settlement_correction clc ON clc.id=cx.cash_correction_id
             WHERE e.account_id IN (?) GROUP BY e.account_id".($lock?' FOR UPDATE':'');

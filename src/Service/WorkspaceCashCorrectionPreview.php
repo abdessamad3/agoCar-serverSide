@@ -27,7 +27,7 @@ final class WorkspaceCashCorrectionPreview
 
     private function authorize(WorkspaceAccess $a): void
     {
-        foreach(['report.financial_view','financial.cash_settlement_decide','payment.correct','rental.view','customer.view','vehicle.view','pricing.view'] as $permission)
+        foreach(['report.financial_view','financial.cash_settlement_decide','rental.view','customer.view','vehicle.view','pricing.view'] as $permission)
             if(!$a->allows($permission))throw new AccessDeniedHttpException('Linked cash correction review permission is required.');
     }
 
@@ -49,7 +49,7 @@ final class WorkspaceCashCorrectionPreview
             $seen[$item['receiptId']]=true;
             foreach(['correctedAmount','settlementPortion'] as $key){
                 $cents=WorkspacePricingMoney::cents($item[$key]??null,false);
-                if($cents<=0)throw new UnprocessableEntityHttpException('Use positive corrected amounts and explicitly related settlement portions.');
+                if($key==='settlementPortion'&&$cents===0)throw new UnprocessableEntityHttpException('Use a positive explicitly related settlement portion.');
                 $item[$key]=WorkspacePricingMoney::format($cents);
             }
         }
@@ -96,6 +96,7 @@ final class WorkspaceCashCorrectionPreview
         $settled=WorkspacePricingMoney::cents($state['remainingAmount']);$direction=$settled<0?-1:1;
         $items=[];$rentals=[];$paymentDelta=0;$portion=0;
         foreach($d['corrections'] as $item){
+            if(!$a->allows($item['correctedAmount']==='0.00'?'payment.cancel':'payment.correct'))throw new AccessDeniedHttpException('The selected receipt operation requires its own permission.');
             [$row,$rental]=$this->candidate($a,$accountId,$state['request']['cutoffEntryId'],$item,$lock);
             $delta=WorkspacePricingMoney::cents($row['paymentAdjustment']);$related=WorkspacePricingMoney::cents($item['settlementPortion'],false);
             if($delta*$direction<=0||$related>abs($delta))throw new ConflictHttpException('The explicitly related portion must match the error direction and cannot exceed it.');
@@ -137,7 +138,7 @@ final class WorkspaceCashCorrectionPreview
         $old=$history['correctedReceiptAmounts'][$receipt->getId()]??null;
         if($old===null)throw new ConflictHttpException('The receipt is missing from reconciled payment history.');
         $delta=WorkspacePricingMoney::cents($item['correctedAmount'],false)-WorkspacePricingMoney::cents($old,false);
-        return [$item+['oldAmount'=>$old,'activeCorrectionId'=>$receipt->getActiveCorrection()?->getId(),'ledgerEntryId'=>$entry,'paymentAdjustment'=>WorkspacePricingMoney::format($delta),'originalActorUserId'=>$data['actorUserId'],'receivedAt'=>$data['receivedAt']],
+        return [$item+['oldAmount'=>$old,'activeCorrectionId'=>$receipt->getActiveCorrection()?->getId(),'ledgerEntryId'=>$entry,'paymentAdjustment'=>WorkspacePricingMoney::format($delta),'originalActorUserId'=>$data['actorUserId'],'receivedAt'=>$data['receivedAt']]+($item['correctedAmount']==='0.00'?['operation'=>'void']:[]),
             ['reservationId'=>$r->getId(),'expectedVersion'=>$r->getWorkspaceDraftVersion(),'paidBefore'=>WorkspacePricingMoney::format($history['collectedCents']),'agreedTotal'=>$r->getTotal(),'deltaCents'=>0]];
     }
 }

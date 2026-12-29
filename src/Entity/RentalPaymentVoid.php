@@ -31,9 +31,16 @@ class RentalPaymentVoid
     #[ORM\Column(type:'decimal',precision:10,scale:2)] private string $amount;
     #[ORM\Column(type:'decimal',precision:10,scale:2)] private string $paidAfterVoid;
     #[ORM\Column(type:'datetime_immutable')] private \DateTimeImmutable $recordedAt;
-    public function __construct(Reservation $r,RentalPaymentReceipt $receipt,FinancialAccountEntry $entry,FinancialAccount $account,int $actor,array $d,string $remaining,\DateTimeImmutable $at,?string $effectiveAmount=null)
+    #[ORM\ManyToOne(targetEntity:CashSettlementCorrection::class)]
+    #[ORM\JoinColumn(nullable:true,onDelete:'RESTRICT')] private ?CashSettlementCorrection $cashCorrection=null;
+    #[ORM\ManyToOne(targetEntity:RentalPaymentCorrection::class)]
+    #[ORM\JoinColumn(nullable:true,onDelete:'RESTRICT')] private ?RentalPaymentCorrection $sourceCorrection=null;
+    #[ORM\Column(type:'decimal',precision:10,scale:2,nullable:true)] private ?string $settlementPortion=null;
+    public function __construct(Reservation $r,RentalPaymentReceipt $receipt,FinancialAccountEntry $entry,FinancialAccount $account,int $actor,array $d,string $remaining,\DateTimeImmutable $at,?string $effectiveAmount=null,?CashSettlementCorrection $cashCorrection=null,?string $portion=null)
     {
         $this->reservation=$r;$this->receipt=$receipt;$this->ledgerEntry=$entry;$this->account=$account;$this->companyId=$account->getCompanyId();$this->bureauId=$account->getBureau()->getId();$this->clientId=$r->getClient()->getId();$this->vehicleId=$r->getVoiture()->getId();$this->actorUserId=$actor;$this->sourceVersion=$d['expectedVersion'];$this->requestKey=$d['requestKey'];$this->reason=$d['reason'];$this->amount=$effectiveAmount??$receipt->data()['amount'];$this->paidAfterVoid=$remaining;$this->recordedAt=$at;
+        if(($cashCorrection===null)!==($portion===null)||($portion!==null&&\App\Service\WorkspacePricingMoney::cents($portion,false)<=0))throw new \LogicException('A linked void requires its explicitly allocated positive portion.');
+        $this->cashCorrection=$cashCorrection;$this->settlementPortion=$portion;if($cashCorrection!==null)$this->sourceCorrection=$receipt->getActiveCorrection();
     }
     public function getId(): ?int{return $this->id;}
     public function matches(int $rental,int $receipt,array $d,int $company,int $agency): bool
@@ -42,6 +49,6 @@ class RentalPaymentVoid
     }
     public function data(): array
     {
-        return ['id'=>$this->id,'receiptId'=>$this->receipt->getId(),'reservationId'=>$this->reservation->getId(),'accountId'=>$this->account->getId(),'ledgerEntryId'=>$this->ledgerEntry->getId(),'amount'=>$this->amount,'paidAfterVoid'=>$this->paidAfterVoid,'oldPaymentStatus'=>'payee','newPaymentStatus'=>'annulee','actorUserId'=>$this->actorUserId,'reason'=>$this->reason,'recordedAt'=>$this->recordedAt->format(DATE_ATOM),'sourceVersion'=>$this->sourceVersion,'requestVersion'=>$this->sourceVersion+1,'actualCustomerRefund'=>'0.00','correctionOnly'=>true,'currency'=>'MAD'];
+        return ['id'=>$this->id,'receiptId'=>$this->receipt->getId(),'reservationId'=>$this->reservation->getId(),'accountId'=>$this->account->getId(),'ledgerEntryId'=>$this->ledgerEntry->getId(),'amount'=>$this->amount,'paidAfterVoid'=>$this->paidAfterVoid,'oldPaymentStatus'=>'payee','newPaymentStatus'=>'annulee','actorUserId'=>$this->actorUserId,'reason'=>$this->reason,'recordedAt'=>$this->recordedAt->format(DATE_ATOM),'sourceVersion'=>$this->sourceVersion,'requestVersion'=>$this->sourceVersion+1,'actualCustomerRefund'=>'0.00','correctionOnly'=>true,'currency'=>'MAD']+($this->cashCorrection!==null?['cashSettlementCorrectionId'=>$this->cashCorrection->getId(),'settlementPortion'=>$this->settlementPortion,'sourceCorrectionId'=>$this->sourceCorrection?->getId()]:[]);
     }
 }

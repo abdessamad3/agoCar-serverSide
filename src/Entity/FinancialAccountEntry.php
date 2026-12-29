@@ -53,7 +53,7 @@ class FinancialAccountEntry
     {
         $amount=$effectiveAmount??$payment->getMontant();
         if($payment->getId()===null||\App\Service\WorkspacePricingMoney::cents($amount,false)<=0)throw new \LogicException('A retained positive payment is required.');
-        $entry=new self($account,$actor);$entry->entryKey='void-payment:'.$payment->getId();$entry->kind='payment_void';$entry->amount=\App\Service\WorkspacePricingMoney::format(-\App\Service\WorkspacePricingMoney::cents($amount,false));$entry->occurredAt=$at;$entry->reason=$reason;return $entry;
+        $entry=new self($account,$actor);$entry->entryKey='void-payment:'.$payment->getId();$entry->kind='payment_void';$entry->amount=\App\Service\WorkspacePricingMoney::format(-\App\Service\WorkspacePricingMoney::cents($amount,false));$entry->occurredAt=$at;$entry->recordedAt=$at;$entry->reason=$reason;return $entry;
     }
     public static function paymentCorrection(FinancialAccount $account,int $receiptId,int $version,string $adjustment,int $actor,string $reason,\DateTimeImmutable $at): self
     {
