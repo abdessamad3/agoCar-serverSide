@@ -6,8 +6,8 @@ Current user instruction, updated after increment 2.51:
 - Run the full backend regression after every 20 functional changes. A functional
   increment counts once, regardless of files, fixes or focused runs it contains.
 - The scheduling interval started at 0/20 after 2.51. Current counter: 20/20 after
-  2.71, verified with focused/affected checks. The next full run is expected after
-  2.71 if 2.52–2.71 remain 20 distinct functional changes.
+  2.71, verified with focused/affected checks. The 20-change boundary is reached;
+  the full regression is pending and the counter must not be reset before it.
 - Documentation-only updates do not advance the functional-change counter.
 - Do not describe focused verification or a partial run as a full regression.
 - Keep the last successful full baseline and scheduling counter in
@@ -55,3 +55,9 @@ Documentation-only saves do not count toward the 20 functional increments.
 Additional user instruction during 2.66: notify the user before any full backend
 regression. Do not start a full run silently. Focused checks continue per change.
 At the 20-change boundary, report/announce before the scheduled full run.
+
+Boundary reached at 2.71: all focused checks for 2.66–2.71 passed; no full run
+started in this turn. User notified that full regression is next. New functional
+work stops here under the continuous-work instruction. Last successful full
+baseline remains 2.45, not 2.71. Next continuation should address this pending
+regression before another functional batch.

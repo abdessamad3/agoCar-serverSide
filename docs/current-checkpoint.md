@@ -2,11 +2,12 @@
 
 - Backend: `/workspace/agoCar-serverSide`, branch `codex/phase-2-company-access`.
 - Current increment: 2.71. Git HEAD is the reviewable checkpoint; authorized backup
-  branch: `backup/backend-2.71` (verify remote before claiming it exists).
+  branch: `backup/backend-2.71-checkpoint` (verify remote before claiming it exists).
 - Newest work: Export agency account directories without shared bank balance leaks.
 - Verification: 5 focused/selected connected tests, 63 assertions, exit 0;
   dedicated-test preflights/schema and container lint passed. No full backend run.
-- Scheduling counter: 20/20 after 2.71. Next expected full run after 2.71.
+- Scheduling counter: 20/20 after 2.71. Batch boundary reached. Full regression
+  is pending; no full run has started and the counter has not been reset.
 - Last successful full baseline: 2.45 / `7e09aad`, 1628 tests / 10480 assertions.
 - Cadence and credit-saving rules: [verification policy](verification-policy.md).
 - Latest behavior, scope and evidence: [2.71](phase-2-account-directory-export.md).
@@ -29,3 +30,9 @@
   run the scheduled full backend regression and report. Keep progress updates.
 - Latest verification instruction: notify the user before any full backend run;
   focused checks only during ongoing increments.
+
+- Boundary handoff: the six increments 2.66–2.71 passed focused checks and were
+  backed up individually. User notified that full regression is next, not run.
+  Stop new functional changes at this boundary; the next continuation should
+  handle the pending full regression before starting another batch.
+- Batch evidence: [continuous batch checkpoint](phase-2-continuous-batch-20.md).
