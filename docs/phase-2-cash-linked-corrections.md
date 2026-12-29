@@ -1,5 +1,9 @@
 # Phase 2 increment 2.53 — atomic linked receipt corrections and cash reversal
 
+Subsequent increment 2.54 adds linked zero-amount mistaken-payment voids, including
+groups containing both operation types; see [linked voids](phase-2-cash-linked-voids.md).
+The description below retains the 2.53 checkpoint context.
+
 V3 decision 140 requires correcting explicitly selected receipt errors while
 reversing only their related portion of an earlier cash settlement. This increment
 records that approved group atomically, retaining the original payment, receipt,

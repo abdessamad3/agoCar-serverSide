@@ -75,13 +75,19 @@ checks passed 9 / 168. A final source-head guard rejects an older equal-amount
 correction even if the stored plan was changed to match; its focused interop run
 passed 7 / 210. Each completed run exited 0 with no errors/failures/skips.
 An initial affected run was intentionally stopped (exit 137) before completion to
-add that final guard; it is not a completed verification result. A fresh affected
-run is required on the final candidate source.
-Development migration/schema/container validation passed. Expanded focused,
+add that final guard; it is not a completed verification result. The fresh final
+affected run on candidate 0109abe passed 400 tests / 4673
+assertions, exit 0, zero errors/failures/skips. It includes all new preview,
+recording and committed-state cases, ordinary void/correction and historical
+payment paths, cash review/request/approval, account state/opening/reset, and
+representative cash/bank collections, transfers, expenses and shared banks.
+Development migration/schema/container validation passed. Dedicated test schema
+and container validation also passed after the dependent migration replay checks.
+Completed focused,
 committed-state and affected verification/checkpoint results are recorded in
 `/workspace/phase-2-status.md`; logs/JUnit use
 `/workspace/phase-2-logs/cash-linked-void-*`.
 
 This is one functional increment under the user's 20-change cadence; no full
-backend run. The scheduling counter advances from 2/20 to 3/20 only after its
-affected checks pass. Last successful full baseline remains 2.45 / 7e09aad.
+backend run. The scheduling counter is now 3/20 after its final affected checks
+passed. Last successful full baseline remains 2.45 / 7e09aad.
