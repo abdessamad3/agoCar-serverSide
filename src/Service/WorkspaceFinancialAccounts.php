@@ -132,9 +132,11 @@ final class WorkspaceFinancialAccounts
         $access = $this->context->selectedAgency($user, $request); $this->authorize($access);
         return $this->serialize($this->source($access, $id), $access);
     }
-    public function entries(Utilisateur $user, Request $request, int $id): array
+    public function entries(Utilisateur $user, Request $request, int $id,bool $exportAll=false): array
     {
-        $access = $this->context->selectedAgency($user, $request); $this->authorize($access); $account = $this->source($access, $id);
+        $access = $this->context->selectedAgency($user, $request); $this->authorize($access);
+        if($exportAll){if(!$access->allows('list.export'))throw new AccessDeniedHttpException('Account export permission is required.');if(array_diff(array_keys($request->query->all()),['dateFrom','dateTo']))throw new UnprocessableEntityHttpException('Export uses all filtered entries; omit pagination and unsupported filters.');}
+        $account = $this->source($access, $id);
         $this->balances([$account], $access);
         $q = $this->em->getRepository(FinancialAccountEntry::class)->createQueryBuilder('e')->where('e.account = :account AND e.companyId = :company AND e.bureauId = :agency')
             ->setParameter('account', $account)->setParameter('company', $access->membership->getCompany()->getId())->setParameter('agency', $access->bureau->getId());
@@ -147,8 +149,9 @@ final class WorkspaceFinancialAccounts
             if($range['toExclusiveUtc']!==null)$q->andWhere('e.occurredAt<:toUtc')->setParameter('toUtc',$range['toExclusiveUtc']);
         }
         $total = (int)(clone $q)->select('COUNT(e.id)')->getQuery()->getSingleScalarResult();
-        $page = max(1, $request->query->getInt('page', 1)); $limit = min(100, max(1, $request->query->getInt('limit', 20)));
+        if($exportAll&&$total>ScopedTableDocument::MAX_ROWS)throw new \Symfony\Component\HttpKernel\Exception\HttpException(413,'Narrow filters to export at most 100 entries.');
+        $page = $exportAll?1:max(1, $request->query->getInt('page', 1)); $limit = $exportAll?max(1,$total):min(100, max(1, $request->query->getInt('limit', 20)));
         $rows = $q->orderBy('e.id', 'DESC')->setFirstResult(($page - 1) * $limit)->setMaxResults($limit)->getQuery()->getResult();
-        return ['accountId' => $id, 'data' => array_map(fn(FinancialAccountEntry $e) => $e->data(), $rows), 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]]+($range!==null?['calendar'=>array_intersect_key($range,array_flip(['dateFrom','dateTo','timezone']))]:[]);
+        return ['accountId' => $id, 'data' => array_map(fn(FinancialAccountEntry $e) => $e->data(), $rows), 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]]+($range!==null?['calendar'=>array_intersect_key($range,array_flip(['dateFrom','dateTo','timezone']))]:[])+($exportAll?['context'=>['company'=>$access->membership->getCompany()->getNom(),'agency'=>$access->bureau->getNom(),'generatedAt'=>(new \DateTimeImmutable('now',new \DateTimeZone('UTC')))->format(DATE_ATOM)],'accountName'=>$account->data()['name']]:[]);
     }
 }

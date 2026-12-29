@@ -28,4 +28,12 @@ final class FinancialAccountController extends AbstractController
     public function show(int $id, Request $request, WorkspaceFinancialAccounts $service): JsonResponse { return $this->response($service->show($this->getUser(), $request, $id)); }
     #[Route('/{id}/entries', requirements: ['id'=>'[1-9][0-9]{0,9}'], methods: ['GET'])]
     public function entries(int $id, Request $request, WorkspaceFinancialAccounts $service): JsonResponse { return $this->response($service->entries($this->getUser(), $request, $id)); }
+    #[Route('/{id}/entries/export/{format}', requirements:['id'=>'[1-9][0-9]{0,9}','format'=>'pdf|excel'], methods:['GET'])]
+    public function exportEntries(int $id,string $format,Request $request,WorkspaceFinancialAccounts $service,\App\Service\ScopedTableDocument $document): \Symfony\Component\HttpFoundation\Response
+    {
+        $r=$service->entries($this->getUser(),$request,$id,true);$rows=[];$details=[];foreach($r['data'] as $e){$rows[]=[$e['id'],$e['kind'],$e['occurredAt'],$e['amount'],$e['actorUserId']];$details[]=['#'.$e['id'],$e['reason']];}
+        $report=['title'=>'Mouvements du compte '.$r['accountName'],'sheet'=>'Mouvements','context'=>$r['context'],'filters'=>['accountId'=>$id,'calendar'=>$r['calendar']??null,'scope'=>'selected_agency','note'=>'Mouvements, pas revenus locatifs. Aucun solde global de banque partagée.'],'headers'=>['ID','Nature','Date (UTC)','Montant signé (MAD)','Utilisateur'],'rows'=>$rows,'moneyColumns'=>[3],'details'=>$details];
+        $ext=$format==='excel'?'xml':'pdf';return new \Symfony\Component\HttpFoundation\Response($document->render($report,$format),200,['Content-Type'=>$format==='excel'?'application/vnd.ms-excel; charset=UTF-8':'application/pdf','Content-Disposition'=>'attachment; filename="account-'.$id.'-entries.'.$ext.'"','Cache-Control'=>'private, no-store','Vary'=>'Authorization, X-Company-ID, X-Agency-ID','X-Content-Type-Options'=>'nosniff']);
+    }
+
 }
