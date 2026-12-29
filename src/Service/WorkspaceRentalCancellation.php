@@ -44,7 +44,7 @@ final class WorkspaceRentalCancellation
         if (!is_int($d['expectedVersion']) || $d['expectedVersion'] < 1 || !in_array($d['initiator'] ?? null, ['customer', 'company'], true)) throw new UnprocessableEntityHttpException('A positive version and explicit cancellation initiator are required.');
         if (!$preview && (!is_string($d['reason'] ?? null) || trim($d['reason']) === '' || mb_strlen($d['reason']) > 1000)) throw new UnprocessableEntityHttpException('A cancellation reason of 1 to 1000 characters is required.');
         if ($paid && !$preview && (!is_array($d['reviewedSettlement'] ?? null) || array_is_list($d['reviewedSettlement']))) throw new UnprocessableEntityHttpException('The reviewed paid cancellation settlement is required.');
-        if(array_key_exists('feeFunding',$d)&&$d['feeFunding']!=='cash_only')throw new UnprocessableEntityHttpException('Choose the explicit cash-only fee funding workflow.');
+        if(array_key_exists('feeFunding',$d)&&!in_array($d['feeFunding'],['cash_only','restore_credit_review_fee'],true))throw new UnprocessableEntityHttpException('Choose an explicit supported credit restoration and fee review workflow.');
         return [...(array_key_exists('feeFunding',$d)?['feeFunding'=>$d['feeFunding']]:[]), ...($paid && !$preview ? ['reviewedSettlement' => $d['reviewedSettlement']] : []), 'expectedVersion' => $d['expectedVersion'], 'initiator' => $d['initiator'], 'reason' => $preview ? '' : trim($d['reason'])];
     }
     public function cancel(Utilisateur $user, Request $request, int $id): array
@@ -121,8 +121,11 @@ final class WorkspaceRentalCancellation
                 $history = $this->history->review($r, $current);
                 if ($history['collectedCents'] <= 0) throw new ConflictHttpException('A reconciled positive workspace advance is required.');
                 $cash= $history['collectedCents']-$history['creditAppliedCents'];$feeCents=WorkspacePricingMoney::cents($assessment['calculatedFee'],false);
-                if(isset($d['feeFunding'])&&($history['creditAppliedCents']<=0||$feeCents<=0))throw new UnprocessableEntityHttpException('Cash-only allocation requires applied credit and positive cancellation fees.');
-                if($history['creditAppliedCents']>0&&$feeCents>0&&(($d['feeFunding']??null)!=='cash_only'||$cash<=0))throw new ConflictHttpException('Choose a reviewed supported fee allocation; cash-only funding requires retained real collection evidence.');
+                if(isset($d['feeFunding'])&&($history['creditAppliedCents']<=0||$feeCents<=0))throw new UnprocessableEntityHttpException('Explicit credit/fee allocation requires applied credit and positive cancellation fees.');
+                if($history['creditAppliedCents']>0&&$feeCents>0){
+                    $mode=$d['feeFunding']??null;$supported=($mode==='cash_only'&&$cash>0)||($mode==='restore_credit_review_fee'&&$cash===0&&$history['payments']===[]);
+                    if(!$supported)throw new ConflictHttpException('Choose a supported explicit fee allocation for the actual retained collection evidence.');
+                }
                 $restorationPlan=$this->creditRestoration->plan($history['openCreditUses'],$current);
                 $ids = array_values(array_unique(array_column($history['payments'], 'accountId'))); sort($ids);
                 $accounts = $this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->where('a.id IN (:ids) AND a.bureau = :agency AND a.companyId = :company')->setParameter('ids', $ids)

@@ -1,7 +1,7 @@
 # Backend verification cadence — user instruction
 
 Live override: the user cancelled the full regression after 2.71 and later
-explicitly authorized focused financial work (2.72–2.73). Do not restart full
+explicitly authorized focused financial work (2.72–2.74). Do not restart full
 testing without a new explicit request; the historical cadence below does not
 override that cancellation. Last full baseline remains 2.45. No counter reset.
 
@@ -86,3 +86,7 @@ until newly requested; focused/affected checks continue.
 field name, was fixed and verified. Pause after that resolved failure under the
 continuous-work stop condition. The user-cancelled full run remains incomplete;
 do not restart without a new explicit request.
+
+2.74 is a third explicitly authorized post-boundary increment (23 since 2.51).
+All focused/affected checks passed. Prior cancelled full run remains incomplete;
+no counter reset, new full baseline or automatic restart.

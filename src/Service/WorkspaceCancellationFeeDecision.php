@@ -88,7 +88,7 @@ final class WorkspaceCancellationFeeDecision
                     || $snapshot['retainedFromAdvance'] !== WorkspacePricingMoney::format(min($fee, $collected)) || $pendingAmount !== WorkspacePricingMoney::format(max(0, $fee - $collected))
                     || $this->canonical($snapshot['payments']) !== $this->canonical($history['payments'])) throw new ConflictHttpException('Review the original collected funds and pending fee difference.');
                 $ids = array_values(array_unique(array_column($history['payments'], 'accountId'))); sort($ids);
-                if (!$ids) throw new ConflictHttpException('Paid cancellation requires retained collection evidence.');
+                if (!$ids) $this->assertRestoredCreditOnlyFee($proof,$r,$current,$snapshot,$history);
                 $accounts = $this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->where('a.id IN (:ids) AND a.companyId = :company AND a.bureau = :agency')
                     ->setParameter('ids', $ids)->setParameter('company', $current->membership->getCompany()->getId())->setParameter('agency', $current->bureau)->orderBy('a.id', 'ASC')->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getResult();
                 if (count($accounts) !== count($ids)) throw new ConflictHttpException('Review the scoped receiving accounts.');
@@ -116,6 +116,18 @@ final class WorkspaceCancellationFeeDecision
             $this->activity->logCreate('RentalCancellationFeeDecision', $decision->getId(), $decision->data(), $current->bureau);
             return $decision->data();
         });
+    }
+    /** Empty cash-account evidence is eligible only for fully proved credit restoration. */
+    private function assertRestoredCreditOnlyFee(RentalCancellation $proof,Reservation $r,WorkspaceAccess $a,array $snapshot,array $history): void
+    {
+        if(($snapshot['feeFunding']??null)!=='restore_credit_review_fee'||($snapshot['retainedFromCredit']??null)!=='0.00'||($snapshot['originalCollectedAmount']??null)!=='0.00'||$history['grossCollectedCents']!==0||$history['creditAppliedCents']!==0||$history['payments']!==[]||empty($snapshot['creditRestorations']))throw new ConflictHttpException('Paid cancellation requires retained collection or restored-credit evidence.');
+        $rows=$this->em->getConnection()->fetchAllAssociative('SELECT x.*,u.reservation_id,u.amount AS used_amount,u.credit_id AS used_credit_id FROM customer_credit_restoration x JOIN customer_credit_use u ON u.id=x.credit_use_id WHERE x.cancellation_id=? ORDER BY x.credit_id,x.credit_use_id FOR UPDATE',[$proof->getId()]);$actual=[];$sum=0;
+        foreach($rows as $row){
+            if((int)$row['company_id']!==$a->membership->getCompany()->getId()||(int)$row['bureau_id']!==$a->bureau->getId()||(int)$row['client_id']!==$r->getClient()->getId()||(int)$row['reservation_id']!==$r->getId()||(int)$row['credit_id']!==(int)$row['used_credit_id']||$row['amount']!==$row['used_amount'])throw new ConflictHttpException('Restored-credit cancellation scope requires reconciliation.');
+            $amount=WorkspacePricingMoney::cents($row['amount'],false);if($amount<=0||$sum>WorkspacePricingMoney::MAX-$amount)throw new ConflictHttpException('Restored-credit cancellation amount requires reconciliation.');$sum+=$amount;
+            $actual[]=['creditUseId'=>(int)$row['credit_use_id'],'creditId'=>(int)$row['credit_id'],'amount'=>$row['amount'],'creditVersion'=>(int)$row['credit_version'],'availableAfterRestoration'=>$row['available_after_restoration']];
+        }
+        if($sum<=0||($snapshot['creditRestorationAmount']??null)!==WorkspacePricingMoney::format($sum)||$this->canonical($actual)!==$this->canonical($snapshot['creditRestorations']))throw new ConflictHttpException('The original restored credit must be reconciled before deciding its cancellation fee.');
     }
     private function canonical(array $v): array
     {
