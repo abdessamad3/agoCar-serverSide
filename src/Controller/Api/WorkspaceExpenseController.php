@@ -29,6 +29,11 @@ final class WorkspaceExpenseController extends AbstractController
     public function supplierStateHistory(int $id,Request $r,WorkspaceSupplierProfiles $s): JsonResponse{return $this->response($s->stateHistory($this->getUser(),$r,$id));}
     #[Route('',methods:['GET'])]
     public function listing(Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->listing($this->getUser(),$r));}
+    #[Route('/export',methods:['GET'])]
+    public function exportPdf(Request $r,WorkspaceExpenses $s,\App\Service\ExpenseListDocument $document): Response
+    {
+        return new Response($document->render($s->listing($this->getUser(),$r,null,true)),200,['Content-Type'=>'application/pdf','Content-Disposition'=>'attachment; filename="expenses.pdf"','Cache-Control'=>'private, no-store','Vary'=>'Authorization, X-Company-ID, X-Agency-ID','X-Content-Type-Options'=>'nosniff']);
+    }
     #[Route('/export/excel',methods:['GET'])]
     public function exportExcel(Request $r,WorkspaceExpenses $s,\App\Service\ExpenseListSpreadsheet $document): Response
     {
