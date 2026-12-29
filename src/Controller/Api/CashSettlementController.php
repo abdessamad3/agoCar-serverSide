@@ -34,4 +34,11 @@ final class CashSettlementController extends AbstractController
         $report=$s->correctionHistory($this->getUser(),$r,$id,true);
         return new Response($document->render($report),200,['Content-Type'=>'application/pdf','Content-Disposition'=>'attachment; filename="cash-corrections-'.$id.'.pdf"','Cache-Control'=>'private, no-store','Vary'=>'Authorization, X-Company-ID, X-Agency-ID','X-Content-Type-Options'=>'nosniff']);
     }
+    #[Route('/corrections/export/excel',methods:['GET'])]
+    public function exportCorrectionSpreadsheet(int $id,Request $r,WorkspaceCashSettlements $s,\App\Service\CashCorrectionHistorySpreadsheet $document): Response
+    {
+        $report=$s->correctionHistory($this->getUser(),$r,$id,true);
+        return new Response($document->render($report),200,['Content-Type'=>'application/vnd.ms-excel; charset=UTF-8','Content-Disposition'=>'attachment; filename="cash-corrections-'.$id.'.xml"','Cache-Control'=>'private, no-store','Vary'=>'Authorization, X-Company-ID, X-Agency-ID','X-Content-Type-Options'=>'nosniff']);
+    }
+
 }

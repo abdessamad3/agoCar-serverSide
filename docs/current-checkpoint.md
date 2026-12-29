@@ -1,16 +1,16 @@
 # Current checkpoint — read this before the long history
 
 - Backend: `/workspace/agoCar-serverSide`, branch `codex/phase-2-company-access`.
-- Current increment: 2.59. Git HEAD is the reviewable checkpoint; authorized backup
-  branch: `backup/backend-2.59` (verify remote before claiming it exists).
-- Newest work: correction-history local calendar filters shared by JSON and PDF,
-  using the effective company/agency timezone and unchanged financial data.
-- Verification: 16 focused/selected connected tests, 137 assertions, exit 0;
+- Current increment: 2.60. Git HEAD is the reviewable checkpoint; authorized backup
+  branch: `backup/backend-2.60` (verify remote before claiming it exists).
+- Newest work: Excel XML correction-history export sharing verified filters/totals,
+  independent permissions, literal text cells and unchanged financial data.
+- Verification: 11 focused/selected connected tests, 151 assertions, exit 0;
   dedicated-test preflights/schema and container lint passed. No full backend run.
-- Scheduling counter: 8/20 after 2.59. Next expected full run after 2.71.
+- Scheduling counter: 9/20 after 2.60. Next expected full run after 2.71.
 - Last successful full baseline: 2.45 / `7e09aad`, 1628 tests / 10480 assertions.
 - Cadence and credit-saving rules: [verification policy](verification-policy.md).
-- Latest behavior, scope and evidence: [2.59](phase-2-cash-history-calendar.md).
+- Latest behavior, scope and evidence: [2.60](phase-2-cash-history-excel.md).
 - Larger progress/remaining scope: `/workspace/phase-2-status.md` and
   `/workspace/v3-remaining-work.md`; read only needed sections.
 - Canonical specification: `/workspace/rental-platform-v3-specification.md`;
