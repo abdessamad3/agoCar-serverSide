@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Entity;
 use Doctrine\ORM\Mapping as ORM;
 
-/** Restores one full noncash use on a reviewed fee-free cancellation. */
+/** Restores one full noncash use on a reviewed cancellation with no fees retained from credit. */
 #[ORM\Entity(readOnly: true)]
 #[ORM\Index(name: 'idx_credit_restore_credit', columns: ['credit_id'])]
 #[ORM\Index(name: 'idx_credit_restore_cancel', columns: ['cancellation_id'])]

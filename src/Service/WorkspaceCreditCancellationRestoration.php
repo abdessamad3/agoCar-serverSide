@@ -9,7 +9,7 @@ use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,ConflictHttpException};
 
-/** Internal atomic full credit restoration; invoked only from reviewed zero-fee cancellation. */
+/** Internal atomic full credit restoration; invoked from reviewed cancellation with no credit-funded fees. */
 final class WorkspaceCreditCancellationRestoration
 {
     public function __construct(private EntityManagerInterface $em,private WorkspaceCustomerCreditHistory $history,private ActivityLogService $activity) {}

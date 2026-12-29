@@ -61,3 +61,16 @@ started in this turn. User notified that full regression is next. New functional
 work stops here under the continuous-work instruction. Last successful full
 baseline remains 2.45, not 2.71. Next continuation should address this pending
 regression before another functional batch.
+
+- Latest instruction: user explicitly stopped the full regression while running.
+  Docker test container termination was verified. Exit 137 is user cancellation,
+  not a completed regression or evidence of memory exhaustion. Last displayed
+  progress: 61/2035 (2%). No complete JUnit result accepted. Counter remains
+  20/20; successful full baseline remains 2.45. Do not restart full tests without
+  a new user request. Log: /workspace/phase-2-logs/backend-2.71-full-stopped.log.
+
+After cancellation, user explicitly continued remaining financial work. 2.72 is
+one additional functional increment beyond the reached 20-change boundary
+(21 since the 2.51 scheduling restart). This does not reset the pending full
+regression or replace the successful 2.45 baseline. Full testing stays stopped
+until newly requested; focused/affected checks continue.

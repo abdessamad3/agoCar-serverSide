@@ -1,16 +1,18 @@
 # Current checkpoint — read this before the long history
 
 - Backend: `/workspace/agoCar-serverSide`, branch `codex/phase-2-company-access`.
-- Current increment: 2.71. Git HEAD is the reviewable checkpoint; authorized backup
-  branch: `backup/backend-2.71-checkpoint` (verify remote before claiming it exists).
-- Newest work: Export agency account directories without shared bank balance leaks.
-- Verification: 5 focused/selected connected tests, 63 assertions, exit 0;
-  dedicated-test preflights/schema and container lint passed. No full backend run.
-- Scheduling counter: 20/20 after 2.71. Batch boundary reached. Full regression
-  is pending; no full run has started and the counter has not been reset.
+- Current increment: 2.72. Git HEAD is the reviewable checkpoint; authorized backup
+  branch: `backup/backend-2.72` (verify remote before claiming it exists).
+- Newest work: explicit received-funds fee allocation, full applied-credit
+  restoration and real-money-only refund due on mixed-funded cancellation.
+- Verification: focused 12 tests / 301 assertions plus atomic/proof 2 / 43;
+  all exit 0; dedicated-test preflights/schema and container lint passed.
+- Previous work batch reached 20/20 at 2.71. One additional functional increment
+  authorized after the user stopped full regression; 21 since the 2.51 restart.
+  This is not a successful full check or a reset of the pending full-test count.
 - Last successful full baseline: 2.45 / `7e09aad`, 1628 tests / 10480 assertions.
 - Cadence and credit-saving rules: [verification policy](verification-policy.md).
-- Latest behavior, scope and evidence: [2.71](phase-2-account-directory-export.md).
+- Latest behavior, scope and evidence: [2.72](phase-2-cash-funded-credit-cancellation.md).
 - Larger progress/remaining scope: `/workspace/phase-2-status.md` and
   `/workspace/v3-remaining-work.md`; read only needed sections.
 - Canonical specification: `/workspace/rental-platform-v3-specification.md`;
@@ -36,3 +38,13 @@
   Stop new functional changes at this boundary; the next continuation should
   handle the pending full regression before starting another batch.
 - Batch evidence: [continuous batch checkpoint](phase-2-continuous-batch-20.md).
+
+- Latest instruction: user explicitly stopped the full regression while running.
+  Docker test container termination was verified. Exit 137 is user cancellation,
+  not a completed regression or evidence of memory exhaustion. Last displayed
+  progress: 61/2035 (2%). No complete JUnit result accepted. Counter remains
+  20/20; successful full baseline remains 2.45. Do not restart full tests without
+  a new user request. Log: /workspace/phase-2-logs/backend-2.71-full-stopped.log.
+
+- Latest continuation: user authorized remaining financial work after cancelling
+  full regression. Continue scoped checks only; do not restart full testing.

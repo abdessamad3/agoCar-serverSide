@@ -39,12 +39,13 @@ final class WorkspaceRentalCancellation
     {
         try { $d = json_decode($request->getContent(), true, 512, JSON_THROW_ON_ERROR); } catch (\JsonException) { throw new BadRequestHttpException('Invalid JSON.'); }
         if (!is_array($d) || !str_starts_with(ltrim($request->getContent()), '{')) throw new BadRequestHttpException('A JSON object is required.');
-        if (array_diff(array_keys($d), $preview ? ['expectedVersion', 'initiator'] : ($paid ? ['expectedVersion', 'initiator', 'reason', 'reviewedSettlement'] : ['expectedVersion', 'initiator', 'reason']))) throw new UnprocessableEntityHttpException('Unsupported cancellation fields.');
+        if (array_diff(array_keys($d), $preview ? ($paid ? ['expectedVersion', 'initiator', 'feeFunding'] : ['expectedVersion', 'initiator']) : ($paid ? ['expectedVersion', 'initiator', 'reason', 'reviewedSettlement', 'feeFunding'] : ['expectedVersion', 'initiator', 'reason']))) throw new UnprocessableEntityHttpException('Unsupported cancellation fields.');
         if (!array_key_exists('expectedVersion', $d)) throw new HttpException(428, 'The current request version is required.');
         if (!is_int($d['expectedVersion']) || $d['expectedVersion'] < 1 || !in_array($d['initiator'] ?? null, ['customer', 'company'], true)) throw new UnprocessableEntityHttpException('A positive version and explicit cancellation initiator are required.');
         if (!$preview && (!is_string($d['reason'] ?? null) || trim($d['reason']) === '' || mb_strlen($d['reason']) > 1000)) throw new UnprocessableEntityHttpException('A cancellation reason of 1 to 1000 characters is required.');
         if ($paid && !$preview && (!is_array($d['reviewedSettlement'] ?? null) || array_is_list($d['reviewedSettlement']))) throw new UnprocessableEntityHttpException('The reviewed paid cancellation settlement is required.');
-        return [...($paid && !$preview ? ['reviewedSettlement' => $d['reviewedSettlement']] : []), 'expectedVersion' => $d['expectedVersion'], 'initiator' => $d['initiator'], 'reason' => $preview ? '' : trim($d['reason'])];
+        if(array_key_exists('feeFunding',$d)&&$d['feeFunding']!=='cash_only')throw new UnprocessableEntityHttpException('Choose the explicit cash-only fee funding workflow.');
+        return [...(array_key_exists('feeFunding',$d)?['feeFunding'=>$d['feeFunding']]:[]), ...($paid && !$preview ? ['reviewedSettlement' => $d['reviewedSettlement']] : []), 'expectedVersion' => $d['expectedVersion'], 'initiator' => $d['initiator'], 'reason' => $preview ? '' : trim($d['reason'])];
     }
     public function cancel(Utilisateur $user, Request $request, int $id): array
     {
@@ -83,7 +84,7 @@ final class WorkspaceRentalCancellation
             if ($existing) {
                 if ($preview) throw new ConflictHttpException('This request is already cancelled; review its retained evidence.');
                 $this->em->refresh($existing, LockMode::PESSIMISTIC_WRITE);
-                if ($existing->isPaidSettlement() === $paid && (!$paid || $this->canonical($existing->reviewedSettlement()) === $this->canonical($d['reviewedSettlement'])) && $existing->matchesScope($current->membership->getCompany()->getId(), $current->bureau->getId()) && $existing->matches($d) && $r->getReservationStatus() === 'annulee'
+                if ($existing->isPaidSettlement() === $paid && ($existing->reviewedSettlement()['feeFunding']??null)===($d['feeFunding']??null) && (!$paid || $this->canonical($existing->reviewedSettlement()) === $this->canonical($d['reviewedSettlement'])) && $existing->matchesScope($current->membership->getCompany()->getId(), $current->bureau->getId()) && $existing->matches($d) && $r->getReservationStatus() === 'annulee'
                     && $r->getWorkspaceDraftVersion() === $existing->getSourceVersion() + 1 && $r->getTotal() === '0.00') return $existing->data();
                 throw new ConflictHttpException('Cancellation already exists; reload its current workflow.');
             }
@@ -119,7 +120,9 @@ final class WorkspaceRentalCancellation
             if ($paid) {
                 $history = $this->history->review($r, $current);
                 if ($history['collectedCents'] <= 0) throw new ConflictHttpException('A reconciled positive workspace advance is required.');
-                if($history['creditAppliedCents']>0&&$assessment['calculatedFee']!=='0.00')throw new ConflictHttpException('Credit-funded cancellation with fees requires a reviewed fee allocation workflow.');
+                $cash= $history['collectedCents']-$history['creditAppliedCents'];$feeCents=WorkspacePricingMoney::cents($assessment['calculatedFee'],false);
+                if(isset($d['feeFunding'])&&($history['creditAppliedCents']<=0||$feeCents<=0))throw new UnprocessableEntityHttpException('Cash-only allocation requires applied credit and positive cancellation fees.');
+                if($history['creditAppliedCents']>0&&$feeCents>0&&(($d['feeFunding']??null)!=='cash_only'||$cash<$feeCents))throw new ConflictHttpException('Choose a reviewed supported fee allocation; cash-only funding must cover the entire fee.');
                 $restorationPlan=$this->creditRestoration->plan($history['openCreditUses'],$current);
                 $ids = array_values(array_unique(array_column($history['payments'], 'accountId'))); sort($ids);
                 $accounts = $this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->where('a.id IN (:ids) AND a.bureau = :agency AND a.companyId = :company')->setParameter('ids', $ids)
@@ -134,6 +137,7 @@ final class WorkspaceRentalCancellation
                     'retainedFromAdvance' => WorkspacePricingMoney::format(min($fee, $collected)), 'amountToRefund' => WorkspacePricingMoney::format(max(0, $collected - $fee)),
                     'feeDifferencePendingReview' => WorkspacePricingMoney::format(max(0, $fee - $collected)), 'feePolicy' => $assessment['policy'], 'payments' => $history['payments'],
                     'cancellationExecutionAvailable' => true, 'refundExecutionAvailable' => false, 'cancellationRecorded' => false, 'cashRefundRecorded' => false, 'feeDebtPosted' => false];
+                if(isset($d['feeFunding']))$reviewed+=['feeFunding'=>$d['feeFunding'],'retainedFromCredit'=>'0.00'];
                 if($history['creditAppliedCents']>0)$reviewed+=['creditRestorationAmount'=>WorkspacePricingMoney::format($history['creditAppliedCents']),'creditRestorations'=>$restorationPlan];
                 if ($preview) return $reviewed;
                 if ($this->canonical($d['reviewedSettlement']) !== $this->canonical($reviewed)) throw new ConflictHttpException('The reviewed settlement changed; preview again before cancelling.');
