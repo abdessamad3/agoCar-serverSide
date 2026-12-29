@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,BadRequestHttpException,ConflictHttpException,HttpException,NotFoundHttpException,UnprocessableEntityHttpException};
 final class WorkspaceCashSettlements
 {
-    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private FinancialAccountLedger $ledger,private CashReviewHistory $reviews,private CashSettlementHistory $history,private ActivityLogService $activity){}
+    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private FinancialAccountLedger $ledger,private CashReviewHistory $reviews,private CashSettlementHistory $history,private ActivityLogService $activity,private WorkspaceRentalPolicies $policies,private WorkspaceCalendarRange $calendar){}
     private function authorize(WorkspaceAccess $a,?string $action=null): void{if(!$a->allows('report.financial_view')||($action!==null&&!$a->allows($action)))throw new AccessDeniedHttpException('Cash settlement permission is required.');}
     private function source(WorkspaceAccess $a,int $id,bool $lock): FinancialAccount
     {
@@ -74,7 +74,7 @@ final class WorkspaceCashSettlements
         $a=$this->context->selectedAgency($user,$r);$this->authorize($a,$exportAll?'list.export':null);
         $query=$r->query->all();
         if($exportAll&&(array_key_exists('page',$query)||array_key_exists('limit',$query)))throw new UnprocessableEntityHttpException('Export includes all filtered groups; omit page and limit.');
-        if(array_diff(array_keys($query),['page','limit','effect','settlementId','actorId','search']))throw new UnprocessableEntityHttpException('Unsupported correction history filters.');
+        if(array_diff(array_keys($query),['page','limit','effect','settlementId','actorId','search','dateFrom','dateTo']))throw new UnprocessableEntityHttpException('Unsupported correction history filters.');
         $effect=$query['effect']??'all';
         if(!is_string($effect)||!in_array($effect,['all','reversed','related_zero','keep_settlement'],true))throw new UnprocessableEntityHttpException('Choose a supported settlement effect.');
         $filters=[];
@@ -86,10 +86,14 @@ final class WorkspaceCashSettlements
         $search=$query['search']??'';
         if(!is_string($search)||mb_strlen($search)>200)throw new UnprocessableEntityHttpException('Use a search of at most 200 characters.');
         $search=trim($search);$page=$filters['page']??1;$limit=min(100,$filters['limit']??20);
-        return $this->em->getConnection()->transactional(function()use($a,$id,$effect,$filters,$search,$page,$limit,$exportAll):array{
-            $account=$this->source($a,$id,false);[, $states]=$this->inspect($account,$a,false);
+        return $this->em->getConnection()->transactional(function()use($a,$id,$effect,$filters,$search,$page,$limit,$exportAll,$query):array{
+            $account=$this->source($a,$id,false);
+            $range=$this->calendar->parse($query,$this->policies->availabilityValues($a)['timezone']);$publicRange=array_intersect_key($range,array_flip(['dateFrom','dateTo','timezone']));
+            [, $states]=$this->inspect($account,$a,false);
             $rows=[];$payment=0;$reversal=0;$net=0;
             foreach($states['byId'] as $state)foreach($state['linkedCorrections'] as $record){
+                $at=new \DateTimeImmutable($record['recordedAt']);
+                if(($range['fromUtc']!==null&&$at<$range['fromUtc'])||($range['toExclusiveUtc']!==null&&$at>=$range['toExclusiveUtc']))continue;
                 $kind=isset($record['settlementEffect'])?'keep_settlement':($record['reversalEntryId']===null?'related_zero':'reversed');
                 if(($effect!=='all'&&$effect!==$kind)||(isset($filters['settlementId'])&&$record['settlementId']!==$filters['settlementId'])||(isset($filters['actorId'])&&$record['actorUserId']!==$filters['actorId'])||($search!==''&&mb_stripos($record['reason'],$search)===false))continue;
                 $adjustment=0;foreach($record['corrections'] as $item)$adjustment+=WorkspacePricingMoney::cents($item['newAmount'],false)-WorkspacePricingMoney::cents($item['oldAmount'],false);
@@ -99,7 +103,7 @@ final class WorkspaceCashSettlements
                 $payment+=$adjustment;$reversal+=$reverse;$net+=$change;
             }
             usort($rows,static fn(array $left,array $right):int=>$right['id']<=>$left['id']);
-            return ['accountId'=>$id,'data'=>$exportAll?$rows:array_slice($rows,($page-1)*$limit,$limit),'totals'=>['paymentAdjustment'=>WorkspacePricingMoney::format($payment),'settlementReversal'=>WorkspacePricingMoney::format($reversal),'netCashAdjustment'=>WorkspacePricingMoney::format($net)],'currency'=>'MAD','meta'=>['total'=>count($rows),'page'=>$page,'limit'=>$exportAll?count($rows):$limit]]+($exportAll?['context'=>['company'=>$a->membership->getCompany()->getNom(),'agency'=>$a->bureau->getNom(),'account'=>$account->data()['name'],'generatedAt'=>(new \DateTimeImmutable('now',new \DateTimeZone('UTC')))->format(DATE_ATOM)],'filters'=>['effect'=>$effect,'settlementId'=>$filters['settlementId']??null,'actorId'=>$filters['actorId']??null,'search'=>$search]]:[]);
+            return ['accountId'=>$id,'calendar'=>$publicRange,'data'=>$exportAll?$rows:array_slice($rows,($page-1)*$limit,$limit),'totals'=>['paymentAdjustment'=>WorkspacePricingMoney::format($payment),'settlementReversal'=>WorkspacePricingMoney::format($reversal),'netCashAdjustment'=>WorkspacePricingMoney::format($net)],'currency'=>'MAD','meta'=>['total'=>count($rows),'page'=>$page,'limit'=>$exportAll?count($rows):$limit]]+($exportAll?['context'=>['company'=>$a->membership->getCompany()->getNom(),'agency'=>$a->bureau->getNom(),'account'=>$account->data()['name'],'generatedAt'=>(new \DateTimeImmutable('now',new \DateTimeZone('UTC')))->format(DATE_ATOM)],'filters'=>['effect'=>$effect,'settlementId'=>$filters['settlementId']??null,'actorId'=>$filters['actorId']??null,'search'=>$search]+$publicRange]:[]);
         });
     }
 }
