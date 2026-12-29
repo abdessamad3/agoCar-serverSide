@@ -57,13 +57,15 @@ final class WorkspaceExpenseAttachmentsTest extends ApiTestCase
         $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['other']->getId());$this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['expense.attachment_view'])],['membership_id'=>$s['member']->getId(),'bureau_id'=>$s['other']->getId()]);$this->httpClient->request('GET',$doc['url']);$this->assertResponseStatusCodeSame(404);
     }
     #[DataProvider('badInputs')]
-    public function testStrictAttachmentFieldsAndContentTypes(array $extra,string $content,string $name,int $status): void
+    public function testStrictAttachmentFieldsAndContentTypes(array $extra,string $content,string $name,int $status,bool $oversized=false): void
     {
+        // Keep large file bytes out of PHPUnit's retained/exported data-provider metadata.
+        if($oversized)$content.=str_repeat('x',10*1024*1024);
         $s=$this->scope();$this->upload($s,$extra,$this->file($content,$name));$this->assertResponseStatusCodeSame($status);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM expense_attachment'));$this->assertSame([],$this->files());
     }
     public static function badInputs(): iterable
     {
-        foreach([['requestKey'=>'x'],['reason'=>str_repeat('x',1001)],['reason'=>['invalid']],['companyId'=>1],['amount'=>'900.00']] as $extra)yield [$extra,self::PDF,'invoice.pdf',422];yield [[],'','empty.pdf',400];yield [[],'<script>alert(1)</script>','invoice.pdf',415];yield [[],'<?php echo 1;','invoice.png',415];yield [[],self::PDF.str_repeat('x',10*1024*1024),'big.pdf',413];
+        foreach([['requestKey'=>'x'],['reason'=>str_repeat('x',1001)],['reason'=>['invalid']],['companyId'=>1],['amount'=>'900.00']] as $extra)yield [$extra,self::PDF,'invoice.pdf',422];yield [[],'','empty.pdf',400];yield [[],'<script>alert(1)</script>','invoice.pdf',415];yield [[],'<?php echo 1;','invoice.png',415];yield [[],self::PDF,'big.pdf',413,true];
     }
     public function testDetectedMimeControlsStoredExtensionAndDownloadName(): void
     {

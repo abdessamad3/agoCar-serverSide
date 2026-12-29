@@ -80,7 +80,17 @@ permissions, duplicates, audit rollback, orphan/corrupt proof, archive/history,
 committed approval/rejection/revocation/scope against older snapshots, and rental
 interop proving old receipts require review while new receipt correction works.
 Development migration/schema/container checks passed. No frontend or canonical V3
-change. Full backend regression is required now for the six-change batch 2.46–2.51;
-its completion and baseline are recorded in /workspace/phase-2-status.md. A candidate
-backup is not a claim that the full suite or V3 is complete.
+change. The attempted full regression stopped with PHP's 128 MiB memory limit
+in PHPUnit's exporter at the oversized attachment dataset, exit 255; it did not
+complete and does not establish a new baseline. The unchanged oversized upload
+is now generated inside the test rather than retained/exported in provider
+metadata. No application memory limit, upload size or rejection assertion changed.
+The user explicitly deferred the next full run until six further functional
+changes (expected 2.52–2.57). Focused/affected checks continue for each change;
+last successful full baseline remains 2.45 / 7e09aad, 1628 tests / 10480 assertions.
+The scheduling counter restarts at 0/6 by that override, not by a full-suite pass.
+Targeted attachment verification passed 31 tests / 187 assertions, exit 0, with
+zero errors/failures/skips and 70.50 MiB reported memory under the unchanged
+128 MiB limit. The result is recorded in /workspace/phase-2-status.md. Neither
+this checkpoint nor its backup claims that full regression or V3 is complete.
 Logs/JUnit: /workspace/phase-2-logs/cash-settlement-approval-*.

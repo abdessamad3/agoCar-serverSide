@@ -15,13 +15,20 @@ zero errors/failures/skips. The verified local commit is recorded in
 received this full run after focused/affected verification per increment.
 Previous full baseline: 2.39 / df9a36d, 1464 tests / 9449 assertions, exit 0.
 
-Current batch: sixth functional change 2.51 has passed focused/affected checks;
-full regression for 2.46–2.51 is now due and pending. Do not claim a new full
-baseline or reset the counter until that run passes.
-Last full baseline remains 2.45 / 7e09aad; no full run for 2.46 through 2.50 alone.
-The next full regression is due after completing the six-change batch since
-baseline 2.45: expected 2.51 if increments 2.46 through 2.51 remain six distinct
-changes. The final full-run result and verified checkpoint are in /workspace/phase-2-status.md.
+User override after increment 2.51: defer the next full backend run until six
+further functional changes are completed (expected 2.52–2.57). Continue focused
+and affected-path verification for every change. The scheduling counter for this
+new interval starts at 0/6 after 2.51; this does NOT establish a new full baseline.
+The attempted 2.46–2.51 full run stopped with PHP's 128 MiB memory exhaustion
+in PHPUnit's data-provider exporter, exit 255, and did not finish. Its oversized
+attachment fixture was changed to generate bytes inside the test instead of
+retaining/exporting them in provider metadata; the rejection behavior and upload
+size remain identical. Targeted verification is recorded in the increment doc.
+Do not rerun the full suite now: the user's later explicit deferral supersedes
+the earlier due-at-2.51 schedule. Carry those six changes into the eventual full
+regression as well. Last successful full baseline remains 2.45 / 7e09aad,
+1628 tests / 10480 assertions, exit 0. Do not describe the partial run or focused
+checks as a completed full regression.
 
 Focused failures are fixed and retested immediately; the batch schedule does not
 defer a failing change's own verification. Development schema validation,
