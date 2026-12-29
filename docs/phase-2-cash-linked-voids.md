@@ -1,5 +1,10 @@
 # Phase 2 increment 2.54 — linked mistaken-payment voids
 
+Subsequent increment 2.55 supports receipt increases and reductions together when
+their nonzero net related amount fits the remaining settlement; see
+[opposite receipt errors](phase-2-cash-mixed-errors.md). The text below retains
+the 2.54 checkpoint context.
+
 V3 decision 140 includes reviewing a mistakenly recorded receipt and its related
 cash settlement before correction. A corrected amount of zero now produces the
 existing retained payment-void operation inside the atomic linked group. It never

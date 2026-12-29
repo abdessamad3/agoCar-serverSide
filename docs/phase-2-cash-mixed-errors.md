@@ -75,9 +75,14 @@ when a later increase or audit fails after the earlier reduction/void was flushe
 Representative existing correction/void and repeated-allocation groups pass in
 the same run. Development schema and dependency-container checks passed.
 
-Expanded affected verification/checkpoint is recorded in
-`/workspace/phase-2-status.md`; logs/JUnit use
+Complete affected JUnit confirms 422 executed tests / 5280 assertions with zero
+errors/failures/skips. The wrapper stdout ended before the CLI summary and its exit
+file was not retained after execution interruption; no exit code is inferred. The
+complete 422-case XML is preserved with a recovered-result JSON documenting this
+limitation. A fresh run of all 22 new-path tests passed 607 assertions, exit 0, with
+zero errors/failures/skips. Current schema/container checks also passed, exit 0.
+Verification/checkpoint is recorded in `/workspace/phase-2-status.md`; logs/JUnit use
 `/workspace/phase-2-logs/cash-mixed-errors-*`.
 This is one functional increment in the user's 20-change interval; the counter
-advances from 3/20 to 4/20 only after affected checks pass. No full backend run;
+is now 4/20 after complete affected JUnit and the fresh focused run were verified. No full backend run;
 last successful full baseline remains 2.45 / 7e09aad.
