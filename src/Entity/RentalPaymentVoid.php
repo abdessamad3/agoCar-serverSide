@@ -39,7 +39,7 @@ class RentalPaymentVoid
     public function __construct(Reservation $r,RentalPaymentReceipt $receipt,FinancialAccountEntry $entry,FinancialAccount $account,int $actor,array $d,string $remaining,\DateTimeImmutable $at,?string $effectiveAmount=null,?CashSettlementCorrection $cashCorrection=null,?string $portion=null)
     {
         $this->reservation=$r;$this->receipt=$receipt;$this->ledgerEntry=$entry;$this->account=$account;$this->companyId=$account->getCompanyId();$this->bureauId=$account->getBureau()->getId();$this->clientId=$r->getClient()->getId();$this->vehicleId=$r->getVoiture()->getId();$this->actorUserId=$actor;$this->sourceVersion=$d['expectedVersion'];$this->requestKey=$d['requestKey'];$this->reason=$d['reason'];$this->amount=$effectiveAmount??$receipt->data()['amount'];$this->paidAfterVoid=$remaining;$this->recordedAt=$at;
-        if(($cashCorrection===null)!==($portion===null)||($portion!==null&&\App\Service\WorkspacePricingMoney::cents($portion,false)<=0))throw new \LogicException('A linked void requires its explicitly allocated positive portion.');
+        if(($cashCorrection===null)!==($portion===null)||($portion!==null&&(\App\Service\WorkspacePricingMoney::cents($portion,false)<0||(\App\Service\WorkspacePricingMoney::cents($portion,false)===0&&!$cashCorrection->keepsSettlement()))))throw new \LogicException('A linked void requires its explicitly allocated positive portion.');
         $this->cashCorrection=$cashCorrection;$this->settlementPortion=$portion;if($cashCorrection!==null)$this->sourceCorrection=$receipt->getActiveCorrection();
     }
     public function getId(): ?int{return $this->id;}

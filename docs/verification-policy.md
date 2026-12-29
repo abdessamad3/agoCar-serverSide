@@ -5,8 +5,8 @@ Current user instruction, updated after increment 2.51:
 - Run focused tests for each functional change and its affected connected paths.
 - Run the full backend regression after every 20 functional changes. A functional
   increment counts once, regardless of files, fixes or focused runs it contains.
-- The scheduling interval started at 0/20 after 2.51. Current counter: 4/20 after
-  2.55, verified with focused/affected checks. The next full run is expected after
+- The scheduling interval started at 0/20 after 2.51. Current counter: 5/20 after
+  2.56, verified with focused/affected checks. The next full run is expected after
   2.71 if 2.52–2.71 remain 20 distinct functional changes.
 - Documentation-only updates do not advance the functional-change counter.
 - Do not describe focused verification or a partial run as a full regression.
@@ -31,3 +31,13 @@ retaining/exporting them in provider metadata; upload size and rejection behavio
 remain identical. Targeted attachment verification passed 31 tests / 187 assertions.
 The scheduling restart is the user's deferral, not a new full baseline. Include
 all changes since 2.45 in the eventual full regression, including 2.46–2.51.
+
+## Cost-aware work style — user instruction after 2.55
+
+Read the saved checkpoint and touched files instead of rereading the conversation
+or entire project. Verify each functional change with focused and genuinely
+affected paths; avoid repeating successful broad subsets without a new dependency,
+source change, failure or unresolved concern. Full backend cadence stays 20 changes.
+Keep progress/output concise, preserve reviewable checkpoints and GitHub backups,
+and retain checks for money, authority and tenant isolation. Documentation-only
+updates do not count as functional changes.

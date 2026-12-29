@@ -45,7 +45,7 @@ final class WorkspaceCashCorrections
             $plan=$this->preview->recalculate($current,$d['reviewedPlan'],$accountId,$settlementId);
             if(CashCorrectionPlan::canonical($plan)!==CashCorrectionPlan::canonical($d['reviewedPlan']))throw new ConflictHttpException('Refresh and review the complete linked correction plan.');
             $settlement=$this->em->find(CashSettlementRequest::class,$settlementId,LockMode::PESSIMISTIC_WRITE);$at=new \DateTimeImmutable('now',new \DateTimeZone('UTC'));
-            $entry=FinancialAccountEntry::cashSettlementReversal($account,$user->getId(),$d['requestKey'],$plan['settlementReversal'],$d['reason'],$at);$this->em->persist($entry);$this->em->flush();
+            $entry=null;if($plan['settlementReversal']!=='0.00'){$entry=FinancialAccountEntry::cashSettlementReversal($account,$user->getId(),$d['requestKey'],$plan['settlementReversal'],$d['reason'],$at);$this->em->persist($entry);$this->em->flush();}
             $batch=new CashSettlementCorrection($settlement,$account,$entry,$user->getId(),$d,$plan,$at);$this->em->persist($batch);
             $rentals=[];foreach($plan['rentals'] as $rental)$rentals[$rental['reservationId']]=['entity'=>$this->em->find(Reservation::class,$rental['reservationId'],LockMode::PESSIMISTIC_WRITE),'paid'=>WorkspacePricingMoney::cents($rental['paidBefore'],false)];
             foreach($plan['corrections'] as $item){

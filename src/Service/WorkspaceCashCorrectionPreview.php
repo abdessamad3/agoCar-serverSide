@@ -35,12 +35,13 @@ final class WorkspaceCashCorrectionPreview
     {
         try{$d=json_decode($r->getContent(),true,512,JSON_THROW_ON_ERROR);}catch(\JsonException){throw new BadRequestHttpException('Invalid JSON.');}
         if(!is_array($d)||!str_starts_with(ltrim($r->getContent()),'{'))throw new BadRequestHttpException('A JSON object is required.');
-        if(array_diff(array_keys($d),['expectedVersion','expectedEntryId','corrections']))throw new UnprocessableEntityHttpException('Unsupported linked review fields.');
+        if(array_diff(array_keys($d),['expectedVersion','expectedEntryId','corrections','settlementEffect']))throw new UnprocessableEntityHttpException('Unsupported linked review fields.');
         foreach(['expectedVersion','expectedEntryId'] as $key){
             if(!array_key_exists($key,$d))throw new HttpException(428,'Current settlement and account boundaries are required.');
             if(!is_int($d[$key])||$d[$key]<1)throw new UnprocessableEntityHttpException('Use current positive integer boundaries.');
         }
         if(!is_array($d['corrections']??null)||!array_is_list($d['corrections'])||count($d['corrections'])<1||count($d['corrections'])>100)throw new UnprocessableEntityHttpException('Select between 1 and 100 receipt corrections per preview.');
+        $effect=$d['settlementEffect']??'reverse_related';if(!in_array($effect,['reverse_related','keep_settlement'],true))throw new UnprocessableEntityHttpException('Choose the reviewed settlement effect.');$d['settlementEffect']=$effect;
         $seen=[];
         foreach($d['corrections'] as &$item){
             if(!is_array($item)||array_is_list($item)||array_diff(array_keys($item),['reservationId','receiptId','expectedVersion','correctedAmount','settlementPortion']))throw new UnprocessableEntityHttpException('Unsupported receipt correction fields.');
@@ -49,7 +50,7 @@ final class WorkspaceCashCorrectionPreview
             $seen[$item['receiptId']]=true;
             foreach(['correctedAmount','settlementPortion'] as $key){
                 $cents=WorkspacePricingMoney::cents($item[$key]??null,false);
-                if($key==='settlementPortion'&&$cents===0)throw new UnprocessableEntityHttpException('Use a positive explicitly related settlement portion.');
+                if($key==='settlementPortion'&&(($effect==='keep_settlement'&&$cents!==0)||($effect==='reverse_related'&&$cents===0)))throw new UnprocessableEntityHttpException('Use zero portions only when explicitly retaining the settlement.');
                 $item[$key]=WorkspacePricingMoney::format($cents);
             }
         }
@@ -71,7 +72,7 @@ final class WorkspaceCashCorrectionPreview
             if(!is_array($item))throw new UnprocessableEntityHttpException('Use the reviewed receipt selection.');
             $items[]=array_intersect_key($item,array_flip(['reservationId','receiptId','expectedVersion','correctedAmount','settlementPortion']));
         }
-        $request=Request::create('/linked-review','POST',content:json_encode(['expectedVersion'=>$plan['settlementVersion']??null,'expectedEntryId'=>$plan['expectedEntryId']??null,'corrections'=>$items],JSON_THROW_ON_ERROR));
+        $request=Request::create('/linked-review','POST',content:json_encode(['expectedVersion'=>$plan['settlementVersion']??null,'expectedEntryId'=>$plan['expectedEntryId']??null,'corrections'=>$items,'settlementEffect'=>$plan['settlementEffect']??'reverse_related'],JSON_THROW_ON_ERROR));
         return $this->calculate($a,$this->input($request),$accountId,$settlementId,true);
     }
 
@@ -93,8 +94,7 @@ final class WorkspaceCashCorrectionPreview
         foreach($states['byId'] as $other)if($other['status']==='approved'&&$other['decision']['ledgerEntryId']>$state['decision']['ledgerEntryId'])throw new ConflictHttpException('A later cash settlement requires a broader linked review.');
 
         if($states['pendingIds'])throw new ConflictHttpException('Resolve pending cash settlement requests before linked correction.');
-        $settled=WorkspacePricingMoney::cents($state['remainingAmount']);$direction=$settled<0?-1:1;
-        if($settled===0)throw new ConflictHttpException('This settlement has no remaining amount to reverse.');
+        $settled=WorkspacePricingMoney::cents($state['remainingAmount']);$direction=WorkspacePricingMoney::cents($state['request']['amount'])<0?-1:1;$keep=$d['settlementEffect']==='keep_settlement';
         $items=[];$rentals=[];$paymentDelta=0;$portion=0;
         foreach($d['corrections'] as $item){
             if(!$a->allows($item['correctedAmount']==='0.00'?'payment.cancel':'payment.correct'))throw new AccessDeniedHttpException('The selected receipt operation requires its own permission.');
@@ -106,7 +106,7 @@ final class WorkspaceCashCorrectionPreview
             $rentals[$id]??=$rental;$rentals[$id]['deltaCents']+=$delta;
             $sign=$delta<0?-1:1;$paymentDelta+=$delta;$portion+=$sign*$direction*$related;$items[]=$row+['settlementReversal'=>WorkspacePricingMoney::format(-$sign*$related)];
         }
-        if($portion<=0||$portion>abs($settled)||abs($paymentDelta)>WorkspacePricingMoney::MAX)throw new ConflictHttpException('The net explicitly related errors must fit the remaining settlement direction, amount and monetary range.');
+        if($portion<0||$portion>abs($settled)||abs($paymentDelta)>WorkspacePricingMoney::MAX)throw new ConflictHttpException('The net explicitly related errors must fit the remaining settlement direction, amount and monetary range.');
         // Stable sign ordering keeps every per-rental intermediate paid total within its agreement.
         usort($items,static fn(array $left,array $right):int=>(WorkspacePricingMoney::cents($left['paymentAdjustment'])<0?0:1)<=>(WorkspacePricingMoney::cents($right['paymentAdjustment'])<0?0:1));
         $order=[];$running=[];
@@ -125,7 +125,7 @@ final class WorkspaceCashCorrectionPreview
         if($after<0||$after>WorkspacePricingMoney::MAX)throw new ConflictHttpException('The linked correction exceeds the supported cash balance.');
         return ['previewOnly'=>true,'requiresLinkedApproval'=>true,'accountId'=>$accountId,'settlementId'=>$settlementId,'settlementVersion'=>$state['version'],'expectedEntryId'=>$period['cutoffEntryId'],'reviewVersion'=>$period['reviewVersion'],
             'correctionVersion'=>$state['correctionVersion'],'availableSettlementAmount'=>$state['remainingAmount'],'originalSettlementAmount'=>$state['request']['amount'],'paymentAdjustment'=>WorkspacePricingMoney::format($paymentDelta),'settlementReversal'=>WorkspacePricingMoney::format($reversal),'remainingSettlementAmount'=>WorkspacePricingMoney::format($settled+$reversal),
-            'netCashAdjustment'=>WorkspacePricingMoney::format($net),'balanceBefore'=>$balance,'balanceAfter'=>WorkspacePricingMoney::format($after),'actualCustomerRefund'=>'0.00','currency'=>'MAD','corrections'=>$items,'rentals'=>$rentalRows];
+            'netCashAdjustment'=>WorkspacePricingMoney::format($net),'balanceBefore'=>$balance,'balanceAfter'=>WorkspacePricingMoney::format($after),'actualCustomerRefund'=>'0.00','currency'=>'MAD','corrections'=>$items,'rentals'=>$rentalRows]+($keep?['settlementEffect'=>'keep_settlement']:[]);
     }
 
     private function candidate(WorkspaceAccess $a,int $accountId,int $cutoff,array $item,bool $lock): array

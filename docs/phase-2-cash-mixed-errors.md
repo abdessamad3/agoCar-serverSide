@@ -1,5 +1,9 @@
 # Phase 2 increment 2.55 — opposite receipt errors in one linked cash review
 
+Increment 2.56 adds zero-net related groups and explicit keep-settlement review;
+see [no-reversal corrections](phase-2-cash-no-reversal.md). The description below
+retains the 2.55 checkpoint context.
+
 V3 decision 140 permits reviewing several explicitly identified receipt errors
 against an earlier cash settlement. The approved group now supports receipt
 reductions and increases together, including a linked zero-amount void where
