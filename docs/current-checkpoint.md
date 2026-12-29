@@ -1,16 +1,16 @@
 # Current checkpoint — read this before the long history
 
 - Backend: `/workspace/agoCar-serverSide`, branch `codex/phase-2-company-access`.
-- Current increment: 2.57. Git HEAD is the reviewable checkpoint; authorized backup
-  branch: `backup/backend-2.57` (verify remote before claiming it exists).
-- Newest work: read-only cash correction history, with effect/settlement/actor/
-  literal reason filters, pagination and matching totals before pages.
-- Verification: 15 focused/selected connected tests, 300 assertions, exit 0;
+- Current increment: 2.58. Git HEAD is the reviewable checkpoint; authorized backup
+  branch: `backup/backend-2.58` (verify remote before claiming it exists).
+- Newest work: scoped correction-history PDF export using all filtered groups,
+  separate export/view grants, protected rendering and unchanged financial data.
+- Verification: 9 focused/selected connected tests, 166 assertions, exit 0;
   dedicated-test preflights/schema and container lint passed. No full backend run.
-- Scheduling counter: 6/20 after 2.57. Next expected full run after 2.71.
+- Scheduling counter: 7/20 after 2.58. Next expected full run after 2.71.
 - Last successful full baseline: 2.45 / `7e09aad`, 1628 tests / 10480 assertions.
 - Cadence and credit-saving rules: [verification policy](verification-policy.md).
-- Latest behavior, scope and evidence: [2.57](phase-2-cash-correction-history.md).
+- Latest behavior, scope and evidence: [2.58](phase-2-cash-correction-export.md).
 - Larger progress/remaining scope: `/workspace/phase-2-status.md` and
   `/workspace/v3-remaining-work.md`; read only needed sections.
 - Canonical specification: `/workspace/rental-platform-v3-specification.md`;

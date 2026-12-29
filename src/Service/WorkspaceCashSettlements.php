@@ -69,10 +69,11 @@ final class WorkspaceCashSettlements
             $account=$this->source($a,$id,false);[$period,$states]=$this->inspect($account,$a,false);if($settlementId!==null){if(!isset($states['byId'][$settlementId]))throw new NotFoundHttpException('Cash settlement request not found.');return $this->projection($states['byId'][$settlementId],$period,$a,$account);}$status=$r->query->getString('status','all');if(!in_array($status,['all','pending_approval','rejected','approved'],true))throw new UnprocessableEntityHttpException('Use a supported settlement status.');$rows=[];foreach(array_reverse($states['byId'],true) as $state)if($status==='all'||$state['status']===$status)$rows[]=$this->projection($state,$period,$a,$account);$page=max(1,$r->query->getInt('page',1));$limit=min(100,max(1,$r->query->getInt('limit',20)));return ['accountId'=>$id,'data'=>array_slice($rows,($page-1)*$limit,$limit),'meta'=>['total'=>count($rows),'page'=>$page,'limit'=>$limit]];
         });
     }
-    public function correctionHistory(Utilisateur $user,Request $r,int $id): array
+    public function correctionHistory(Utilisateur $user,Request $r,int $id,bool $exportAll=false): array
     {
-        $a=$this->context->selectedAgency($user,$r);$this->authorize($a);
+        $a=$this->context->selectedAgency($user,$r);$this->authorize($a,$exportAll?'list.export':null);
         $query=$r->query->all();
+        if($exportAll&&(array_key_exists('page',$query)||array_key_exists('limit',$query)))throw new UnprocessableEntityHttpException('Export includes all filtered groups; omit page and limit.');
         if(array_diff(array_keys($query),['page','limit','effect','settlementId','actorId','search']))throw new UnprocessableEntityHttpException('Unsupported correction history filters.');
         $effect=$query['effect']??'all';
         if(!is_string($effect)||!in_array($effect,['all','reversed','related_zero','keep_settlement'],true))throw new UnprocessableEntityHttpException('Choose a supported settlement effect.');
@@ -85,7 +86,7 @@ final class WorkspaceCashSettlements
         $search=$query['search']??'';
         if(!is_string($search)||mb_strlen($search)>200)throw new UnprocessableEntityHttpException('Use a search of at most 200 characters.');
         $search=trim($search);$page=$filters['page']??1;$limit=min(100,$filters['limit']??20);
-        return $this->em->getConnection()->transactional(function()use($a,$id,$effect,$filters,$search,$page,$limit):array{
+        return $this->em->getConnection()->transactional(function()use($a,$id,$effect,$filters,$search,$page,$limit,$exportAll):array{
             $account=$this->source($a,$id,false);[, $states]=$this->inspect($account,$a,false);
             $rows=[];$payment=0;$reversal=0;$net=0;
             foreach($states['byId'] as $state)foreach($state['linkedCorrections'] as $record){
@@ -98,7 +99,7 @@ final class WorkspaceCashSettlements
                 $payment+=$adjustment;$reversal+=$reverse;$net+=$change;
             }
             usort($rows,static fn(array $left,array $right):int=>$right['id']<=>$left['id']);
-            return ['accountId'=>$id,'data'=>array_slice($rows,($page-1)*$limit,$limit),'totals'=>['paymentAdjustment'=>WorkspacePricingMoney::format($payment),'settlementReversal'=>WorkspacePricingMoney::format($reversal),'netCashAdjustment'=>WorkspacePricingMoney::format($net)],'currency'=>'MAD','meta'=>['total'=>count($rows),'page'=>$page,'limit'=>$limit]];
+            return ['accountId'=>$id,'data'=>$exportAll?$rows:array_slice($rows,($page-1)*$limit,$limit),'totals'=>['paymentAdjustment'=>WorkspacePricingMoney::format($payment),'settlementReversal'=>WorkspacePricingMoney::format($reversal),'netCashAdjustment'=>WorkspacePricingMoney::format($net)],'currency'=>'MAD','meta'=>['total'=>count($rows),'page'=>$page,'limit'=>$exportAll?count($rows):$limit]]+($exportAll?['context'=>['company'=>$a->membership->getCompany()->getNom(),'agency'=>$a->bureau->getNom(),'account'=>$account->data()['name'],'generatedAt'=>(new \DateTimeImmutable('now',new \DateTimeZone('UTC')))->format(DATE_ATOM)],'filters'=>['effect'=>$effect,'settlementId'=>$filters['settlementId']??null,'actorId'=>$filters['actorId']??null,'search'=>$search]]:[]);
         });
     }
 }

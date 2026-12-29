@@ -4,8 +4,9 @@ namespace App\Controller\Api;
 use App\Service\WorkspaceCashSettlements;
 use App\Service\WorkspaceCashCorrectionPreview;
 use App\Service\WorkspaceCashCorrections;
+use App\Service\CashCorrectionHistoryDocument;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Component\HttpFoundation\{JsonResponse,Request};
+use Symfony\Component\HttpFoundation\{JsonResponse,Request,Response};
 use Symfony\Component\Routing\Attribute\Route;
 #[Route('/api/financial-accounts/{id}/cash-settlements',requirements:['id'=>'[1-9][0-9]{0,9}'])]
 final class CashSettlementController extends AbstractController
@@ -27,4 +28,10 @@ final class CashSettlementController extends AbstractController
     public function correctPayments(int $id,int $settlementId,Request $r,WorkspaceCashCorrections $s): JsonResponse{return $this->response($s->record($this->getUser(),$r,$id,$settlementId));}
     #[Route('/corrections',methods:['GET'])]
     public function corrections(int $id,Request $r,WorkspaceCashSettlements $s): JsonResponse{return $this->response($s->correctionHistory($this->getUser(),$r,$id));}
+    #[Route('/corrections/export',methods:['GET'])]
+    public function exportCorrections(int $id,Request $r,WorkspaceCashSettlements $s,CashCorrectionHistoryDocument $document): Response
+    {
+        $report=$s->correctionHistory($this->getUser(),$r,$id,true);
+        return new Response($document->render($report),200,['Content-Type'=>'application/pdf','Content-Disposition'=>'attachment; filename="cash-corrections-'.$id.'.pdf"','Cache-Control'=>'private, no-store','Vary'=>'Authorization, X-Company-ID, X-Agency-ID','X-Content-Type-Options'=>'nosniff']);
+    }
 }
