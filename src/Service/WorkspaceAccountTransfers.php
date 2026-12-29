@@ -13,7 +13,7 @@ use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,BadRequest
 
 final class WorkspaceAccountTransfers
 {
-    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private FinancialAccountLedger $ledger,private ActivityLogService $activity) {}
+    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private FinancialAccountLedger $ledger,private ActivityLogService $activity,private WorkspaceRentalPolicies $policies,private WorkspaceCalendarRange $calendar) {}
     private function authorize(WorkspaceAccess $a,bool $write): void
     {
         if(!$a->allows('report.financial_view')||($write&&!$a->allows('financial.transfer_record')))throw new AccessDeniedHttpException('Account transfer permission is required.');
@@ -61,13 +61,17 @@ final class WorkspaceAccountTransfers
     public function listing(Utilisateur $user,Request $request): array
     {
         $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);
-        return $this->em->getConnection()->transactional(function()use($a,$request):array{
+        $query=$request->query->all();$range=null;
+        if(array_key_exists('timezone',$query))throw new UnprocessableEntityHttpException('The transfer calendar uses the workspace timezone.');
+        if(array_key_exists('dateFrom',$query)||array_key_exists('dateTo',$query))$range=$this->calendar->parse($query,$this->policies->availabilityValues($a)['timezone']);
+        return $this->em->getConnection()->transactional(function()use($a,$request,$range):array{
             $q=$this->em->getRepository(FinancialAccountTransfer::class)->createQueryBuilder('t')->where('t.companyId=:company AND (t.bureauId=:agency OR t.targetBureauId=:agency)')->setParameter('company',$a->membership->getCompany()->getId())->setParameter('agency',$a->bureau->getId());
+            if($range!==null){if($range['fromUtc']!==null)$q->andWhere('t.transferredAt>=:fromUtc')->setParameter('fromUtc',$range['fromUtc']);if($range['toExclusiveUtc']!==null)$q->andWhere('t.transferredAt<:toUtc')->setParameter('toUtc',$range['toExclusiveUtc']);}
             $total=(int)(clone $q)->select('COUNT(t.id)')->getQuery()->getSingleScalarResult();$page=max(1,$request->query->getInt('page',1));$limit=min(100,max(1,$request->query->getInt('limit',20)));
             $rows=$q->orderBy('t.id','DESC')->setFirstResult(($page-1)*$limit)->setMaxResults($limit)->getQuery()->getResult();$ids=[];
             foreach($rows as $row){$data=$row->data();$ids[]=$data['sourceAccountId'];$ids[]=$data['targetAccountId'];}
             if($ids){$ids=array_values(array_unique($ids));$accounts=$this->em->getRepository(FinancialAccount::class)->findBy(['id'=>$ids]);if(count($accounts)!==count($ids))throw new ConflictHttpException('Transfer account evidence is missing.');$this->ledger->reconcileCompanyAccounts($accounts,$a);}
-            return ['data'=>array_map(fn(FinancialAccountTransfer $t)=>$t->dataForAgency($a->bureau->getId()),$rows),'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]];
+            return ['data'=>array_map(fn(FinancialAccountTransfer $t)=>$t->dataForAgency($a->bureau->getId()),$rows),'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]]+($range!==null?['calendar'=>array_intersect_key($range,array_flip(['dateFrom','dateTo','timezone']))]:[]);
         });
     }
     private function lockedAccounts(Utilisateur $user,WorkspaceAccess $access,array $data): array
