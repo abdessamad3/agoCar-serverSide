@@ -94,9 +94,11 @@ final class WorkspaceFinancialAccounts
         $balance=$this->balances([$a], $access, $lock)[$a->getId()];
         return $a->getSharedBank()?$a->data()+['balanceVisible'=>false,'movementScope'=>'selected_agency']:$a->data()+$balance;
     }
-    public function listing(Utilisateur $user, Request $request): array
+    public function listing(Utilisateur $user, Request $request,bool $exportAll=false): array
     {
-        $access = $this->context->selectedAgency($user, $request); $this->authorize($access); $q = $this->query($access);
+        $access = $this->context->selectedAgency($user, $request); $this->authorize($access);
+        if($exportAll){if(!$access->allows('list.export'))throw new AccessDeniedHttpException('Account directory export permission is required.');if(array_diff(array_keys($request->query->all()),['status','kind','search']))throw new UnprocessableEntityHttpException('Export includes all matching accounts; omit pagination and unsupported filters.');}
+        $q = $this->query($access);
         $state=$request->query->getString('status','active');if(!in_array($state,['active','archived','all'],true))throw new BadRequestHttpException('Invalid account status.');if($state!=='all')$q->andWhere($state==='active'?'a.archivedAt IS NULL':'a.archivedAt IS NOT NULL');
         $kind = $request->query->getString('kind');
         if ($kind !== '' && !in_array($kind, ['cash', 'bank'], true)) throw new BadRequestHttpException('Invalid account kind.');
@@ -104,9 +106,10 @@ final class WorkspaceFinancialAccounts
         if (($search = trim($request->query->getString('search'))) !== '') $q->andWhere('a.name LIKE :search')->setParameter('search', '%'.$search.'%');
         $page = max(1, $request->query->getInt('page', 1)); $limit = min(100, max(1, $request->query->getInt('limit', 20)));
         $total = (int)(clone $q)->select('COUNT(a.id)')->getQuery()->getSingleScalarResult();
+        if($exportAll){if($total>ScopedTableDocument::MAX_ROWS)throw new \Symfony\Component\HttpKernel\Exception\HttpException(413,'Narrow filters to export at most 100 accounts.');$page=1;$limit=max(1,$total);}
         $rows = $q->orderBy('a.id', 'ASC')->setFirstResult(($page - 1) * $limit)->setMaxResults($limit)->getQuery()->getResult();
         $balances = $this->balances($rows, $access);
-        return ['data' => array_map(fn(FinancialAccount $a) => $a->getSharedBank()?$a->data()+['balanceVisible'=>false,'movementScope'=>'selected_agency']:$a->data()+$balances[$a->getId()], $rows), 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]];
+        return ['data' => array_map(fn(FinancialAccount $a) => $a->getSharedBank()?$a->data()+['balanceVisible'=>false,'movementScope'=>'selected_agency']:$a->data()+$balances[$a->getId()], $rows), 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]]+($exportAll?['context'=>['company'=>$access->membership->getCompany()->getNom(),'agency'=>$access->bureau->getNom(),'generatedAt'=>(new \DateTimeImmutable('now',new \DateTimeZone('UTC')))->format(DATE_ATOM)],'filters'=>['status'=>$state,'kind'=>$kind,'search'=>$search]]:[]);
     }
     public function receivingOptions(Utilisateur $user, Request $request): array
     {

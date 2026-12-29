@@ -39,6 +39,10 @@ final class WorkspaceSharedBanksTest extends ApiTestCase
         $this->login($s,'user',$agency);$this->post('/api/expenses',['requestKey'=>$key,'amount'=>'800.00','category'=>'repair','incurredAt'=>'2026-02-01T00:00:00Z']);$this->assertResponseIsSuccessful();$expense=$this->body()['expenseId'];
         $this->post('/api/expenses/'.$expense.'/payments',['expectedVersion'=>1,'requestKey'=>$key.'-payment','accountId'=>(int)$s['channels'][$s[$agency]->getId()],'amount'=>$amount,'paidAt'=>'2026-02-02T00:00:00Z','reason'=>'Actual supplier payment','confirmedActualPayment'=>true]);
     }
+    public function testAccountDirectoryExportDoesNotLeakGlobalSharedBankBalance(): void
+    {
+        $s=$this->create($this->scope());$this->login($s,'manager');$this->httpClient->request('GET','/api/financial-accounts/export/excel');$this->assertResponseIsSuccessful();$xml=$this->httpClient->getResponse()->getContent();$this->assertStringContainsString('One company bank',$xml);$this->assertStringNotContainsString('1200.00',$xml);$this->assertStringContainsString('Non affiché (banque partagée)',$xml);$this->httpClient->request('GET','/api/financial-accounts/export/pdf');$this->assertResponseIsSuccessful();$this->assertStringStartsWith('%PDF-',$this->httpClient->getResponse()->getContent());
+    }
     public function testOneOpeningAndSharedFundsWhileManagerOnlySeesAgencyMovements(): void
     {
         $s=$this->create($this->scope());$this->assertSame('1200.00',$this->db()->fetchOne('SELECT SUM(opening_amount) FROM financial_account WHERE shared_bank_id=?',[$s['bank']['id']]));

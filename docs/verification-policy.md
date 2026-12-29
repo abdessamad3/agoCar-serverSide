@@ -5,8 +5,8 @@ Current user instruction, updated after increment 2.51:
 - Run focused tests for each functional change and its affected connected paths.
 - Run the full backend regression after every 20 functional changes. A functional
   increment counts once, regardless of files, fixes or focused runs it contains.
-- The scheduling interval started at 0/20 after 2.51. Current counter: 19/20 after
-  2.70, verified with focused/affected checks. The next full run is expected after
+- The scheduling interval started at 0/20 after 2.51. Current counter: 20/20 after
+  2.71, verified with focused/affected checks. The next full run is expected after
   2.71 if 2.52–2.71 remain 20 distinct functional changes.
 - Documentation-only updates do not advance the functional-change counter.
 - Do not describe focused verification or a partial run as a full regression.
