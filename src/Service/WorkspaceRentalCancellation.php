@@ -122,7 +122,7 @@ final class WorkspaceRentalCancellation
                 if ($history['collectedCents'] <= 0) throw new ConflictHttpException('A reconciled positive workspace advance is required.');
                 $cash= $history['collectedCents']-$history['creditAppliedCents'];$feeCents=WorkspacePricingMoney::cents($assessment['calculatedFee'],false);
                 if(isset($d['feeFunding'])&&($history['creditAppliedCents']<=0||$feeCents<=0))throw new UnprocessableEntityHttpException('Cash-only allocation requires applied credit and positive cancellation fees.');
-                if($history['creditAppliedCents']>0&&$feeCents>0&&(($d['feeFunding']??null)!=='cash_only'||$cash<$feeCents))throw new ConflictHttpException('Choose a reviewed supported fee allocation; cash-only funding must cover the entire fee.');
+                if($history['creditAppliedCents']>0&&$feeCents>0&&(($d['feeFunding']??null)!=='cash_only'||$cash<=0))throw new ConflictHttpException('Choose a reviewed supported fee allocation; cash-only funding requires retained real collection evidence.');
                 $restorationPlan=$this->creditRestoration->plan($history['openCreditUses'],$current);
                 $ids = array_values(array_unique(array_column($history['payments'], 'accountId'))); sort($ids);
                 $accounts = $this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->where('a.id IN (:ids) AND a.bureau = :agency AND a.companyId = :company')->setParameter('ids', $ids)

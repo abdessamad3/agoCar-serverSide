@@ -74,3 +74,9 @@ one additional functional increment beyond the reached 20-change boundary
 (21 since the 2.51 scheduling restart). This does not reset the pending full
 regression or replace the successful 2.45 baseline. Full testing stays stopped
 until newly requested; focused/affected checks continue.
+
+2.73 completes a second explicitly authorized post-boundary increment (22 since
+2.51), with 9 / 310 final focused checks. A new assertion failed on a wrong API
+field name, was fixed and verified. Pause after that resolved failure under the
+continuous-work stop condition. The user-cancelled full run remains incomplete;
+do not restart without a new explicit request.

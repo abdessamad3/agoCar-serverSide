@@ -1,18 +1,20 @@
 # Current checkpoint — read this before the long history
 
 - Backend: `/workspace/agoCar-serverSide`, branch `codex/phase-2-company-access`.
-- Current increment: 2.72. Git HEAD is the reviewable checkpoint; authorized backup
-  branch: `backup/backend-2.72` (verify remote before claiming it exists).
-- Newest work: explicit received-funds fee allocation, full applied-credit
-  restoration and real-money-only refund due on mixed-funded cancellation.
-- Verification: focused 12 tests / 301 assertions plus atomic/proof 2 / 43;
-  all exit 0; dedicated-test preflights/schema and container lint passed.
-- Previous work batch reached 20/20 at 2.71. One additional functional increment
-  authorized after the user stopped full regression; 21 since the 2.51 restart.
+- Current increment: 2.73. Git HEAD is the reviewable checkpoint; authorized backup
+  branch: `backup/backend-2.73` (verify remote before claiming it exists).
+- Newest work: explicit received-funds fee allocation now supports insufficient
+  positive real receipts; restore credit, retain received money, owner separately
+  approves/waives the pending fee and actual later collection is independent.
+- Verification: final focused/affected 9 tests / 310 assertions, exit 0;
+  dedicated-test preflights/schema and container lint passed. Initial new test
+  read the wrong collection-response field; fixed and retested successfully.
+- Prior work batch reached 20/20 at 2.71. Two additional functional increments
+  authorized after the user stopped full regression; 22 since the 2.51 restart.
   This is not a successful full check or a reset of the pending full-test count.
 - Last successful full baseline: 2.45 / `7e09aad`, 1628 tests / 10480 assertions.
 - Cadence and credit-saving rules: [verification policy](verification-policy.md).
-- Latest behavior, scope and evidence: [2.72](phase-2-cash-funded-credit-cancellation.md).
+- Latest behavior, scope and evidence: [2.73](phase-2-cash-funded-pending-fee.md).
 - Larger progress/remaining scope: `/workspace/phase-2-status.md` and
   `/workspace/v3-remaining-work.md`; read only needed sections.
 - Canonical specification: `/workspace/rental-platform-v3-specification.md`;
@@ -48,3 +50,8 @@
 
 - Latest continuation: user authorized remaining financial work after cancelling
   full regression. Continue scoped checks only; do not restart full testing.
+
+- Work paused after fixing/verifying the new test failure (user's continuous-work
+  stop condition). No new full run. Next cases: zero-real-receipt cancellation
+  with fee review; credit-funded or split fees require dedicated proof/reporting
+  workflows. Do not weaken existing guards without completing those workflows.
