@@ -24,7 +24,7 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 final class WorkspaceFinancialAccounts
 {
     public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context,
-        private WorkspaceAccessResolver $resolver, private ActivityLogService $activity, private FinancialAccountLedger $ledger) {}
+        private WorkspaceAccessResolver $resolver, private ActivityLogService $activity, private FinancialAccountLedger $ledger, private WorkspaceRentalPolicies $policies, private WorkspaceCalendarRange $calendar) {}
 
     private function authorize(WorkspaceAccess $access, bool $write = false): void
     {
@@ -139,9 +139,16 @@ final class WorkspaceFinancialAccounts
         $q = $this->em->getRepository(FinancialAccountEntry::class)->createQueryBuilder('e')->where('e.account = :account AND e.companyId = :company AND e.bureauId = :agency')
             ->setParameter('account', $account)->setParameter('company', $access->membership->getCompany()->getId())->setParameter('agency', $access->bureau->getId());
         if($account->getSharedBank())$q->andWhere("e.kind NOT IN ('opening_balance','opening_correction')");
+        $range=null;$query=$request->query->all();
+        if(array_key_exists('timezone',$query))throw new UnprocessableEntityHttpException('The account calendar uses the workspace timezone.');
+        if(array_key_exists('dateFrom',$query)||array_key_exists('dateTo',$query)){
+            $range=$this->calendar->parse($query,$this->policies->availabilityValues($access)['timezone']);
+            if($range['fromUtc']!==null)$q->andWhere('e.occurredAt>=:fromUtc')->setParameter('fromUtc',$range['fromUtc']);
+            if($range['toExclusiveUtc']!==null)$q->andWhere('e.occurredAt<:toUtc')->setParameter('toUtc',$range['toExclusiveUtc']);
+        }
         $total = (int)(clone $q)->select('COUNT(e.id)')->getQuery()->getSingleScalarResult();
         $page = max(1, $request->query->getInt('page', 1)); $limit = min(100, max(1, $request->query->getInt('limit', 20)));
         $rows = $q->orderBy('e.id', 'DESC')->setFirstResult(($page - 1) * $limit)->setMaxResults($limit)->getQuery()->getResult();
-        return ['accountId' => $id, 'data' => array_map(fn(FinancialAccountEntry $e) => $e->data(), $rows), 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]];
+        return ['accountId' => $id, 'data' => array_map(fn(FinancialAccountEntry $e) => $e->data(), $rows), 'meta' => ['total' => $total, 'page' => $page, 'limit' => $limit]]+($range!==null?['calendar'=>array_intersect_key($range,array_flip(['dateFrom','dateTo','timezone']))]:[]);
     }
 }
