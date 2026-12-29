@@ -82,9 +82,13 @@ final class FinancialAccountLedger
             SUM(CASE WHEN e.kind='opening_balance' AND e.entry_key='opening' THEN 1 ELSE 0 END) AS openings,
             SUM(CASE WHEN e.kind='opening_balance' AND e.entry_key='opening' THEN e.amount ELSE 0 END) AS opening_amount,
             SUM(CASE WHEN e.company_id<>a.company_id OR e.bureau_id<>a.bureau_id THEN 1
+                WHEN cl.id IS NOT NULL AND (e.kind<>'cash_settlement_reversal' OR a.kind<>'cash' OR a.shared_bank_id IS NOT NULL) THEN 1
                 WHEN e.kind='opening_balance' AND e.entry_key='opening' AND rp.id IS NULL AND rf.id IS NULL AND fp.id IS NULL AND cf.id IS NULL AND rv.id IS NULL AND cx.id IS NULL AND e.occurred_at=a.opened_at THEN 0
                 WHEN e.kind IN ('account_transfer_out','account_transfer_in','transfer_bank_fee') AND atf.id IS NOT NULL THEN 0
                 WHEN e.kind='expense_payment' AND exp.id IS NOT NULL THEN 0
+                WHEN e.kind='cash_settlement_reversal' AND a.kind='cash' AND a.shared_bank_id IS NULL AND cl.account_id=a.id AND cl.company_id=a.company_id AND cl.bureau_id=a.bureau_id
+                    AND cl.actor_user_id=e.actor_user_id AND cl.reason=e.reason AND cl.recorded_at=e.occurred_at AND cl.recorded_at=e.recorded_at
+                    AND rp.id IS NULL AND rf.id IS NULL AND fp.id IS NULL AND cf.id IS NULL AND rv.id IS NULL AND cx.id IS NULL AND oc.id IS NULL AND exp.id IS NULL AND atf.id IS NULL AND csd.id IS NULL THEN 0
                 WHEN e.kind='opening_correction' AND oc.id IS NOT NULL AND oc.account_id=a.id AND oc.company_id=a.company_id AND oc.bureau_id=a.bureau_id THEN 0
                 WHEN e.kind='cash_settlement' AND a.kind='cash' AND a.shared_bank_id IS NULL AND csd.outcome='approve' AND csr.account_id=a.id AND csr.company_id=a.company_id AND csr.bureau_id=a.bureau_id
                     AND csd.company_id=a.company_id AND csd.bureau_id=a.bureau_id AND csd.actor_user_id=e.actor_user_id AND e.reason=csd.reason
@@ -120,6 +124,7 @@ final class FinancialAccountLedger
                     AND -rv.amount=e.amount AND e.amount<0 AND e.entry_key=CONCAT('void-payment:',vp.id) AND e.occurred_at=rv.recorded_at
                     THEN 0
                 WHEN e.kind='payment_correction' AND cx.id IS NOT NULL AND rp.id IS NULL AND rf.id IS NULL AND fp.id IS NULL AND cf.id IS NULL AND rv.id IS NULL
+                    AND ((cx.cash_correction_id IS NULL AND cx.settlement_portion IS NULL) OR (a.kind='cash' AND a.shared_bank_id IS NULL AND clc.id IS NOT NULL AND clc.account_id=a.id AND clc.company_id=a.company_id AND clc.bureau_id=a.bureau_id AND cx.settlement_portion>0 AND clc.actor_user_id=cx.actor_user_id AND clc.reason=cx.reason AND clc.recorded_at=cx.recorded_at))
                     AND cx.company_id=a.company_id AND cx.bureau_id=a.bureau_id AND cx.account_id=a.id AND cx.reservation_id=crp.reservation_id AND cx.client_id=crp.client_id AND cx.vehicle_id=crp.vehicle_id
                     AND crp.company_id=a.company_id AND crp.bureau_id=a.bureau_id AND crp.account_id=a.id AND crp.amount=crp.allocated_amount AND correction_credit.id IS NULL
                     AND cp.reservation_id=crp.reservation_id AND cp.montant=crp.amount AND cp.statut IN ('payee','annulee') AND cp.deleted_at IS NULL AND cp.credit_id IS NULL AND cp.date_paiement=crp.received_at
@@ -128,6 +133,7 @@ final class FinancialAccountLedger
                     AND ((cx.previous_correction_id IS NULL AND cx.old_amount=crp.amount) OR (prev.id IS NOT NULL AND prev.receipt_id=crp.id AND prev.new_amount=cx.old_amount AND prev.source_version<cx.source_version AND prev.company_id=a.company_id AND prev.bureau_id=a.bureau_id AND prev.account_id=a.id))
                     THEN 0 ELSE 1 END) AS invalid
             FROM financial_account_entry e JOIN financial_account a ON a.id=e.account_id
+            LEFT JOIN cash_settlement_correction cl ON cl.entry_id=e.id
             LEFT JOIN cash_settlement_decision csd ON csd.entry_id=e.id LEFT JOIN cash_settlement_request csr ON csr.id=csd.request_id
             LEFT JOIN financial_opening_correction oc ON oc.entry_id=e.id
             LEFT JOIN expense_payment_receipt exp ON exp.entry_id=e.id
@@ -139,6 +145,7 @@ final class FinancialAccountLedger
             LEFT JOIN customer_credit_refund cf ON cf.ledger_entry_id=e.id LEFT JOIN paiement credit_out ON credit_out.id=cf.payment_id LEFT JOIN customer_credit credit_source ON credit_source.id=cf.credit_id
             LEFT JOIN rental_payment_void rv ON rv.ledger_entry_id=e.id LEFT JOIN rental_payment_receipt vrp ON vrp.id=rv.receipt_id LEFT JOIN paiement vp ON vp.id=vrp.payment_id LEFT JOIN rental_payment_correction vac ON vac.id=vrp.active_correction_id LEFT JOIN financial_account_entry prior ON prior.id=vrp.ledger_entry_id LEFT JOIN customer_credit void_credit ON void_credit.source_receipt_id=vrp.id
             LEFT JOIN rental_payment_correction cx ON cx.ledger_entry_id=e.id LEFT JOIN rental_payment_receipt crp ON crp.id=cx.receipt_id LEFT JOIN paiement cp ON cp.id=crp.payment_id LEFT JOIN financial_account_entry cprior ON cprior.id=crp.ledger_entry_id LEFT JOIN customer_credit correction_credit ON correction_credit.source_receipt_id=crp.id LEFT JOIN rental_payment_correction prev ON prev.id=cx.previous_correction_id
+            LEFT JOIN cash_settlement_correction clc ON clc.id=cx.cash_correction_id
             WHERE e.account_id IN (?) GROUP BY e.account_id".($lock?' FOR UPDATE':'');
         $rows=$db->fetchAllAssociative($sql,[$ids],[ArrayParameterType::INTEGER]);$result=[];$opening=[];
         foreach($rows as $row){

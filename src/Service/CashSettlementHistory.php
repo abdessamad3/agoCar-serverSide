@@ -9,7 +9,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 /** Retained request/decision/posting proof; never posts money. */
 final class CashSettlementHistory
 {
-    public function __construct(private EntityManagerInterface $em,private CashReviewHistory $reviews){}
+    public function __construct(private EntityManagerInterface $em,private CashReviewHistory $reviews,private CashCorrectionHistory $corrections){}
     public function inspect(FinancialAccount $account,WorkspaceAccess $a,bool $lock=false): array{return $this->inspectMany([$account],$a,$lock)[$account->getId()];}
     public function reviewAccounts(array $accounts,WorkspaceAccess $a,bool $lock=false): void{if($accounts)$this->inspectMany($accounts,$a,$lock);}
     private function inspectMany(array $accounts,WorkspaceAccess $a,bool $lock): array
@@ -39,7 +39,7 @@ final class CashSettlementHistory
             }else $result[$accountId]['pendingIds'][]=(int)$row['id'];
             $result[$accountId]['byId'][(int)$row['id']]=['request'=>$request,'status'=>$status,'version'=>$decision===null?1:2,'decision'=>$decision,'newCashMovement'=>$status==='approved'?$row['amount']:'0.00'];
         }
-        foreach($result as $state)if(count($state['pendingIds'])>1)throw new ConflictHttpException('Review overlapping pending cash settlement requests.');return $result;
+        foreach($result as $state)if(count($state['pendingIds'])>1)throw new ConflictHttpException('Review overlapping pending cash settlement requests.');return $this->corrections->review($byAccount,$result,$a,$lock);
     }
     public function assertHistoricalCorrectionAllowed(FinancialAccount $account,int $entryId,WorkspaceAccess $a): void
     {

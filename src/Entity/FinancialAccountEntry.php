@@ -58,7 +58,7 @@ class FinancialAccountEntry
     public static function paymentCorrection(FinancialAccount $account,int $receiptId,int $version,string $adjustment,int $actor,string $reason,\DateTimeImmutable $at): self
     {
         if($receiptId<1||$version<1||\App\Service\WorkspacePricingMoney::cents($adjustment)===0)throw new \LogicException('A nonzero payment correction is required.');
-        $entry=new self($account,$actor);$entry->entryKey='payment-correction:'.$receiptId.':'.$version;$entry->kind='payment_correction';$entry->amount=$adjustment;$entry->occurredAt=$at;$entry->reason=$reason;return $entry;
+        $entry=new self($account,$actor);$entry->entryKey='payment-correction:'.$receiptId.':'.$version;$entry->kind='payment_correction';$entry->amount=$adjustment;$entry->occurredAt=$at;$entry->recordedAt=$at;$entry->reason=$reason;return $entry;
     }
     public static function accountTransfer(FinancialAccount $account, int $actor, array $data, bool $incoming, \DateTimeImmutable $recordedAt): self
     {
@@ -82,6 +82,11 @@ class FinancialAccountEntry
         $entry=new self($account,$actor);$entry->entryKey='cash-settlement:'.$request->getId();$entry->kind='cash_settlement';$entry->amount=$request->getAmount();$entry->occurredAt=$at;$entry->recordedAt=$at;$entry->reason=$reason;return $entry;
     }
     public function getAccount(): FinancialAccount{return $this->account;}
+    public static function cashSettlementReversal(FinancialAccount $account,int $actor,string $key,string $amount,string $reason,\DateTimeImmutable $at): self
+    {
+        if($account->getKind()!=='cash'||$account->getSharedBank()||\App\Service\WorkspacePricingMoney::cents($amount)===0)throw new \LogicException('A nonzero cash settlement reversal is required.');
+        $entry=new self($account,$actor);$entry->entryKey='cash-link:'.hash('sha256',$key);$entry->kind='cash_settlement_reversal';$entry->amount=$amount;$entry->occurredAt=$at;$entry->recordedAt=$at;$entry->reason=$reason;return $entry;
+    }
     public function getId(): ?int { return $this->id; }
     public static function expensePayment(FinancialAccount $account,PaiementDepense $payment,int $actor,string $reason): self
     {

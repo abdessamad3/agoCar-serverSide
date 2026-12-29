@@ -1,5 +1,10 @@
 # Phase 2 increment 2.52 — explicit linked cash correction preview
 
+Subsequent increment 2.53 records the supported linked correction/approval flow;
+see [atomic linked corrections](phase-2-cash-linked-corrections.md) for its current
+behavior and remaining scope. The increment description below retains the 2.52
+checkpoint context.
+
 V3 decision 140 requires reviewing the selected receipt errors and their explicitly
 related portion of an earlier cash settlement before confirmation. This increment
 adds the read-only calculation; the atomic correction/approval write workflow is
