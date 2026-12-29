@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace App\Controller\Api;
 use App\Service\WorkspaceCashSettlements;
+use App\Service\WorkspaceCashCorrectionPreview;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\{JsonResponse,Request};
 use Symfony\Component\Routing\Attribute\Route;
@@ -19,4 +20,6 @@ final class CashSettlementController extends AbstractController
     public function reject(int $id,int $settlementId,Request $r,WorkspaceCashSettlements $s): JsonResponse{return $this->response($s->reject($this->getUser(),$r,$id,$settlementId));}    #[Route('/{settlementId}/approve',requirements:['settlementId'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
     public function approve(int $id,int $settlementId,Request $r,WorkspaceCashSettlements $s): JsonResponse{return $this->response($s->approve($this->getUser(),$r,$id,$settlementId));}
 
+    #[Route('/{settlementId}/payment-correction-preview',requirements:['settlementId'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
+    public function correctionPreview(int $id,int $settlementId,Request $r,WorkspaceCashCorrectionPreview $s): JsonResponse{return $this->response($s->preview($this->getUser(),$r,$id,$settlementId));}
 }

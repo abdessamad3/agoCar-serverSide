@@ -1,0 +1,121 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Service;
+
+use App\Entity\{FinancialAccount,RentalPaymentReceipt,Utilisateur};
+use App\Enum\StatusEnum;
+use App\Security\Workspace\{WorkspaceAccess,WorkspaceRequestContext};
+use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,BadRequestHttpException,ConflictHttpException,HttpException,NotFoundHttpException,UnprocessableEntityHttpException};
+
+/** Read-only, explicitly selected payment errors; never infers their cause or posts money. */
+final class WorkspaceCashCorrectionPreview
+{
+    public function __construct(
+        private EntityManagerInterface $em,
+        private WorkspaceRequestContext $context,
+        private FinancialAccountLedger $ledger,
+        private CashReviewHistory $reviews,
+        private CashSettlementHistory $settlements,
+        private WorkspaceHistoricalPaymentSource $sources,
+        private WorkspaceRentalPaymentHistory $payments,
+        private WorkspaceAcceptedPrices $prices,
+    ) {}
+
+    private function authorize(WorkspaceAccess $a): void
+    {
+        foreach(['report.financial_view','financial.cash_settlement_decide','payment.correct','rental.view','customer.view','vehicle.view','pricing.view'] as $permission)
+            if(!$a->allows($permission))throw new AccessDeniedHttpException('Linked cash correction review permission is required.');
+    }
+
+    private function input(Request $r): array
+    {
+        try{$d=json_decode($r->getContent(),true,512,JSON_THROW_ON_ERROR);}catch(\JsonException){throw new BadRequestHttpException('Invalid JSON.');}
+        if(!is_array($d)||!str_starts_with(ltrim($r->getContent()),'{'))throw new BadRequestHttpException('A JSON object is required.');
+        if(array_diff(array_keys($d),['expectedVersion','expectedEntryId','corrections']))throw new UnprocessableEntityHttpException('Unsupported linked review fields.');
+        foreach(['expectedVersion','expectedEntryId'] as $key){
+            if(!array_key_exists($key,$d))throw new HttpException(428,'Current settlement and account boundaries are required.');
+            if(!is_int($d[$key])||$d[$key]<1)throw new UnprocessableEntityHttpException('Use current positive integer boundaries.');
+        }
+        if(!is_array($d['corrections']??null)||!array_is_list($d['corrections'])||count($d['corrections'])<1||count($d['corrections'])>100)throw new UnprocessableEntityHttpException('Select between 1 and 100 receipt corrections per preview.');
+        $seen=[];
+        foreach($d['corrections'] as &$item){
+            if(!is_array($item)||array_is_list($item)||array_diff(array_keys($item),['reservationId','receiptId','expectedVersion','correctedAmount','settlementPortion']))throw new UnprocessableEntityHttpException('Unsupported receipt correction fields.');
+            foreach(['reservationId','receiptId','expectedVersion'] as $key)if(!is_int($item[$key]??null)||$item[$key]<1)throw new UnprocessableEntityHttpException('Use positive receipt, rental and version identifiers.');
+            if(isset($seen[$item['receiptId']]))throw new UnprocessableEntityHttpException('Select each receipt only once.');
+            $seen[$item['receiptId']]=true;
+            foreach(['correctedAmount','settlementPortion'] as $key){
+                $cents=WorkspacePricingMoney::cents($item[$key]??null,false);
+                if($cents<=0)throw new UnprocessableEntityHttpException('Use positive corrected amounts and explicitly related settlement portions.');
+                $item[$key]=WorkspacePricingMoney::format($cents);
+            }
+        }
+        unset($item);
+        return $d;
+    }
+
+    public function preview(Utilisateur $user,Request $r,int $accountId,int $settlementId): array
+    {
+        $a=$this->context->selectedAgency($user,$r);$this->authorize($a);$d=$this->input($r);
+        // One consistent read snapshot. A later write must independently lock and revalidate everything.
+        return $this->em->getConnection()->transactional(function()use($a,$d,$accountId,$settlementId):array{
+            $account=$this->em->getRepository(FinancialAccount::class)->findOneBy(['id'=>$accountId,'companyId'=>$a->membership->getCompany()->getId(),'bureau'=>$a->bureau]);
+            if(!$account)throw new NotFoundHttpException('Cash account not found.');
+            if($account->getKind()!=='cash'||$account->getSharedBank())throw new UnprocessableEntityHttpException('Choose an agency cash account.');
+            if($account->isArchived())throw new ConflictHttpException('Review an active cash account.');
+            $balance=$this->ledger->balances([$account],$a)[$accountId]['recordedBalance'];
+            $period=$this->reviews->inspect($account,$a);$states=$this->settlements->inspect($account,$a);
+            $state=$states['byId'][$settlementId]??null;
+            if(!$state)throw new NotFoundHttpException('Cash settlement not found.');
+            if($state['status']!=='approved'||$d['expectedVersion']!==$state['version']||$d['expectedEntryId']!==$period['cutoffEntryId']||$balance!==$period['expectedAmount'])throw new ConflictHttpException('Refresh the approved settlement and current account boundary.');
+            foreach($states['byId'] as $other)if($other['status']==='approved'&&$other['decision']['ledgerEntryId']>$state['decision']['ledgerEntryId'])throw new ConflictHttpException('A later cash settlement requires a broader linked review.');
+
+            $settled=WorkspacePricingMoney::cents($state['request']['amount']);$direction=$settled<0?-1:1;
+            $items=[];$rentals=[];$paymentDelta=0;$portion=0;
+            foreach($d['corrections'] as $item){
+                [$row,$rental]=$this->candidate($a,$accountId,$state['request']['cutoffEntryId'],$item);
+                $delta=WorkspacePricingMoney::cents($row['paymentAdjustment']);$related=WorkspacePricingMoney::cents($item['settlementPortion'],false);
+                if($delta*$direction<=0||$related>abs($delta))throw new ConflictHttpException('The explicitly related portion must match the error direction and cannot exceed it.');
+                $id=$item['reservationId'];
+                if(isset($rentals[$id])&&$rentals[$id]['expectedVersion']!==$item['expectedVersion'])throw new ConflictHttpException('Use one current version for each rental.');
+                $rentals[$id]??=$rental;$rentals[$id]['deltaCents']+=$delta;
+                $paymentDelta+=$delta;$portion+=$related;$items[]=$row+['settlementReversal'=>WorkspacePricingMoney::format(-$direction*$related)];
+            }
+            if($portion>abs($settled)||abs($paymentDelta)>WorkspacePricingMoney::MAX)throw new ConflictHttpException('Selected errors exceed the available settlement portion or supported monetary range.');
+            $rentalRows=[];
+            foreach($rentals as $rental){
+                $paid=WorkspacePricingMoney::cents($rental['paidBefore'],false)+$rental['deltaCents'];$total=WorkspacePricingMoney::cents($rental['agreedTotal'],false);
+                if($paid<0||$paid>$total)throw new ConflictHttpException('Review dependent credit, refunds or the rental outstanding amount.');
+                unset($rental['deltaCents']);$rentalRows[]=$rental+['paidAfter'=>WorkspacePricingMoney::format($paid),'outstandingAfter'=>WorkspacePricingMoney::format($total-$paid)];
+            }
+            $reversal=-$direction*$portion;$net=$paymentDelta+$reversal;$after=WorkspacePricingMoney::cents($balance,false)+$net;
+            if($after<0||$after>WorkspacePricingMoney::MAX)throw new ConflictHttpException('The linked correction exceeds the supported cash balance.');
+            return ['previewOnly'=>true,'requiresLinkedApproval'=>true,'accountId'=>$accountId,'settlementId'=>$settlementId,'settlementVersion'=>$state['version'],'expectedEntryId'=>$period['cutoffEntryId'],'reviewVersion'=>$period['reviewVersion'],
+                'originalSettlementAmount'=>$state['request']['amount'],'paymentAdjustment'=>WorkspacePricingMoney::format($paymentDelta),'settlementReversal'=>WorkspacePricingMoney::format($reversal),'remainingSettlementAmount'=>WorkspacePricingMoney::format($settled+$reversal),
+                'netCashAdjustment'=>WorkspacePricingMoney::format($net),'balanceBefore'=>$balance,'balanceAfter'=>WorkspacePricingMoney::format($after),'actualCustomerRefund'=>'0.00','currency'=>'MAD','corrections'=>$items,'rentals'=>$rentalRows];
+        });
+    }
+
+    private function candidate(WorkspaceAccess $a,int $accountId,int $cutoff,array $item): array
+    {
+        $r=$this->sources->rental($a,$item['reservationId'],false);
+        $receipt=$this->em->find(RentalPaymentReceipt::class,$item['receiptId']);
+        if(!$receipt||!$receipt->matchesSource($r,$a->membership->getCompany()->getId(),$a->bureau->getId())||$receipt->getAccount()->getId()!==$accountId)throw new NotFoundHttpException('Payment receipt not found.');
+        $data=$receipt->data();$history=$this->payments->review($r,$a,false);
+        if($item['expectedVersion']!==$r->getWorkspaceDraftVersion()||$r->getReservationStatus()!=='confirmed'||$r->getWorkspaceCancellation()!==null||$receipt->getVoid()!==null||$receipt->getPayment()->getStatut()!==StatusEnum::PAYEE)throw new ConflictHttpException('Review the current confirmed rental and active receipt.');
+        $entry=$receipt->getActiveCorrection()?->data()['ledgerEntryId']??$data['ledgerEntryId'];
+        if($entry>$cutoff)throw new ConflictHttpException('The current receipt amount was not part of this counted settlement.');
+        $db=$this->em->getConnection();
+        foreach(['vehicle_delivery','vehicle_return_inspection'] as $table)if($db->fetchOne('SELECT id FROM '.$table.' WHERE reservation_id=? LIMIT 1',[$r->getId()]))throw new ConflictHttpException('Delivered rentals require operational correction review.');
+        if($data['customerCreditAmount']!=='0.00'||$db->fetchOne('SELECT id FROM customer_credit WHERE source_receipt_id=? LIMIT 1',[$receipt->getId()])||$history['refundedCents']!==0)throw new ConflictHttpException('Dependent credit or refunds require a broader settlement review.');
+        $price=$this->prices->current($r,$a,false);$confirmation=$r->getWorkspaceConfirmation();
+        if(!$price||!$confirmation||!$confirmation->matchesScope($a->membership->getCompany()->getId(),$a->bureau->getId())||$confirmation->data()['acceptedPriceId']!==$price->getId()||$confirmation->data()['agreedTotal']!==$r->getTotal()||$data['acceptedPriceId']!==$price->getId()||$data['confirmationId']!==$confirmation->getId())throw new ConflictHttpException('Review the retained confirmed agreement.');
+        $old=$history['correctedReceiptAmounts'][$receipt->getId()]??null;
+        if($old===null)throw new ConflictHttpException('The receipt is missing from reconciled payment history.');
+        $delta=WorkspacePricingMoney::cents($item['correctedAmount'],false)-WorkspacePricingMoney::cents($old,false);
+        return [$item+['oldAmount'=>$old,'activeCorrectionId'=>$receipt->getActiveCorrection()?->getId(),'ledgerEntryId'=>$entry,'paymentAdjustment'=>WorkspacePricingMoney::format($delta),'originalActorUserId'=>$data['actorUserId'],'receivedAt'=>$data['receivedAt']],
+            ['reservationId'=>$r->getId(),'expectedVersion'=>$r->getWorkspaceDraftVersion(),'paidBefore'=>WorkspacePricingMoney::format($history['collectedCents']),'agreedTotal'=>$r->getTotal(),'deltaCents'=>0]];
+    }
+}

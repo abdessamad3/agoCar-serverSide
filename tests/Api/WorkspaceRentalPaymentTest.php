@@ -1185,6 +1185,127 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         $this->pay($s,['expectedVersion'=>5,'requestKey'=>'new-payment-archived-cash','amount'=>'50.00']);$this->assertResponseIsSuccessful();$this->assertSame('350.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));
     }
 
+    private function prepareLinkedCashPreview(bool $surplus=false,bool $multiple=false,bool $preCorrect=false,bool $sameRental=false): array
+    {
+        $s=$this->scope('accountant','0.00',$multiple);$this->pay($s);$this->assertResponseIsSuccessful();$s['receiptId']=$this->body()['id'];
+        $this->db()->update('company_membership',['owner'=>1],['id'=>$s['member']->getId()]);
+        $s['selected']=[['reservationId'=>$s['r']->getId(),'receiptId'=>$s['receiptId'],'expectedVersion'=>5,'correctedAmount'=>$surplus?'400.00':'200.00','settlementPortion'=>'100.00']];
+        if($preCorrect){
+            $this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['payment.correct'])],['id'=>$s['assignment']->getId()]);$this->correctPayment($s,['correctedAmount'=>'250.00']);$this->assertResponseIsSuccessful();$s['selected'][0]['expectedVersion']=6;$s['selected'][0]['settlementPortion']='50.00';
+        }
+        if($multiple||$sameRental){
+            if($multiple)$this->confirmSecondCreditTarget($s);$second=$s;$second['r']=$multiple?$s['target2']:$s['r'];$this->pay($second,['expectedVersion'=>$sameRental?5:4,'requestKey'=>'second-rental-counted-payment','amount'=>'250.00']);$this->assertResponseIsSuccessful();
+            if($sameRental)$s['selected'][0]['expectedVersion']=6;
+            $s['selected'][]=['reservationId'=>$second['r']->getId(),'receiptId'=>$this->body()['id'],'expectedVersion'=>$sameRental?6:5,'correctedAmount'=>'200.00','settlementPortion'=>'50.00'];
+        }
+        $this->db()->update('company_membership',['owner'=>1],['id'=>$s['member']->getId()]);$this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['financial.cash_settlement_request','payment.correct'])],['id'=>$s['assignment']->getId()]);
+        $this->httpClient->request('GET','/api/financial-accounts/'.$s['cash'].'/cash-review-preview');$this->assertResponseIsSuccessful();$p=$this->body();
+        $counted=$multiple?'1400.00':($sameRental?($surplus?'1650.00':'1400.00'):($surplus?'1400.00':'1200.00'));
+        $this->post('/api/financial-accounts/'.$s['cash'].'/cash-reviews',['expectedReviewVersion'=>0,'expectedEntryId'=>$p['expectedEntryId'],'countedAmount'=>$counted,'requestKey'=>'linked-preview-count','reason'=>'Investigated cash difference']);$this->assertResponseIsSuccessful();$review=$this->body();
+        $this->post('/api/financial-accounts/'.$s['cash'].'/cash-settlements',['reviewId'=>$review['id'],'expectedReviewVersion'=>1,'expectedEntryId'=>$review['cutoffEntryId'],'requestKey'=>'linked-preview-request','reason'=>'Residual remains']);$this->assertResponseIsSuccessful();$s['settlementId']=$this->body()['request']['id'];
+        $this->post('/api/financial-accounts/'.$s['cash'].'/cash-settlements/'.$s['settlementId'].'/approve',['expectedVersion'=>1,'expectedReviewVersion'=>1,'expectedEntryId'=>$review['cutoffEntryId'],'requestKey'=>'linked-preview-approval','reason'=>'Approve residual','confirmedResidualAdjustment'=>true]);$this->assertResponseIsSuccessful();$s['boundary']=$this->body()['decision']['ledgerEntryId'];
+        return $s;
+    }
+    private function previewLinkedCash(array $s,array $extra=[]): void
+    {
+        $this->post('/api/financial-accounts/'.$s['cash'].'/cash-settlements/'.$s['settlementId'].'/payment-correction-preview',array_replace(['expectedVersion'=>2,'expectedEntryId'=>$s['boundary'],'corrections'=>$s['selected']],$extra));
+    }
+    private function linkedCashEvidence(): array
+    {
+        $e=[];foreach(['reservation','paiement','rental_payment_receipt','rental_payment_correction','financial_account_entry','cash_review','cash_settlement_request','cash_settlement_decision','activity_log'] as $table)$e[$table]=$this->db()->fetchAllAssociative('SELECT * FROM '.$table.' ORDER BY id');return $e;
+    }
+    #[DataProvider('linkedPreviewDirections')]
+    public function testLinkedCashPreviewShowsExactOffsetWithoutWritingMoney(bool $surplus): void
+    {
+        $s=$this->prepareLinkedCashPreview($surplus);$before=$this->linkedCashEvidence();$this->previewLinkedCash($s);$this->assertResponseIsSuccessful();$p=$this->body();
+        $this->assertTrue($p['previewOnly']);$this->assertTrue($p['requiresLinkedApproval']);$this->assertSame($surplus?'100.00':'-100.00',$p['paymentAdjustment']);$this->assertSame($surplus?'-100.00':'100.00',$p['settlementReversal']);
+        $this->assertSame('0.00',$p['netCashAdjustment']);$this->assertSame('0.00',$p['remainingSettlementAmount']);$this->assertSame($surplus?'1400.00':'1200.00',$p['balanceBefore']);$this->assertSame($p['balanceBefore'],$p['balanceAfter']);$this->assertSame($surplus?'400.00':'200.00',$p['rentals'][0]['paidAfter']);$this->assertSame('0.00',$p['actualCustomerRefund']);
+        $this->assertStringContainsString('no-store',$this->httpClient->getResponse()->headers->get('Cache-Control'));$this->previewLinkedCash($s);$this->assertResponseIsSuccessful();$this->assertSame($p,$this->body());$this->assertSame($before,$this->linkedCashEvidence());
+        $this->correctPayment($s);$this->assertResponseStatusCodeSame(409);$this->assertSame($before,$this->linkedCashEvidence());
+    }
+    public static function linkedPreviewDirections(): iterable{yield [false];yield [true];}
+    public function testLinkedCashPreviewCombinesSelectedErrorsAcrossRentals(): void
+    {
+        $s=$this->prepareLinkedCashPreview(false,true);$before=$this->linkedCashEvidence();$this->previewLinkedCash($s);$this->assertResponseIsSuccessful();$p=$this->body();$this->assertCount(2,$p['corrections']);$this->assertCount(2,$p['rentals']);$this->assertSame('-150.00',$p['paymentAdjustment']);$this->assertSame('150.00',$p['settlementReversal']);$this->assertSame('0.00',$p['netCashAdjustment']);$this->assertSame(['200.00','200.00'],array_column($p['rentals'],'paidAfter'));$this->assertSame($before,$this->linkedCashEvidence());
+    }
+    public function testLinkedCashPreviewRetainsUnrelatedPartOfSettlement(): void
+    {
+        $s=$this->prepareLinkedCashPreview();$items=$s['selected'];$items[0]['correctedAmount']='250.00';$items[0]['settlementPortion']='30.00';$this->previewLinkedCash($s,['corrections'=>$items]);$this->assertResponseIsSuccessful();$p=$this->body();$this->assertSame('-50.00',$p['paymentAdjustment']);$this->assertSame('30.00',$p['settlementReversal']);$this->assertSame('-70.00',$p['remainingSettlementAmount']);$this->assertSame('-20.00',$p['netCashAdjustment']);$this->assertSame('1180.00',$p['balanceAfter']);
+    }
+    #[DataProvider('linkedPreviewRentalTotals')]
+    public function testLinkedCashPreviewChecksCombinedAmountForSameRental(bool $excess): void
+    {
+        $s=$this->prepareLinkedCashPreview(surplus:true,sameRental:true);$s['selected'][0]['correctedAmount']=$excess?'350.00':'330.00';$s['selected'][0]['settlementPortion']=$excess?'50.00':'30.00';$s['selected'][1]['correctedAmount']=$excess?'290.00':'260.00';$s['selected'][1]['settlementPortion']=$excess?'40.00':'10.00';$before=$this->linkedCashEvidence();$this->previewLinkedCash($s);
+        if($excess)$this->assertResponseStatusCodeSame(409);
+        else{$this->assertResponseIsSuccessful();$p=$this->body();$this->assertCount(1,$p['rentals']);$this->assertSame('590.00',$p['rentals'][0]['paidAfter']);$this->assertSame('10.00',$p['rentals'][0]['outstandingAfter']);$this->assertSame('1650.00',$p['balanceAfter']);}
+        $this->assertSame($before,$this->linkedCashEvidence());
+    }
+    public static function linkedPreviewRentalTotals(): iterable{yield [false];yield [true];}
+    public function testLinkedCashPreviewUsesAmountCorrectedBeforeOriginalCount(): void
+    {
+        $s=$this->prepareLinkedCashPreview(preCorrect:true);$before=$this->linkedCashEvidence();$this->previewLinkedCash($s);$this->assertResponseIsSuccessful();$p=$this->body();$this->assertSame('250.00',$p['corrections'][0]['oldAmount']);$this->assertNotNull($p['corrections'][0]['activeCorrectionId']);$this->assertSame('-50.00',$p['paymentAdjustment']);$this->assertSame('50.00',$p['settlementReversal']);$this->assertSame('1200.00',$p['balanceAfter']);$this->assertSame($before,$this->linkedCashEvidence());
+    }
+    public function testLinkedCashPreviewDoesNotGuessAcrossLaterApprovedSettlement(): void
+    {
+        $s=$this->prepareLinkedCashPreview();$this->post('/api/financial-accounts/'.$s['cash'].'/cash-reviews',['expectedReviewVersion'=>1,'expectedEntryId'=>$s['boundary'],'countedAmount'=>'1190.00','requestKey'=>'later-linked-review-count','reason'=>'New difference']);$this->assertResponseIsSuccessful();$review=$this->body();
+        $this->post('/api/financial-accounts/'.$s['cash'].'/cash-settlements',['reviewId'=>$review['id'],'expectedReviewVersion'=>2,'expectedEntryId'=>$review['cutoffEntryId'],'requestKey'=>'later-linked-request','reason'=>'New residual']);$this->assertResponseIsSuccessful();$id=$this->body()['request']['id'];
+        $this->post('/api/financial-accounts/'.$s['cash'].'/cash-settlements/'.$id.'/approve',['expectedVersion'=>1,'expectedReviewVersion'=>2,'expectedEntryId'=>$review['cutoffEntryId'],'requestKey'=>'later-linked-approval','reason'=>'Approve new residual','confirmedResidualAdjustment'=>true]);$this->assertResponseIsSuccessful();$s['boundary']=$this->body()['decision']['ledgerEntryId'];$before=$this->linkedCashEvidence();$this->previewLinkedCash($s);$this->assertResponseStatusCodeSame(409);$this->assertStringContainsString('later cash settlement',$this->body()['message']);$this->assertSame($before,$this->linkedCashEvidence());
+    }
+    #[DataProvider('linkedPreviewAccountCases')]
+    public function testLinkedCashPreviewDoesNotExposeWrongAccountsOrProof(string $kind,int $status): void
+    {
+        $s=$this->prepareLinkedCashPreview();
+        if($kind==='other')$s['cash']=$s['otherAccount'];
+        elseif($kind==='bank')$s['cash']=$s['bank'];
+        elseif($kind==='missing')$s['settlementId']=999999;
+        elseif($kind==='corrupt')$this->db()->update('cash_settlement_decision',['balance_after'=>'1199.00'],['request_id'=>$s['settlementId']]);
+        $before=$this->linkedCashEvidence();$this->previewLinkedCash($s);$this->assertResponseStatusCodeSame($status);$this->assertSame($before,$this->linkedCashEvidence());
+    }
+    public static function linkedPreviewAccountCases(): iterable{yield ['other',404];yield ['bank',422];yield ['missing',404];yield ['corrupt',409];}
+    public function testLinkedCashPreviewRequiresCurrentBoundariesAndAnObjectBody(): void
+    {
+        $s=$this->prepareLinkedCashPreview();$url='/api/financial-accounts/'.$s['cash'].'/cash-settlements/'.$s['settlementId'].'/payment-correction-preview';$before=$this->linkedCashEvidence();
+        foreach([['{}',428],['[]',400],['{',400]] as [$body,$status]){$this->httpClient->request('POST',$url,server:['CONTENT_TYPE'=>'application/json'],content:$body);$this->assertResponseStatusCodeSame($status);}$this->assertSame($before,$this->linkedCashEvidence());
+    }
+    #[DataProvider('linkedPreviewPermissions')]
+    public function testLinkedCashPreviewRequiresEveryCurrentPermission(string $permission): void
+    {
+        $s=$this->prepareLinkedCashPreview();$this->db()->update('agency_membership',['denied_permissions'=>json_encode([$permission])],['id'=>$s['assignment']->getId()]);$before=$this->linkedCashEvidence();$this->previewLinkedCash($s);$this->assertResponseStatusCodeSame(403);$this->assertSame($before,$this->linkedCashEvidence());
+    }
+    public static function linkedPreviewPermissions(): iterable{foreach(['report.financial_view','financial.cash_settlement_decide','payment.correct','rental.view','customer.view','vehicle.view','pricing.view'] as $p)yield [$p];}
+    #[DataProvider('linkedPreviewInvalidCases')]
+    public function testLinkedCashPreviewRejectsStaleAmbiguousOrInjectedSelection(string $kind,int $status): void
+    {
+        $s=$this->prepareLinkedCashPreview();$extra=[];$items=$s['selected'];
+        if($kind==='boundary')$extra['expectedEntryId']=$s['boundary']-1;
+        elseif($kind==='settlement_version')$extra['expectedVersion']=1;
+        elseif($kind==='rental_version')$items[0]['expectedVersion']=4;
+        elseif($kind==='duplicate')$items[]=$items[0];
+        elseif($kind==='empty')$items=[];
+        elseif($kind==='wrong_direction')$items[0]['correctedAmount']='400.00';
+        elseif($kind==='over_error')$items[0]['settlementPortion']='101.00';
+        elseif($kind==='over_settlement'){$items[0]['correctedAmount']='100.00';$items[0]['settlementPortion']='150.00';}
+        elseif($kind==='zero')$items[0]['correctedAmount']='0.00';
+        elseif($kind==='float')$items[0]['correctedAmount']=200.5;
+        elseif($kind==='scope_injection')$items[0]['companyId']=$s['company']->getId();
+        elseif($kind==='money_injection')$extra['balanceAfter']='0.00';
+        elseif($kind==='foreign_rental')$items[0]['reservationId']=$s['fr']->getId();
+        elseif($kind==='missing_receipt')$items[0]['receiptId']=999999;
+        elseif($kind==='archived')$this->db()->update('financial_account',['archived_at'=>gmdate('Y-m-d H:i:s')],['id'=>$s['cash']]);
+        $extra['corrections']=$items;$before=$this->linkedCashEvidence();$this->previewLinkedCash($s,$extra);$this->assertResponseStatusCodeSame($status);$this->assertSame($before,$this->linkedCashEvidence());
+    }
+    public static function linkedPreviewInvalidCases(): iterable
+    {
+        foreach(['boundary','settlement_version','rental_version','wrong_direction','over_error','over_settlement','archived'] as $kind)yield [$kind,409];
+        foreach(['duplicate','empty','zero','float','scope_injection','money_injection'] as $kind)yield [$kind,422];
+        foreach(['foreign_rental','missing_receipt'] as $kind)yield [$kind,404];
+    }
+    public function testLinkedCashPreviewRefreshesAfterNewMoneyButRejectsReceiptOutsideCount(): void
+    {
+        $s=$this->prepareLinkedCashPreview();$this->pay($s,['expectedVersion'=>5,'requestKey'=>'new-money-before-linked-preview','amount'=>'100.00','receivedAt'=>gmdate('Y-m-d\TH:i:s\Z')]);$this->assertResponseIsSuccessful();$receipt=$this->body();$this->previewLinkedCash($s);$this->assertResponseStatusCodeSame(409);
+        $s['boundary']=(int)$this->db()->fetchOne('SELECT MAX(id) FROM financial_account_entry WHERE account_id=?',[$s['cash']]);$s['selected'][0]['expectedVersion']=6;$this->previewLinkedCash($s);$this->assertResponseIsSuccessful();$this->assertSame('1300.00',$this->body()['balanceAfter']);
+        $s['selected'][0]['receiptId']=$receipt['id'];$s['selected'][0]['correctedAmount']='50.00';$s['selected'][0]['settlementPortion']='50.00';$this->previewLinkedCash($s);$this->assertResponseStatusCodeSame(409);
+    }
     public function testCashSettlementProtectsOldReceiptsWhileNewReceiptCorrectionsRemainAvailable(): void
     {
         $s=$this->preparePaymentVoid('accountant');$this->db()->update('company_membership',['owner'=>1],['id'=>$s['member']->getId()]);$this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['financial.cash_settlement_request'])],['id'=>$s['assignment']->getId()]);$this->httpClient->request('GET','/api/financial-accounts/'.$s['cash'].'/cash-review-preview');$this->assertResponseIsSuccessful();$p=$this->body();$this->post('/api/financial-accounts/'.$s['cash'].'/cash-reviews',['expectedReviewVersion'=>0,'expectedEntryId'=>$p['expectedEntryId'],'countedAmount'=>'1200.00','requestKey'=>'rental-cash-count','reason'=>'Physical cash difference investigated']);$this->assertResponseIsSuccessful();$review=$this->body();$this->post('/api/financial-accounts/'.$s['cash'].'/cash-settlements',['reviewId'=>$review['id'],'expectedReviewVersion'=>1,'expectedEntryId'=>$review['cutoffEntryId'],'requestKey'=>'rental-cash-settlement','reason'=>'Residual difference remains']);$this->assertResponseIsSuccessful();$request=$this->body()['request']['id'];$this->post('/api/financial-accounts/'.$s['cash'].'/cash-settlements/'.$request.'/approve',['expectedVersion'=>1,'expectedReviewVersion'=>1,'expectedEntryId'=>$review['cutoffEntryId'],'requestKey'=>'rental-cash-approved','reason'=>'Approve remaining cash difference','confirmedResidualAdjustment'=>true]);$this->assertResponseIsSuccessful();$this->correctPayment($s);$this->assertResponseStatusCodeSame(409);$this->voidPayment($s);$this->assertResponseStatusCodeSame(409);$this->assertSame('300.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));$this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseIsSuccessful();$this->assertSame('1200.00',$this->body()['recordedBalance']);
