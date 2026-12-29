@@ -6,7 +6,7 @@ use App\Entity\Utilisateur;
 use App\Security\Workspace\WorkspaceRequestContext;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,BadRequestHttpException,UnprocessableEntityHttpException};
+use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,BadRequestHttpException,UnprocessableEntityHttpException,HttpException};
 
 /** Management fee recognition events, separate from cash collection and rental revenue. */
 final class WorkspaceCancellationFeeReport
@@ -19,10 +19,14 @@ final class WorkspaceCancellationFeeReport
         if(!$date||$date->format('Y-m-d\TH:i:sP')!==$text)throw new BadRequestHttpException('Invalid report period.');$date=$date->setTimezone(new \DateTimeZone('UTC'));
         if((int)$date->format('Y')<1000||(int)$date->format('Y')>9999)throw new BadRequestHttpException('Report bounds exceed storage limits.');return $date;
     }
-    public function listing(Utilisateur $user,Request $request): array
+    public function listing(Utilisateur $user,Request $request,bool $exportAll=false): array
     {
         $a=$this->context->selectedAgency($user,$request);
         foreach(['report.financial_view','rental.view','customer.view','vehicle.view','pricing.view','policy.view'] as $permission)if(!$a->allows($permission))throw new AccessDeniedHttpException('Cancellation fee report permission is required.');
+        if($exportAll){
+            if(!$a->allows('list.export'))throw new AccessDeniedHttpException('Report export permission is required.');
+            if(array_diff(array_keys($request->query->all()),['dateFrom','dateTo','from','to']))throw new UnprocessableEntityHttpException('Export uses all filtered events; omit pagination and unsupported filters.');
+        }
         $from=$request->query->getString('from');$to=$request->query->getString('to');$filter='';$params=['company'=>$a->membership->getCompany()->getId(),'agency'=>$a->bureau->getId()];
         $query=$request->query->all();$calendar=null;
         if(array_key_exists('timezone',$query))throw new UnprocessableEntityHttpException('The report timezone is selected by the workspace.');
@@ -57,15 +61,19 @@ final class WorkspaceCancellationFeeReport
             $base AND d.company_id=c.company_id AND d.bureau_id=c.bureau_id AND d.client_id=r.client_id AND d.vehicle_id=r.voiture_id AND d.assessed_amount>0 AND d.assessed_amount=($pending)
                 AND ((d.action='approve' AND d.approved_amount=d.assessed_amount) OR (d.action='waive' AND d.approved_amount=0))";
         $sql=' FROM ('.$events.') events'.$filter;$page=max(1,$request->query->getInt('page',1));$limit=min(100,max(1,$request->query->getInt('limit',20)));
-        return $this->em->getConnection()->transactional(function($db)use($sql,$params,$page,$limit,$calendar):array{
+        return $this->em->getConnection()->transactional(function($db)use($sql,$params,$page,$limit,$calendar,$exportAll,$a,$from,$to):array{
             $summary=$db->fetchAssociative("SELECT COUNT(*) AS total,CAST(COALESCE(SUM(income),0) AS DECIMAL(30,2)) AS income,
                 CAST(COALESCE(SUM(CASE WHEN kind='retained_advance' THEN income ELSE 0 END),0) AS DECIMAL(30,2)) AS retained,
                 CAST(COALESCE(SUM(CASE WHEN kind='fee_approved' THEN income ELSE 0 END),0) AS DECIMAL(30,2)) AS approved,
                 CAST(COALESCE(SUM(waived),0) AS DECIMAL(30,2)) AS waived".$sql,$params);$total=(int)$summary['total'];$rows=[];
+            if($exportAll){
+                if($total>CancellationFeeReportDocument::MAX_EVENTS)throw new HttpException(413,'Narrow the filters to export at most '.CancellationFeeReportDocument::MAX_EVENTS.' fee events.');
+                $page=1;$limit=max(1,$total);
+            }
             if($page<=max(1,(int)ceil($total/$limit))){$offset=($page-1)*$limit;$rows=$db->fetchAllAssociative('SELECT *'.$sql.' ORDER BY recognized_at DESC,event_id DESC LIMIT '.$limit.' OFFSET '.$offset,$params);}
             return ['data'=>array_map(static fn($r)=>['id'=>$r['event_id'],'type'=>$r['kind'],'recognizedAt'=>(new \DateTimeImmutable($r['recognized_at'],new \DateTimeZone('UTC')))->format(DATE_ATOM),'reservationId'=>(int)$r['reservation_id'],'cancellationId'=>(int)$r['cancellation_id'],'decisionId'=>$r['decision_id']===null?null:(int)$r['decision_id'],'clientId'=>(int)$r['client_id'],'vehicleId'=>(int)$r['vehicle_id'],'feeIncome'=>$r['income'],'waivedAmount'=>$r['waived'],'newCashMovement'=>'0.00','currency'=>'MAD'],$rows),
                 'summary'=>['recognizedFeeIncome'=>$summary['income'],'retainedAdvanceIncome'=>$summary['retained'],'approvedDifferenceIncome'=>$summary['approved'],'waivedDifferences'=>$summary['waived'],'newCashMovement'=>'0.00','currency'=>'MAD'],
-                'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]]+($calendar!==null?['calendar'=>$calendar]:[]);
+                'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]]+($calendar!==null?['calendar'=>$calendar]:[])+($exportAll?['context'=>['company'=>$a->membership->getCompany()->getNom(),'agency'=>$a->bureau->getNom(),'generatedAt'=>(new \DateTimeImmutable('now',new \DateTimeZone('UTC')))->format(DATE_ATOM)],'period'=>$calendar!==null?['mode'=>'local_days']+$calendar:['mode'=>$from!==''?'instants':'all','from'=>$from!==''?$from:null,'to'=>$to!==''?$to:null]]:[]);
         });
     }
 }
