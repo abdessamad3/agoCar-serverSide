@@ -94,20 +94,29 @@ final class WorkspaceCashCorrectionPreview
 
         if($states['pendingIds'])throw new ConflictHttpException('Resolve pending cash settlement requests before linked correction.');
         $settled=WorkspacePricingMoney::cents($state['remainingAmount']);$direction=$settled<0?-1:1;
+        if($settled===0)throw new ConflictHttpException('This settlement has no remaining amount to reverse.');
         $items=[];$rentals=[];$paymentDelta=0;$portion=0;
         foreach($d['corrections'] as $item){
             if(!$a->allows($item['correctedAmount']==='0.00'?'payment.cancel':'payment.correct'))throw new AccessDeniedHttpException('The selected receipt operation requires its own permission.');
             [$row,$rental]=$this->candidate($a,$accountId,$state['request']['cutoffEntryId'],$item,$lock);
             $delta=WorkspacePricingMoney::cents($row['paymentAdjustment']);$related=WorkspacePricingMoney::cents($item['settlementPortion'],false);
-            if($delta*$direction<=0||$related>abs($delta))throw new ConflictHttpException('The explicitly related portion must match the error direction and cannot exceed it.');
+            if($delta===0||$related>abs($delta))throw new ConflictHttpException('The explicitly related portion cannot exceed a nonzero receipt error.');
             $id=$item['reservationId'];
             if(isset($rentals[$id])&&$rentals[$id]['expectedVersion']!==$item['expectedVersion'])throw new ConflictHttpException('Use one current version for each rental.');
             $rentals[$id]??=$rental;$rentals[$id]['deltaCents']+=$delta;
-            $paymentDelta+=$delta;$portion+=$related;$items[]=$row+['settlementReversal'=>WorkspacePricingMoney::format(-$direction*$related)];
+            $sign=$delta<0?-1:1;$paymentDelta+=$delta;$portion+=$sign*$direction*$related;$items[]=$row+['settlementReversal'=>WorkspacePricingMoney::format(-$sign*$related)];
         }
-        if($portion>abs($settled)||abs($paymentDelta)>WorkspacePricingMoney::MAX)throw new ConflictHttpException('Selected errors exceed the available settlement portion or supported monetary range.');
+        if($portion<=0||$portion>abs($settled)||abs($paymentDelta)>WorkspacePricingMoney::MAX)throw new ConflictHttpException('The net explicitly related errors must fit the remaining settlement direction, amount and monetary range.');
+        // Stable sign ordering keeps every per-rental intermediate paid total within its agreement.
+        usort($items,static fn(array $left,array $right):int=>(WorkspacePricingMoney::cents($left['paymentAdjustment'])<0?0:1)<=>(WorkspacePricingMoney::cents($right['paymentAdjustment'])<0?0:1));
+        $order=[];$running=[];
+        foreach($items as $item){
+            $id=$item['reservationId'];$order[$id]=true;$running[$id]??=WorkspacePricingMoney::cents($rentals[$id]['paidBefore'],false);$running[$id]+=WorkspacePricingMoney::cents($item['paymentAdjustment']);
+            if($running[$id]<0||$running[$id]>WorkspacePricingMoney::cents($rentals[$id]['agreedTotal'],false))throw new ConflictHttpException('Review dependent credit, refunds or the rental outstanding amount.');
+        }
         $rentalRows=[];
-        foreach($rentals as $rental){
+        foreach(array_keys($order) as $id){
+            $rental=$rentals[$id];
             $paid=WorkspacePricingMoney::cents($rental['paidBefore'],false)+$rental['deltaCents'];$total=WorkspacePricingMoney::cents($rental['agreedTotal'],false);
             if($paid<0||$paid>$total)throw new ConflictHttpException('Review dependent credit, refunds or the rental outstanding amount.');
             unset($rental['deltaCents']);$rentalRows[]=$rental+['paidAfter'=>WorkspacePricingMoney::format($paid),'outstandingAfter'=>WorkspacePricingMoney::format($total-$paid)];

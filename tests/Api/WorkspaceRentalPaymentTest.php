@@ -1514,6 +1514,63 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
     {
         $s=$this->prepareLinkedCashVoid();$this->recordLinkedCash($s,$this->linkedCorrectionPlan($s));$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261222240000.php';$migration=new \DoctrineMigrations\Version20261222240000($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$migration->down(new \Doctrine\DBAL\Schema\Schema());
     }
+    private function prepareMixedCashErrors(bool $surplus=false,bool $sameRental=false,bool $reverse=false): array
+    {
+        $s=$this->prepareLinkedCashPreview(multiple:!$sameRental,sameRental:$sameRental,countedOverride:$surplus?'1600.00':'1500.00');
+        $s['selected'][0]['correctedAmount']=$surplus?'250.00':'200.00';$s['selected'][0]['settlementPortion']=$surplus?'50.00':'100.00';$s['selected'][1]['correctedAmount']=$surplus?'350.00':'300.00';$s['selected'][1]['settlementPortion']=$surplus?'100.00':'50.00';if($reverse)$s['selected']=array_reverse($s['selected']);return $s;
+    }
+    #[DataProvider('mixedCashDirectionsAndOrder')]
+    public function testLinkedCashMixedErrorsReviewAndPostTheirNetWithoutChangingCash(bool $surplus,bool $sameRental,bool $reverse): void
+    {
+        $s=$this->prepareMixedCashErrors($surplus,$sameRental,$reverse);$before=$this->linkedCashEvidence();$plan=$this->linkedCorrectionPlan($s);$this->assertSame($before,$this->linkedCashEvidence());$this->assertSame($surplus?'50.00':'-50.00',$plan['paymentAdjustment']);$this->assertSame($surplus?'-50.00':'50.00',$plan['settlementReversal']);$this->assertSame('0.00',$plan['netCashAdjustment']);$this->assertSame($surplus?'1600.00':'1500.00',$plan['balanceAfter']);$this->assertSame($s['receiptId'],$plan['corrections'][0]['receiptId']);$this->assertSame($surplus?['50.00','-100.00']:['100.00','-50.00'],array_column($plan['corrections'],'settlementReversal'));
+        $this->recordLinkedCash($s,$plan);$this->assertResponseIsSuccessful();$record=$this->body();$this->assertSame($plan['balanceBefore'],$record['balanceAfter']);$this->assertSame('0.00',$record['remainingSettlementAmount']);$this->assertSame($sameRental?[7,8]:[6,6],array_column($record['corrections'],'requestVersion'));$this->assertSame($sameRental?($surplus?'600.00':'500.00'):($surplus?'250.00':'200.00'),$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));
+        $after=$this->linkedCashEvidence();foreach(['paiement','rental_payment_void','cash_review','cash_settlement_request','cash_settlement_decision'] as $table)$this->assertSame($before[$table],$after[$table]);$this->assertCount(count($before['financial_account_entry'])+3,$after['financial_account_entry']);$this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseIsSuccessful();$this->assertSame($plan['balanceAfter'],$this->body()['recordedBalance']);$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/payments');$this->assertResponseIsSuccessful();
+        $this->recordLinkedCash($s,$plan);$this->assertResponseIsSuccessful();$this->assertSame($record,$this->body());$this->assertSame($after,$this->linkedCashEvidence());
+    }
+    public static function mixedCashDirectionsAndOrder(): iterable{foreach([false,true] as $surplus)foreach([false,true] as $same)foreach([false,true] as $reverse)yield [$surplus,$same,$reverse];}
+    public function testLinkedCashMixedErrorsRetainOnlyUnrelatedNetResidual(): void
+    {
+        $s=$this->prepareMixedCashErrors();$s['selected'][0]['settlementPortion']='60.00';$s['selected'][1]['settlementPortion']='40.00';$plan=$this->linkedCorrectionPlan($s);$this->assertSame('-50.00',$plan['paymentAdjustment']);$this->assertSame('20.00',$plan['settlementReversal']);$this->assertSame('-30.00',$plan['netCashAdjustment']);$this->assertSame('-30.00',$plan['remainingSettlementAmount']);$this->recordLinkedCash($s,$plan);$this->assertResponseIsSuccessful();$this->assertSame('1470.00',$this->body()['balanceAfter']);$this->assertSame('-30.00',$this->body()['remainingSettlementAmount']);
+    }
+    #[DataProvider('mixedCashUnsupportedNet')]
+    public function testLinkedCashMixedErrorsRejectZeroOppositeOrExcessNetBeforeWriting(string $kind): void
+    {
+        $s=$this->prepareMixedCashErrors();
+        if($kind==='zero'){$s['selected'][1]['correctedAmount']='350.00';$s['selected'][1]['settlementPortion']='100.00';}
+        elseif($kind==='opposite'){$s['selected'][0]['correctedAmount']='250.00';$s['selected'][0]['settlementPortion']='50.00';$s['selected'][1]['correctedAmount']='350.00';$s['selected'][1]['settlementPortion']='100.00';}
+        else{$s['selected'][0]['correctedAmount']='100.00';$s['selected'][0]['settlementPortion']='200.00';}
+        $before=$this->linkedCashEvidence();$this->previewLinkedCash($s);$this->assertResponseStatusCodeSame(409);$this->assertSame($before,$this->linkedCashEvidence());
+    }
+    public static function mixedCashUnsupportedNet(): iterable{foreach(['zero','opposite','excess'] as $kind)yield [$kind];}
+    #[DataProvider('linkedPreviewDirections')]
+    public function testLinkedCashMixedErrorsCanIncludeAnExplicitVoid(bool $sameRental): void
+    {
+        $s=$this->prepareLinkedCashPreview(multiple:!$sameRental,sameRental:$sameRental,countedOverride:'1450.00');$s['selected'][0]['correctedAmount']='0.00';$s['selected'][0]['settlementPortion']='300.00';$s['selected'][1]['correctedAmount']='450.00';$s['selected'][1]['settlementPortion']='200.00';$s['selected']=array_reverse($s['selected']);$plan=$this->linkedCorrectionPlan($s);$this->assertSame('void',$plan['corrections'][0]['operation']);$this->assertSame('-100.00',$plan['paymentAdjustment']);$this->assertSame('100.00',$plan['settlementReversal']);$this->recordLinkedCash($s,$plan);$this->assertResponseIsSuccessful();$this->assertSame('1450.00',$this->body()['balanceAfter']);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_payment_void'));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_payment_correction'));
+    }
+    public function testLinkedCashMixedErrorsMustKeepTheReviewedSafeOrder(): void
+    {
+        $s=$this->prepareMixedCashErrors(surplus:true,sameRental:true,reverse:true);$plan=$this->linkedCorrectionPlan($s);$plan['corrections']=array_reverse($plan['corrections']);$before=$this->linkedCashEvidence();$this->recordLinkedCash($s,$plan);$this->assertResponseStatusCodeSame(409);$this->assertSame($before,$this->linkedCashEvidence());
+    }
+    #[DataProvider('mixedCashProofCorruption')]
+    public function testLinkedCashMixedErrorsCannotUseChangedComponentOrNetProof(string $kind): void
+    {
+        $s=$this->prepareMixedCashErrors();$plan=$this->linkedCorrectionPlan($s);$this->recordLinkedCash($s,$plan);$this->assertResponseIsSuccessful();$record=$this->body();
+        if($kind==='component')$plan['corrections'][1]['settlementReversal']='50.00';
+        elseif($kind==='allocation'){$this->db()->update('rental_payment_correction',['settlement_portion'=>'90.00'],['id'=>$record['corrections'][0]['id']]);$plan['corrections'][0]['settlementPortion']='90.00';$plan['corrections'][0]['settlementReversal']='90.00';}
+        else $plan['remainingSettlementAmount']='-1.00';
+        $this->db()->update('cash_settlement_correction',['reviewed_plan'=>json_encode($plan)],['id'=>$record['id']]);$this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseStatusCodeSame(409);$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/payments');$this->assertResponseStatusCodeSame(409);
+    }
+    public static function mixedCashProofCorruption(): iterable{foreach(['component','allocation','net'] as $kind)yield [$kind];}
+    #[DataProvider('mixedCashFailureStages')]
+    public function testLinkedCashMixedErrorsRollBackEarlierReductionWhenLaterIncreaseOrAuditFails(bool $void,string $stage): void
+    {
+        $s=$void?$this->prepareLinkedCashPreview(multiple:true,countedOverride:'1450.00'):$this->prepareMixedCashErrors();
+        if($void){$s['selected'][0]['correctedAmount']='0.00';$s['selected'][0]['settlementPortion']='300.00';$s['selected'][1]['correctedAmount']='450.00';$s['selected'][1]['settlementPortion']='200.00';}
+        $s['selected']=array_reverse($s['selected']);$plan=$this->linkedCorrectionPlan($s);$before=$this->linkedCashEvidence();$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());
+        $em->getEventManager()->addEventListener(['onFlush'],new class($stage,$void?'450.00':'300.00'){public function __construct(private string $stage,private string $increase){}public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $event):void{foreach($event->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $entity)if(($this->stage==='increase'&&$entity instanceof \App\Entity\RentalPaymentCorrection&&$entity->getNewAmount()===$this->increase)||($this->stage==='audit'&&$entity instanceof ActivityLog&&$entity->getEntityType()==='CashSettlementCorrection'))throw new \RuntimeException('Mixed correction persistence unavailable');}});
+        $request=Request::create('/mixed-correction','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode(['requestKey'=>'mixed-correction-failure','reason'=>'Checked mixed source documents','reviewedPlan'=>$plan,'confirmedLinkedCorrection'=>true]));try{self::getContainer()->get(\App\Service\WorkspaceCashCorrections::class)->record($user,$request,$s['cash'],$s['settlementId']);$this->fail('Partial mixed correction survived');}catch(\RuntimeException $e){$this->assertSame('Mixed correction persistence unavailable',$e->getMessage());}$this->assertSame($before,$this->linkedCashEvidence());
+    }
+    public static function mixedCashFailureStages(): iterable{foreach([false,true] as $void)foreach(['increase','audit'] as $stage)yield [$void,$stage];}
     public function testCashSettlementProtectsOldReceiptsWhileNewReceiptCorrectionsRemainAvailable(): void
     {
         $s=$this->preparePaymentVoid('accountant');$this->db()->update('company_membership',['owner'=>1],['id'=>$s['member']->getId()]);$this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['financial.cash_settlement_request'])],['id'=>$s['assignment']->getId()]);$this->httpClient->request('GET','/api/financial-accounts/'.$s['cash'].'/cash-review-preview');$this->assertResponseIsSuccessful();$p=$this->body();$this->post('/api/financial-accounts/'.$s['cash'].'/cash-reviews',['expectedReviewVersion'=>0,'expectedEntryId'=>$p['expectedEntryId'],'countedAmount'=>'1200.00','requestKey'=>'rental-cash-count','reason'=>'Physical cash difference investigated']);$this->assertResponseIsSuccessful();$review=$this->body();$this->post('/api/financial-accounts/'.$s['cash'].'/cash-settlements',['reviewId'=>$review['id'],'expectedReviewVersion'=>1,'expectedEntryId'=>$review['cutoffEntryId'],'requestKey'=>'rental-cash-settlement','reason'=>'Residual difference remains']);$this->assertResponseIsSuccessful();$request=$this->body()['request']['id'];$this->post('/api/financial-accounts/'.$s['cash'].'/cash-settlements/'.$request.'/approve',['expectedVersion'=>1,'expectedReviewVersion'=>1,'expectedEntryId'=>$review['cutoffEntryId'],'requestKey'=>'rental-cash-approved','reason'=>'Approve remaining cash difference','confirmedResidualAdjustment'=>true]);$this->assertResponseIsSuccessful();$this->correctPayment($s);$this->assertResponseStatusCodeSame(409);$this->voidPayment($s);$this->assertResponseStatusCodeSame(409);$this->assertSame('300.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));$this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseIsSuccessful();$this->assertSame('1200.00',$this->body()['recordedBalance']);
