@@ -41,3 +41,13 @@ source change, failure or unresolved concern. Full backend cadence stays 20 chan
 Keep progress/output concise, preserve reviewable checkpoints and GitHub backups,
 and retain checks for money, authority and tenant isolation. Documentation-only
 updates do not count as functional changes.
+
+## Continuous work — explicit user instruction after 2.65
+
+Do not end the work turn after each successful increment. Continue approved V3
+work until a test fails or the current batch reaches 20 functional increments.
+Keep concise progress updates while working. At 20, run the scheduled full backend
+regression and report the result; do not automatically start another batch.
+A test failure permits pausing to explain the failed check and current state;
+do not claim the change passed. Preserve reviewable checkpoints and GitHub backups.
+Documentation-only saves do not count toward the 20 functional increments.

@@ -24,3 +24,7 @@
   multi-settlement correction cases, then other recorded V3 work and frontend.
 - Do not claim full V3, whole-stage or market readiness. Explain additions outside
   approved V3 before implementing them. Communicate concisely in Darija.
+
+- Continuous work instruction after 2.65: do not end the turn after successful
+  increments; continue until a test fails or the current batch reaches 20. At 20
+  run the scheduled full backend regression and report. Keep progress updates.
