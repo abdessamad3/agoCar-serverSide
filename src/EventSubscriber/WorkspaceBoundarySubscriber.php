@@ -62,7 +62,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
         \App\Controller\Api\CustomerCreditUseController::class => ['listing'],
         \App\Controller\Api\CancellationFeePaymentController::class => ['listing'],
         \App\Controller\Api\CustomerCreditController::class => ['listing'],
-        \App\Controller\Api\CancellationFeeReportController::class => ['listing', 'export'],
+        \App\Controller\Api\CancellationFeeReportController::class => ['listing', 'export', 'exportExcel'],
         \App\Controller\Api\RentalRefundController::class => ['show', 'receiptHistory'],
         \App\Controller\Api\RentalPaymentController::class => ['listing'],
         \App\Controller\Api\FinancialAccountController::class => ['listing', 'show', 'entries', 'receivingOptions', 'refundOptions'],

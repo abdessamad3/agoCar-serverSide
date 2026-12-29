@@ -19,5 +19,10 @@ final class CancellationFeeReportController extends AbstractController
     {
         return new Response($document->render($report->listing($this->getUser(),$request,true)),200,['Content-Type'=>'application/pdf','Content-Disposition'=>'attachment; filename="cancellation-fees.pdf"','Cache-Control'=>'private, no-store','Vary'=>'Authorization, X-Company-ID, X-Agency-ID','X-Content-Type-Options'=>'nosniff']);
     }
+    #[Route('/api/workspaces/cancellation-fees/export/excel',methods:['GET'])]
+    public function exportExcel(Request $request,WorkspaceCancellationFeeReport $report,\App\Service\CancellationFeeReportSpreadsheet $document): Response
+    {
+        return new Response($document->render($report->listing($this->getUser(),$request,true)),200,['Content-Type'=>'application/vnd.ms-excel; charset=UTF-8','Content-Disposition'=>'attachment; filename="cancellation-fees.xml"','Cache-Control'=>'private, no-store','Vary'=>'Authorization, X-Company-ID, X-Agency-ID','X-Content-Type-Options'=>'nosniff']);
+    }
 
 }

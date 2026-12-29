@@ -1,16 +1,16 @@
 # Current checkpoint — read this before the long history
 
 - Backend: `/workspace/agoCar-serverSide`, branch `codex/phase-2-company-access`.
-- Current increment: 2.62. Git HEAD is the reviewable checkpoint; authorized backup
-  branch: `backup/backend-2.62` (verify remote before claiming it exists).
-- Newest work: cancellation-fee report PDF of all filtered events/totals, separate
-  export/view grants and protected rendering without financial writes.
-- Verification: 12 focused/selected connected tests, 273 assertions, exit 0;
+- Current increment: 2.63. Git HEAD is the reviewable checkpoint; authorized backup
+  branch: `backup/backend-2.63` (verify remote before claiming it exists).
+- Newest work: cancellation-fee Excel XML export using the same scoped events/totals,
+  shared literal-cell encoding with cash history and unchanged financial data.
+- Verification: 13 focused/selected connected tests, 217 assertions, exit 0;
   dedicated-test preflights/schema and container lint passed. No full backend run.
-- Scheduling counter: 11/20 after 2.62. Next expected full run after 2.71.
+- Scheduling counter: 12/20 after 2.63. Next expected full run after 2.71.
 - Last successful full baseline: 2.45 / `7e09aad`, 1628 tests / 10480 assertions.
 - Cadence and credit-saving rules: [verification policy](verification-policy.md).
-- Latest behavior, scope and evidence: [2.62](phase-2-fee-report-pdf.md).
+- Latest behavior, scope and evidence: [2.63](phase-2-fee-report-excel.md).
 - Larger progress/remaining scope: `/workspace/phase-2-status.md` and
   `/workspace/v3-remaining-work.md`; read only needed sections.
 - Canonical specification: `/workspace/rental-platform-v3-specification.md`;
