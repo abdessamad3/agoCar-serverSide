@@ -4,7 +4,7 @@ namespace App\Controller\Api;
 use App\Service\WorkspaceExpenses;
 use App\Service\WorkspaceSupplierProfiles;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Component\HttpFoundation\{JsonResponse,Request};
+use Symfony\Component\HttpFoundation\{JsonResponse,Request,Response};
 use Symfony\Component\Routing\Attribute\Route;
 
 #[Route('/api/expenses')]
@@ -29,6 +29,11 @@ final class WorkspaceExpenseController extends AbstractController
     public function supplierStateHistory(int $id,Request $r,WorkspaceSupplierProfiles $s): JsonResponse{return $this->response($s->stateHistory($this->getUser(),$r,$id));}
     #[Route('',methods:['GET'])]
     public function listing(Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->listing($this->getUser(),$r));}
+    #[Route('/export/excel',methods:['GET'])]
+    public function exportExcel(Request $r,WorkspaceExpenses $s,\App\Service\ExpenseListSpreadsheet $document): Response
+    {
+        return new Response($document->render($s->listing($this->getUser(),$r,null,true)),200,['Content-Type'=>'application/vnd.ms-excel; charset=UTF-8','Content-Disposition'=>'attachment; filename="expenses.xml"','Cache-Control'=>'private, no-store','Vary'=>'Authorization, X-Company-ID, X-Agency-ID','X-Content-Type-Options'=>'nosniff']);
+    }
     #[Route('',methods:['POST'])]
     public function create(Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->create($this->getUser(),$r));}
     #[Route('/{id}',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['GET'])]

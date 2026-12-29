@@ -91,9 +91,14 @@ final class WorkspaceExpenses
     {
         return ['expenseId'=>$expense->getId(),'amount'=>$fee['bank_fee_amount'],'paidAmount'=>$fee['bank_fee_amount'],'outstandingAmount'=>'0.00','paymentStatus'=>'paid','category'=>'frais_bancaires','supplierId'=>null,'supplierName'=>null,'vehicleId'=>null,'description'=>$expense->getDescription(),'incurredAt'=>$expense->getDateDebut()->format(DATE_ATOM),'archived'=>$expense->getDeletedAt()!==null,'dueDate'=>null,'dueStatus'=>'settled','overdue'=>false,'source'=>'transfer_bank_fee','version'=>null,'operatingCost'=>$vat['operatingCost'],'recoverableVatAmount'=>$vat['recoverableVatAmount']??'0.00','liabilityType'=>'supplier_expense'];
     }
-    public function listing(Utilisateur $u,Request $request,?int $supplierId=null): array
+    public function listing(Utilisateur $u,Request $request,?int $supplierId=null,bool $exportAll=false): array
     {
-        $a=$this->access($u,$request,false);return $this->em->getConnection()->transactional(function()use($u,$request,$a,$supplierId):array{
+        $a=$this->access($u,$request,false);
+        if($exportAll){
+            if(!$a->allows('list.export'))throw new AccessDeniedHttpException('Expense export permission is required.');
+            if(array_diff(array_keys($request->query->all()),['supplierId','vehicleId','status','category','search','dateFrom','dateTo']))throw new UnprocessableEntityHttpException('Export includes all filtered expenses; omit pagination and unsupported filters.');
+        }
+        return $this->em->getConnection()->transactional(function()use($u,$request,$a,$supplierId,$exportAll):array{
             $selection=$this->listFilters($a,$request,$supplierId);$supplierId=$selection['supplierId'];$status=$selection['paymentStatus'];if($supplierId!==null)$this->supplier($a,$supplierId,false,false);
             $filters=$this->em->getFilters();$filtered=$filters->isEnabled('soft_delete');if($filtered)$filters->disable('soft_delete');
             try{$q=$this->em->getRepository(WorkspaceExpenseRecord::class)->createQueryBuilder('r')->select('r','e')->innerJoin('r.expense','e')->where('r.companyId=:company AND r.bureauId=:agency')->setParameter('company',$a->membership->getCompany()->getId())->setParameter('agency',$a->bureau->getId());if($supplierId!==null)$q->andWhere('IDENTITY(r.supplier)=:supplier')->setParameter('supplier',$supplierId);
@@ -113,7 +118,8 @@ final class WorkspaceExpenses
             $costs=$this->vat->costBreakdowns($a,array_values($expenses));$all=[];foreach($records as $record)$all[]=$this->recordSummary($u,$request,$a,$record,$histories[$record->getId()],$costs[$record->getExpense()->getId()]);
             foreach($fees as $id=>$fee)$all[]=$this->feeSummary($fee,$expenses[$id],$costs[$id]);
             $rows=[];$total=0;$paid=0;$outstanding=0;$cost=0;foreach($all as $row){if($status!=='all'&&$row['paymentStatus']!==$status)continue;$rows[]=$row;$total+=WorkspacePricingMoney::cents($row['amount'],false);$paid+=WorkspacePricingMoney::cents($row['paidAmount'],false);$outstanding+=WorkspacePricingMoney::cents($row['outstandingAmount'],false);$cost+=WorkspacePricingMoney::cents($row['operatingCost'],false);}
-            $page=max(1,$request->query->getInt('page',1));$limit=min(100,max(1,$request->query->getInt('limit',20)));return ['data'=>array_slice($rows,($page-1)*$limit,$limit),'meta'=>['total'=>count($rows),'page'=>$page,'limit'=>$limit],'totals'=>['expenseAmount'=>WorkspacePricingMoney::format($total),'paidAmount'=>WorkspacePricingMoney::format($paid),'outstandingAmount'=>WorkspacePricingMoney::format($outstanding),'operatingCost'=>WorkspacePricingMoney::format($cost)],'liabilityType'=>'supplier_expense','filters'=>array_diff_key($selection,array_flip(['fromUtc','toExclusiveUtc','searchPattern']))];
+            if($exportAll&&count($rows)>ExpenseListSpreadsheet::MAX_EXPENSES)throw new HttpException(413,'Narrow the filters to export at most '.ExpenseListSpreadsheet::MAX_EXPENSES.' expenses.');
+            $page=$exportAll?1:max(1,$request->query->getInt('page',1));$limit=$exportAll?max(1,count($rows)):min(100,max(1,$request->query->getInt('limit',20)));return ['data'=>array_slice($rows,($page-1)*$limit,$limit),'meta'=>['total'=>count($rows),'page'=>$page,'limit'=>$limit],'totals'=>['expenseAmount'=>WorkspacePricingMoney::format($total),'paidAmount'=>WorkspacePricingMoney::format($paid),'outstandingAmount'=>WorkspacePricingMoney::format($outstanding),'operatingCost'=>WorkspacePricingMoney::format($cost)],'liabilityType'=>'supplier_expense','filters'=>array_diff_key($selection,array_flip(['fromUtc','toExclusiveUtc','searchPattern']))]+($exportAll?['context'=>['company'=>$a->membership->getCompany()->getNom(),'agency'=>$a->bureau->getNom(),'generatedAt'=>(new \DateTimeImmutable('now',new \DateTimeZone('UTC')))->format(DATE_ATOM)]]:[]);
         });
     }
     public function supplierBalance(Utilisateur $u,Request $request,int $id): array{$a=$this->access($u,$request,false);$f=$this->supplier($a,$id,false,false);return ['supplier'=>$this->supplierData($f)]+$this->listing($u,$request,$id);}

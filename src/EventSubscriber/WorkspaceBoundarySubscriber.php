@@ -52,7 +52,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
         \App\Controller\Api\CashSettlementController::class => ['listing', 'detail', 'corrections', 'exportCorrections', 'exportCorrectionSpreadsheet'],
         \App\Controller\Api\CashReviewController::class => ['preview', 'listing', 'detail'],
         \App\Controller\Api\ExpenseAttachmentController::class => ['listing', 'download'],
-        \App\Controller\Api\WorkspaceExpenseController::class => ['suppliers', 'supplierBalance', 'listing', 'read', 'payments', 'supplierProfileHistory', 'supplierStateHistory'],
+        \App\Controller\Api\WorkspaceExpenseController::class => ['suppliers', 'supplierBalance', 'listing', 'read', 'payments', 'supplierProfileHistory', 'supplierStateHistory', 'exportExcel'],
         \App\Controller\Api\FinancialAccountStateController::class => ['history'],
         \App\Controller\Api\FinancialOpeningCorrectionController::class => ['history'],
         \App\Controller\Api\ExpenseVatController::class => ['read', 'settings', 'platformRead'],
