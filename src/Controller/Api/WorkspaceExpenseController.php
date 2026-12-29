@@ -13,6 +13,11 @@ final class WorkspaceExpenseController extends AbstractController
     private function response(array $data): JsonResponse{$r=$this->json($data);$r->headers->set('Cache-Control','private, no-store');return $r;}
     #[Route('/suppliers',methods:['GET'])]
     public function suppliers(Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->suppliers($this->getUser(),$r));}
+    #[Route('/suppliers/export/{format}',requirements:['format'=>'pdf|excel'],methods:['GET'])]
+    public function exportSuppliers(string $format,Request $r,WorkspaceExpenses $s,\App\Service\ScopedTableDocument $document): Response
+    {
+        $d=$s->suppliers($this->getUser(),$r,true);$rows=[];$details=[];foreach($d['data'] as $f){$rows[]=[$f['id'],$f['name'],$f['phone']??'—',$f['email']??'—',$f['city']??'—',$f['status']];$details[]=['#'.$f['id'],$f['address']??''];}$report=['title'=>'Annuaire des fournisseurs','sheet'=>'Fournisseurs','context'=>$d['context'],'filters'=>$d['filters'],'headers'=>['ID','Nom','Téléphone','Email','Ville','État'],'rows'=>$rows,'details'=>$details];$ext=$format==='excel'?'xml':'pdf';return new Response($document->render($report,$format),200,['Content-Type'=>$format==='excel'?'application/vnd.ms-excel; charset=UTF-8':'application/pdf','Content-Disposition'=>'attachment; filename="suppliers.'.$ext.'"','Cache-Control'=>'private, no-store','Vary'=>'Authorization, X-Company-ID, X-Agency-ID','X-Content-Type-Options'=>'nosniff']);
+    }
     #[Route('/suppliers',methods:['POST'])]
     public function createSupplier(Request $r,WorkspaceExpenses $s): JsonResponse{return $this->response($s->createSupplier($this->getUser(),$r));}
     #[Route('/suppliers/{id}',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
