@@ -119,4 +119,40 @@ final class CompanyFileUsageTest extends ApiTestCase
         $r=$this->report();$this->assertSame(4*strlen(self::PDF)+strlen('insurance-bytesvignette-bytes'),$r['totals']['usedBytes']);$this->assertTrue($r['completeForRegisteredScope']);
     }
 
+    public function testMaintenanceScalarAndListedReferencesCountEachPhysicalFileOnce(): void
+    {
+        $s=$this->scope();$expense=$this->em->find(\App\Entity\Depense::class,(int)$this->db()->fetchOne('SELECT id FROM depense ORDER BY id LIMIT 1'));
+        $oilPath='/uploads/vidange/'.$this->legacyFile('vidange','oil-proof');
+        $oil=(new \App\Entity\Vidange())->setDepense($expense)->setCreeAu(new \DateTimeImmutable())->setKilometrageSuivant(10000)->setFilePath($oilPath)->setFilePaths([$oilPath,$oilPath]);$this->em->persist($oil);
+        $repair=(new \App\Entity\Reparation())->setDepense($expense)->setCreeAu(new \DateTimeImmutable())->setDescriptionTechnique('Repair')->setFilePaths(['/uploads/damage-receipts/'.$this->legacyFile('damage-receipts','repair-proof')]);$this->em->persist($repair);
+        $adblue=(new \App\Entity\Adblue())->setDepense($expense)->setCreeAu(new \DateTimeImmutable())->setQuantiteLitre(5)->setFilePaths(['/uploads/adblue/'.$this->legacyFile('adblue','adblue-proof')]);$this->em->persist($adblue);
+        $vehicle=$this->makeVoiture($s['agency'],'TECH-CAR');$technical=(new \App\Entity\SuiviTechnique())->setDepense($expense)->setVoiture($vehicle)->setCreeAu(new \DateTimeImmutable())->setFilePath('/uploads/technical-inspection/'.$this->legacyFile('technical-inspection','technical-proof'));$this->em->persist($technical);$this->em->flush();
+        $r=$this->report();$this->assertSame(11,$r['totals']['referenceCount']);$this->assertSame(8,$r['totals']['uniqueFiles']);$this->assertSame(4*strlen(self::PDF)+strlen('oil-proofrepair-proofadblue-prooftechnical-proof'),$r['totals']['usedBytes']);$this->assertTrue($r['completeForRegisteredScope']);
+    }
+    public function testMalformedMaintenanceListIsExplicitlyUnsafeRatherThanZeroUsage(): void
+    {
+        $s=$this->scope();$expense=$this->em->find(\App\Entity\Depense::class,(int)$this->db()->fetchOne('SELECT id FROM depense ORDER BY id LIMIT 1'));
+        $repair=(new \App\Entity\Reparation())->setDepense($expense)->setCreeAu(new \DateTimeImmutable())->setDescriptionTechnique('Repair')->setFilePaths(['../outside',['url'=>'/uploads/reparation/other']]);$this->em->persist($repair);$this->em->flush();
+        $r=$this->report();$this->assertSame(2,$r['totals']['unsafeReferences']);$this->assertFalse($r['completeForRegisteredScope']);$this->assertSame(4*strlen(self::PDF),$r['totals']['usedBytes']);
+    }
+    public function testTechnicalVehicleExpenseOwnershipMismatchDoesNotReadTheFile(): void
+    {
+        $s=$this->scope();$expense=$this->em->find(\App\Entity\Depense::class,(int)$this->db()->fetchOne('SELECT id FROM depense ORDER BY id LIMIT 1'));
+        $vehicle=$this->makeVoiture($s['foreign'],'FOREIGN-TECH');$technical=(new \App\Entity\SuiviTechnique())->setDepense($expense)->setVoiture($vehicle)->setCreeAu(new \DateTimeImmutable())->setFilePath('/uploads/technical-inspection/'.$this->legacyFile('technical-inspection','FOREIGN-PROOF'));$this->em->persist($technical);$this->em->flush();
+        $r=$this->report();$this->assertSame(1,$r['totals']['scopeMismatchReferences']);$this->assertSame(4*strlen(self::PDF),$r['totals']['usedBytes']);$this->assertFalse($r['completeForRegisteredScope']);
+    }
+
+    public function testTechnicalDocumentWithoutExpenseUsesItsRegisteredVehicleCompany(): void
+    {
+        $s=$this->scope();$vehicle=$this->makeVoiture($s['second'],'NO-EXPENSE-TECH');
+        $technical=(new \App\Entity\SuiviTechnique())->setVoiture($vehicle)->setCreeAu(new \DateTimeImmutable())->setFilePath('/uploads/technical-inspection/'.$this->legacyFile('technical-inspection','technical-only'));$this->em->persist($technical);$this->em->flush();
+        $r=$this->report();$this->assertSame(6,$r['totals']['referenceCount']);$this->assertSame(4*strlen(self::PDF)+strlen('technical-only'),$r['totals']['usedBytes']);$this->assertTrue($r['completeForRegisteredScope']);
+    }
+    public function testJsonObjectCannotSilentlyMasqueradeAsAnEmptyFileList(): void
+    {
+        $s=$this->scope();$expense=$this->em->find(\App\Entity\Depense::class,(int)$this->db()->fetchOne('SELECT id FROM depense ORDER BY id LIMIT 1'));
+        $repair=(new \App\Entity\Reparation())->setDepense($expense)->setCreeAu(new \DateTimeImmutable())->setDescriptionTechnique('Repair')->setFilePaths([]);$this->em->persist($repair);$this->em->flush();
+        $this->db()->update('reparation',['file_paths'=>'{}'],['id'=>$repair->getId()]);$r=$this->report();$this->assertSame(1,$r['totals']['unsafeReferences']);$this->assertFalse($r['completeForRegisteredScope']);
+    }
+
 }

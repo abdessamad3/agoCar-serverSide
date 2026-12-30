@@ -9,6 +9,11 @@ use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,NotFoundHt
 final class CompanyFileUsage
 {
     private const QUERIES=[
+        'legacy_technical_documents'=>"SELECT d.id,d.file_path AS stored_name,NULL AS expected_size,CASE WHEN b.company_id IS NULL OR vb.company_id=b.company_id THEN vb.company_id ELSE NULL END AS source_company,COALESCE(e.bureau_id,v.bureau_id) AS source_agency,COALESCE(b.company_id,vb.company_id) AS declared_company,COALESCE(e.bureau_id,v.bureau_id) AS declared_agency,(d.deleted_at IS NOT NULL OR e.deleted_at IS NOT NULL OR v.deleted_at IS NOT NULL) AS archived FROM suivi_technique d JOIN voiture v ON v.id=d.voiture_id JOIN bureau vb ON vb.id=v.bureau_id LEFT JOIN depense e ON e.id=d.depense_id LEFT JOIN bureau b ON b.id=e.bureau_id WHERE COALESCE(b.company_id,vb.company_id)=? AND d.file_path IS NOT NULL AND d.file_path<>''",
+        'legacy_oil_document'=>"SELECT d.id,d.file_path AS stored_name,NULL AS expected_size,b.company_id AS source_company,e.bureau_id AS source_agency,b.company_id AS declared_company,e.bureau_id AS declared_agency,(d.deleted_at IS NOT NULL OR e.deleted_at IS NOT NULL) AS archived FROM vidange d JOIN depense e ON e.id=d.depense_id JOIN bureau b ON b.id=e.bureau_id WHERE b.company_id=? AND d.file_path IS NOT NULL AND d.file_path<>''",
+        'legacy_oil_documents'=>"SELECT d.id,d.file_paths AS stored_names,NULL AS stored_name,NULL AS expected_size,b.company_id AS source_company,e.bureau_id AS source_agency,b.company_id AS declared_company,e.bureau_id AS declared_agency,(d.deleted_at IS NOT NULL OR e.deleted_at IS NOT NULL) AS archived FROM vidange d JOIN depense e ON e.id=d.depense_id JOIN bureau b ON b.id=e.bureau_id WHERE b.company_id=?",
+        'legacy_repair_documents'=>"SELECT d.id,d.file_paths AS stored_names,NULL AS stored_name,NULL AS expected_size,b.company_id AS source_company,e.bureau_id AS source_agency,b.company_id AS declared_company,e.bureau_id AS declared_agency,(d.deleted_at IS NOT NULL OR e.deleted_at IS NOT NULL) AS archived FROM reparation d JOIN depense e ON e.id=d.depense_id JOIN bureau b ON b.id=e.bureau_id WHERE b.company_id=?",
+        'legacy_adblue_documents'=>"SELECT d.id,d.file_paths AS stored_names,NULL AS stored_name,NULL AS expected_size,b.company_id AS source_company,e.bureau_id AS source_agency,b.company_id AS declared_company,e.bureau_id AS declared_agency,(d.deleted_at IS NOT NULL OR e.deleted_at IS NOT NULL) AS archived FROM adblue d JOIN depense e ON e.id=d.depense_id JOIN bureau b ON b.id=e.bureau_id WHERE b.company_id=?",
         'legacy_expense_documents'=>"SELECT d.id,d.justificatif_name AS stored_name,NULL AS expected_size,b.company_id AS source_company,d.bureau_id AS source_agency,b.company_id AS declared_company,d.bureau_id AS declared_agency,(d.deleted_at IS NOT NULL) AS archived FROM depense d JOIN bureau b ON b.id=d.bureau_id WHERE b.company_id=? AND d.justificatif_name IS NOT NULL AND d.justificatif_name<>''",
         'legacy_expense_receipts'=>"SELECT d.id,d.file_path AS stored_name,NULL AS expected_size,b.company_id AS source_company,e.bureau_id AS source_agency,b.company_id AS declared_company,e.bureau_id AS declared_agency,(d.deleted_at IS NOT NULL OR e.deleted_at IS NOT NULL) AS archived FROM paiement_depense d JOIN depense e ON e.id=d.depense_id JOIN bureau b ON b.id=e.bureau_id WHERE b.company_id=? AND d.file_path IS NOT NULL AND d.file_path<>''",
         'legacy_insurance_documents'=>"SELECT d.id,d.file_path AS stored_name,NULL AS expected_size,b.company_id AS source_company,e.bureau_id AS source_agency,b.company_id AS declared_company,e.bureau_id AS declared_agency,(d.deleted_at IS NOT NULL OR d.archived_at IS NOT NULL OR e.deleted_at IS NOT NULL) AS archived FROM assurance d JOIN depense e ON e.id=d.depense_id JOIN bureau b ON b.id=e.bureau_id WHERE b.company_id=? AND d.file_path IS NOT NULL AND d.file_path<>''",
@@ -33,13 +38,31 @@ final class CompanyFileUsage
     {
         return ['category'=>$category,'referenceCount'=>0,'archivedReferenceCount'=>0,'uniqueFiles'=>0,'usedBytes'=>0,'missingReferences'=>0,'unsafeReferences'=>0,'unreadableReferences'=>0,'scopeMismatchReferences'=>0,'sizeMismatchReferences'=>0,'emptyReferences'=>0,'configurationIssues'=>($this->legacy->supports($category)?$this->legacy->configured($category):$this->meter->configured($category))?0:1];
     }
+    private function listedNames(mixed $raw): array
+    {
+        if(!is_string($raw)||!str_starts_with(ltrim($raw),'['))return [null];
+        try{$names=json_decode($raw,true,512,JSON_THROW_ON_ERROR);}catch(\JsonException){return [null];}
+        return is_array($names)&&array_is_list($names)?$names:[null];
+    }
+    private function addReference(array &$stats,array &$seen,array $row,mixed $name,int $companyId,string $category): void
+    {
+        ++$stats['referenceCount'];if((bool)$row['archived'])++$stats['archivedReferenceCount'];
+        if((int)$row['source_company']!==$companyId||(int)$row['declared_company']!==$companyId||(int)$row['source_agency']!==(int)$row['declared_agency']){++$stats['scopeMismatchReferences'];return;}
+        $file=($this->legacy->supports($category)?$this->legacy:$this->meter)->inspect($category,$name);
+        $field=match($file['status']){'missing'=>'missingReferences','unsafe'=>'unsafeReferences','unreadable'=>'unreadableReferences',default=>null};
+        if($field!==null){++$stats[$field];return;}if($file['status']!=='ok')return;
+        if(!$file['readable'])++$stats['unreadableReferences'];if($file['bytes']===0)++$stats['emptyReferences'];
+        if($row['expected_size']!==null&&(int)$row['expected_size']!==$file['bytes'])++$stats['sizeMismatchReferences'];
+        if(!isset($seen[$file['key']])){$seen[$file['key']]=true;++$stats['uniqueFiles'];$stats['usedBytes']+=$file['bytes'];}
+    }
     private function measure(Company $company): array
     {
         return $this->em->getConnection()->transactional(function()use($company):array{
             $this->meter->reset();$this->legacy->reset();$db=$this->em->getConnection();$seen=[];$categories=[];$companyId=$company->getId();
             foreach(self::QUERIES as $category=>$sql){$s=$this->stats($category);$after=0;
-                do{$rows=$db->fetchAllAssociative($sql.' AND d.id>? ORDER BY d.id LIMIT 500',[$companyId,$after]);foreach($rows as $row){$after=(int)$row['id'];++$s['referenceCount'];if((bool)$row['archived'])++$s['archivedReferenceCount'];if((int)$row['source_company']!==$companyId||(int)$row['declared_company']!==$companyId||(int)$row['source_agency']!==(int)$row['declared_agency']){++$s['scopeMismatchReferences'];continue;}
-                    $file=($this->legacy->supports($category)?$this->legacy:$this->meter)->inspect($category,$row['stored_name']);$field=match($file['status']){'missing'=>'missingReferences','unsafe'=>'unsafeReferences','unreadable'=>'unreadableReferences',default=>null};if($field!==null){++$s[$field];continue;}if($file['status']!=='ok')continue;if(!$file['readable'])++$s['unreadableReferences'];if($file['bytes']===0)++$s['emptyReferences'];if($row['expected_size']!==null&&(int)$row['expected_size']!==$file['bytes'])++$s['sizeMismatchReferences'];if(!isset($seen[$file['key']])){$seen[$file['key']]=true;++$s['uniqueFiles'];$s['usedBytes']+=$file['bytes'];}
+                do{$rows=$db->fetchAllAssociative($sql.' AND d.id>? ORDER BY d.id LIMIT 500',[$companyId,$after]);foreach($rows as $row){$after=(int)$row['id'];
+                    $names=array_key_exists('stored_names',$row)?$this->listedNames($row['stored_names']):[$row['stored_name']];
+                    foreach($names as $name)$this->addReference($s,$seen,$row,$name,$companyId,$category);
                 }}while(count($rows)===500);$categories[]=$s;
             }
             $total=['referenceCount'=>0,'archivedReferenceCount'=>0,'uniqueFiles'=>0,'usedBytes'=>0,'missingReferences'=>0,'unsafeReferences'=>0,'unreadableReferences'=>0,'scopeMismatchReferences'=>0,'sizeMismatchReferences'=>0,'emptyReferences'=>0,'configurationIssues'=>0];foreach($categories as $s)foreach($total as $key=>$unused)$total[$key]+=$s[$key];$issues=$total['missingReferences']+$total['unsafeReferences']+$total['unreadableReferences']+$total['scopeMismatchReferences']+$total['sizeMismatchReferences']+$total['emptyReferences']+$total['configurationIssues'];
