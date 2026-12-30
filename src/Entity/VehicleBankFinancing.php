@@ -13,6 +13,7 @@ class VehicleBankFinancing
     #[ORM\ManyToOne(targetEntity:Company::class),ORM\JoinColumn(nullable:false,onDelete:'RESTRICT')] private Company $company;
     #[ORM\ManyToOne(targetEntity:Bureau::class),ORM\JoinColumn(nullable:false,onDelete:'RESTRICT')] private Bureau $bureau;
     #[ORM\Column] private int $actorUserId;
+    #[ORM\Column(type:'json',nullable:true)] private ?array $fundingBasis=null;
     #[ORM\Column(length:150)] private string $bankName;
     #[ORM\Column(length:100,nullable:true)] private ?string $contractReference;
     #[ORM\Column(length:80)] private string $requestKey;
@@ -21,12 +22,13 @@ class VehicleBankFinancing
     public function __construct(Voiture $vehicle,Company $company,Bureau $bureau,int $actor,array $d,\DateTimeImmutable $at)
     {
         if($vehicle->getBureau()?->getId()!==$bureau->getId()||$bureau->getCompany()?->getId()!==$company->getId())throw new \LogicException('A scoped original financing vehicle is required.');
-        $this->vehicle=$vehicle;$this->company=$company;$this->bureau=$bureau;$this->actorUserId=$actor;$this->bankName=$d['bankName'];$this->contractReference=$d['contractReference'];$this->requestKey=$d['requestKey'];$this->reason=$d['reason'];$this->recordedAt=$at;
+        $this->fundingBasis=$d['financingBasis']??null;$this->vehicle=$vehicle;$this->company=$company;$this->bureau=$bureau;$this->actorUserId=$actor;$this->bankName=$d['bankName'];$this->contractReference=$d['contractReference'];$this->requestKey=$d['requestKey'];$this->reason=$d['reason'];$this->recordedAt=$at;
     }
     public function getId(): ?int{return $this->id;}
     public function getVehicleId(): int{return $this->vehicle->getId();}
     public function getCompanyId(): int{return $this->company->getId();}
     public function getAgencyId(): int{return $this->bureau->getId();}
-    public function matches(array $d): bool{return $this->getVehicleId()===$d['vehicleId']&&$this->bankName===$d['bankName']&&$this->contractReference===$d['contractReference']&&$this->requestKey===$d['requestKey']&&$this->reason===$d['reason'];}
-    public function data(): array{return ['id'=>$this->id,'vehicleId'=>$this->getVehicleId(),'companyId'=>$this->getCompanyId(),'agencyId'=>$this->getAgencyId(),'bankName'=>$this->bankName,'contractReference'=>$this->contractReference,'actorUserId'=>$this->actorUserId,'reason'=>$this->reason,'recordedAt'=>$this->recordedAt->format(DATE_ATOM),'financingType'=>'bank'];}
+    public function getFundingBasis(): ?array{return $this->fundingBasis;}
+    public function matches(array $d): bool{return \App\Service\JsonSnapshotEquality::same($this->fundingBasis??[],$d['financingBasis']??[])&&$this->getVehicleId()===$d['vehicleId']&&$this->bankName===$d['bankName']&&$this->contractReference===$d['contractReference']&&$this->requestKey===$d['requestKey']&&$this->reason===$d['reason'];}
+    public function data(): array{return ['id'=>$this->id,'vehicleId'=>$this->getVehicleId(),'companyId'=>$this->getCompanyId(),'agencyId'=>$this->getAgencyId(),'bankName'=>$this->bankName,'contractReference'=>$this->contractReference,'actorUserId'=>$this->actorUserId,'reason'=>$this->reason,'recordedAt'=>$this->recordedAt->format(DATE_ATOM),'financingType'=>'bank','financingBasis'=>$this->fundingBasis];}
 }

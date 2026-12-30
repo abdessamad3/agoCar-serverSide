@@ -256,4 +256,37 @@ final class WorkspaceVehicleFinancingScheduleTest extends ApiTestCase
         $this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['financing.schedule_manage'])],['id'=>$s['assignment']->getId()]);$this->httpClient->request('GET','/api/workspaces/vehicle-financing');$this->assertResponseIsSuccessful();$this->assertSame(1,$this->body()['total']);
         $p=json_decode($this->db()->fetchOne('SELECT snapshot FROM vehicle_bank_schedule_version WHERE id=?',[$f['schedule']['id']]),true);$p['totalScheduledAmount']='0.01';$this->db()->update('vehicle_bank_schedule_version',['snapshot'=>json_encode($p)],['id'=>$f['schedule']['id']]);$this->httpClient->request('GET','/api/workspaces/vehicle-financing');$this->assertResponseStatusCodeSame(409);
     }
+
+    private function financedPurchasePayload(array $s): array
+    {
+        $basis=['purchaseAmount'=>'150000.00','downPaymentAmount'=>'30000.00'];$this->preview($s,['financingBasis'=>$basis]);$this->assertResponseIsSuccessful();
+        return ['vehicleId'=>$s['vehicle']->getId(),'bankName'=>'Bank source','contractReference'=>'PURCHASE-001','financingBasis'=>$basis,'scheduleInput'=>['installmentCount'=>12,'regularAmount'=>'2500.00','lastAmount'=>'2300.00','firstDueDate'=>'2027-01-31'],'reviewedSchedule'=>$this->body(),'requestKey'=>'purchase-basis-contract-001','reason'=>'Declared purchase and down payment from company records'];
+    }
+    public function testBankFundingBasisKeepsFinancedPrincipalSeparateFromScheduleAndCash(): void
+    {
+        $s=$this->scope();$d=$this->financedPurchasePayload($s);$this->assertSame('120000.00',$d['reviewedSchedule']['financingBasis']['financedAmount']);$before=[];foreach(['financial_account_entry','vehicle_credit_payment','paiement'] as $t)$before[$t]=$this->db()->fetchOne('SELECT COUNT(*) FROM '.$t);
+        $this->saveFinancing($d);$this->assertResponseIsSuccessful();$r=$this->body();$this->assertSame('120000.00',$r['financingBasis']['financedAmount']);$this->assertSame('29800.00',$r['schedule']['totalScheduledAmount']);$this->assertFalse($r['paymentRecorded']);
+        $update=$this->updatedBankPayload($r['id']);$this->assertSame($r['financingBasis'],$update['reviewedSchedule']['financingBasis']);$this->bankUpdateRequest($r['id'],'/schedule',$update);$this->assertResponseIsSuccessful();$this->assertSame($r['financingBasis'],$this->body()['financingBasis']);$this->assertSame('3200.00',$this->body()['schedule']['totalScheduledAmount']);
+        $this->saveFinancing($d);$this->assertResponseIsSuccessful();$this->assertSame($r,$this->body());$this->httpClient->request('GET','/api/workspaces/vehicle-financing');$this->assertResponseIsSuccessful();$this->assertSame('120000.00',$this->body()['items'][0]['financingBasis']['financedAmount']);
+        foreach($before as $t=>$n)$this->assertSame($n,$this->db()->fetchOne('SELECT COUNT(*) FROM '.$t));
+    }
+    public function testBankFundingBasisMustBeReviewedAndCannotChangeOnCreateRetry(): void
+    {
+        $s=$this->scope();$d=$this->financedPurchasePayload($s);$bad=$d;$bad['reviewedSchedule']['financingBasis']['financedAmount']='1.00';$this->saveFinancing($bad);$this->assertResponseStatusCodeSame(409);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_financing'));
+        $bad=$d;unset($bad['financingBasis']);$this->saveFinancing($bad);$this->assertResponseStatusCodeSame(409);$this->saveFinancing($d);$this->assertResponseIsSuccessful();
+        $bad=$d;$bad['financingBasis']['downPaymentAmount']='35000.00';$this->saveFinancing($bad);$this->assertResponseStatusCodeSame(409);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_financing'));
+    }
+    public function testMissingBankFundingBasisIsUnknownAndNeverDerivedFromInstallments(): void
+    {
+        $s=$this->scope();$r=$this->createBankFinancing($s);$this->assertNull($r['financingBasis']);$this->assertSame('29800.00',$r['schedule']['totalScheduledAmount']);$d=$this->updatedBankPayload($r['id']);$this->assertArrayNotHasKey('financingBasis',$d['reviewedSchedule']);$this->bankUpdateRequest($r['id'],'/schedule',$d);$this->assertResponseIsSuccessful();$this->assertNull($this->body()['financingBasis']);
+    }
+    public function testBankFundingBasisCorruptionBlocksShowListAndRetry(): void
+    {
+        $s=$this->scope();$d=$this->financedPurchasePayload($s);$this->saveFinancing($d);$this->assertResponseIsSuccessful();$id=$this->body()['id'];$this->db()->update('vehicle_bank_financing',['funding_basis'=>json_encode(['purchaseAmount'=>'150000.00','downPaymentAmount'=>'30000.00','financedAmount'=>'1.00'])],['id'=>$id]);
+        foreach(['','/'.$id] as $path){$this->httpClient->request('GET','/api/workspaces/vehicle-financing'.$path);$this->assertResponseStatusCodeSame(409);}$this->saveFinancing($d);$this->assertResponseStatusCodeSame(409);
+    }
+    public function testBankFundingBasisMigrationCannotDiscardSavedPurchaseAmounts(): void
+    {
+        $s=$this->scope();$d=$this->financedPurchasePayload($s);$this->saveFinancing($d);$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261230133941.php';$m=new \DoctrineMigrations\Version20261230133941($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$m->down(new \Doctrine\DBAL\Schema\Schema());
+    }
 }
