@@ -354,6 +354,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.03",
+      "title": "قياس مساحة الباكند والتنبيه الدقيق عند80% بصلاحية مدير المنصة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T18:11:59+00:00",
+      "commit": "7873e8b39500797f328ab90d11ab2b7de814c6f3",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/storage-capacity-final.xml",
+          "exitFile": "/workspace/phase-2-logs/storage-capacity-final.exit",
+          "tests": 11,
+          "assertions": 42,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
