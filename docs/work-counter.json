@@ -66,6 +66,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "2.88",
+      "title": "تصدير سجل التصحيحات PDF وExcel بصلاحيات مستقلة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T12:12:37+00:00",
+      "commit": "cb9fc87b82b5ba0b9ff9ddb12591695b7d2ea47f",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/payment-correction-history-export.xml",
+          "exitFile": "/workspace/phase-2-logs/payment-correction-history-export.exit",
+          "tests": 9,
+          "assertions": 164,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
