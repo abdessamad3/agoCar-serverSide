@@ -756,6 +756,22 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         $version=(int)$this->db()->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['target']->getId()]);$this->post('/api/reservation/'.$s['target']->getId().'/paid-cancellation-preview',['expectedVersion'=>$version,'initiator'=>$initiator]);$this->assertResponseIsSuccessful();return $this->body();
     }
     private function cancelCredit(array $s,array $review,array $extra=[]): void {$target=$s;$target['r']=$s['target'];$this->cancelPaid($target,$review,$extra);}
+    private function feeAllocationReview(array $s,string $retained='20.00'): void
+    {
+        $version=(int)$this->db()->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['target']->getId()]);$this->post('/api/reservation/'.$s['target']->getId().'/credit-fee-allocation-preview',['expectedVersion'=>$version,'initiator'=>'customer','creditRetainedAmount'=>$retained]);
+    }
+    public function testCreditFeeAllocationPreviewReconcilesSourcesWithoutExecutingChanges(): void
+    {
+        $s=$this->cashFundedCreditCancellation('300.00');$before=$this->linkedCashEvidence();$credit=$this->db()->fetchAllAssociative('SELECT * FROM customer_credit');$this->feeAllocationReview($s);$this->assertResponseIsSuccessful();$p=$this->body();$this->assertSame('20.00',$p['retainedFromCredit']);$this->assertSame('200.00',$p['retainedFromAdvance']);$this->assertSame('80.00',$p['creditRestorationAmount']);$this->assertSame('80.00',$p['feeDifferencePendingReview']);$this->assertSame('0.00',$p['amountToRefund']);$this->assertFalse($p['executionAvailable']);$this->assertTrue($p['advisoryOnly']);$this->assertTrue($p['customerApprovalRequired']);$this->assertFalse($p['cancellationRecorded']);$this->assertFalse($p['creditRetentionRecorded']);$this->cancelCredit($s,$p);$this->assertResponseStatusCodeSame(409);$this->assertSame($before,$this->linkedCashEvidence());$this->assertSame($credit,$this->db()->fetchAllAssociative('SELECT * FROM customer_credit'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM customer_credit_restoration'));
+    }
+    public function testCreditFeeAllocationPreviewUsesNoncashCreditWithoutInventingCashRefund(): void
+    {
+        $s=$this->prepareCreditUse(true,'50.00');$this->useCredit($s,['amount'=>'100.00']);$this->assertResponseIsSuccessful();$this->feeAllocationReview($s,'50.00');$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['retainedFromAdvance']);$this->assertSame('0.00',$this->body()['amountToRefund']);$this->assertSame('50.00',$this->body()['creditRestorationAmount']);$this->assertSame('0.00',$this->body()['feeDifferencePendingReview']);$this->assertFalse($this->body()['executionAvailable']);$this->feeAllocationReview($s,'50.01');$this->assertResponseStatusCodeSame(422);
+    }
+    public function testCreditFeeAllocationPreviewRequiresCurrentIndependentPermissions(): void
+    {
+        $s=$this->cashFundedCreditCancellation();foreach(['rental.cancellation_fee_decide','payment.credit_restore','report.financial_view','rental.cancel_confirmed'] as $p){$this->db()->update('agency_membership',['denied_permissions'=>json_encode([$p])],['id'=>$s['assignment']->getId()]);$this->feeAllocationReview($s);$this->assertResponseStatusCodeSame(403);}$this->db()->update('agency_membership',['denied_permissions'=>'[]'],['id'=>$s['assignment']->getId()]);$this->post('/api/reservation/'.$s['target']->getId().'/credit-fee-allocation-preview',['expectedVersion'=>5,'initiator'=>'customer','creditRetainedAmount'=>'20.00']);$this->assertResponseStatusCodeSame(409);$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['otherAgency']->getId());$this->feeAllocationReview($s);$this->assertResponseStatusCodeSame(404);
+    }
     private function creditOnlyFeeReview(array $s): array
     {
         $version=(int)$this->db()->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['target']->getId()]);$this->post('/api/reservation/'.$s['target']->getId().'/paid-cancellation-preview',['expectedVersion'=>$version,'initiator'=>'customer','feeFunding'=>'restore_credit_review_fee']);$this->assertResponseIsSuccessful();return $this->body();
