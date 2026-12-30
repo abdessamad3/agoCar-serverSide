@@ -189,3 +189,8 @@ Continue approved work, no full restart, count-based pause or full-baseline rese
 2.88: 9 tests / 164 assertions focused/affected export checks passed, exit 0, zero errors/
 failures/skips; schema/lint passed. No full run. Register this implementation once
 in the productivity counter; test reruns/docs do not add tasks or stop work.
+
+2.89: 25 tests / 79 assertions focused/affected bank-preview and permission checks passed,
+exit 0, zero errors/failures/skips; schema/lint pass. Inactive-member fixture now
+expects established 404. No financial write, new schema or full regression run.
+Record one completed preview task, without adding tests/docs or pausing at 20.
