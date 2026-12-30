@@ -9,11 +9,14 @@ use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,NotFoundHt
 final class CompanyFileUsage
 {
     private const QUERIES=[
+        'legacy_vehicle_images'=>"SELECT d.id,d.image_name AS stored_name,NULL AS expected_size,b.company_id AS source_company,d.bureau_id AS source_agency,b.company_id AS declared_company,d.bureau_id AS declared_agency,(d.deleted_at IS NOT NULL) AS archived FROM voiture d JOIN bureau b ON b.id=d.bureau_id WHERE b.company_id=? AND d.image_name IS NOT NULL AND d.image_name<>''",
+        'legacy_vehicle_gallery'=>"SELECT d.id,d.image_name AS stored_name,NULL AS expected_size,b.company_id AS source_company,v.bureau_id AS source_agency,b.company_id AS declared_company,v.bureau_id AS declared_agency,(v.deleted_at IS NOT NULL) AS archived FROM voiture_image d JOIN voiture v ON v.id=d.voiture_id JOIN bureau b ON b.id=v.bureau_id WHERE b.company_id=? AND d.image_name IS NOT NULL AND d.image_name<>''",
+        'legacy_company_logos'=>"SELECT d.id,d.logo AS stored_name,NULL AS expected_size,d.id AS source_company,0 AS source_agency,d.id AS declared_company,0 AS declared_agency,0 AS archived FROM company d WHERE d.id=? AND d.logo IS NOT NULL AND d.logo<>''",
         'customer_documents'=>'SELECT d.id,d.document_name AS stored_name,NULL AS expected_size,b.company_id AS source_company,c.bureau_id AS source_agency,b.company_id AS declared_company,c.bureau_id AS declared_agency,(d.deleted_at IS NOT NULL OR c.deleted_at IS NOT NULL) AS archived FROM client_document d JOIN client c ON c.id=d.client_id JOIN bureau b ON b.id=c.bureau_id WHERE b.company_id=?',
         'expense_attachments'=>'SELECT d.id,d.stored_name,d.size AS expected_size,b.company_id AS source_company,e.bureau_id AS source_agency,d.company_id AS declared_company,d.bureau_id AS declared_agency,0 AS archived FROM expense_attachment d LEFT JOIN depense e ON e.id=d.expense_id LEFT JOIN bureau b ON b.id=e.bureau_id WHERE d.company_id=?',
         'bank_documents'=>'SELECT d.id,d.stored_name,d.size AS expected_size,f.company_id AS source_company,f.bureau_id AS source_agency,d.company_id AS declared_company,d.bureau_id AS declared_agency,0 AS archived FROM vehicle_bank_document d LEFT JOIN vehicle_bank_financing f ON f.id=d.financing_id WHERE d.company_id=?',
     ];
-    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private PrivateStoredFileMeter $meter){}
+    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private PrivateStoredFileMeter $meter,private LegacyRegisteredFileMeter $legacy){}
     public function own(Utilisateur $u,Request $r): array
     {
         $a=$this->context->selectedAgency($u,$r);if(!$a->allows('storage.company_usage_view'))throw new AccessDeniedHttpException('Company storage usage authority is required.');return $this->measure($a->membership->getCompany());
@@ -24,19 +27,19 @@ final class CompanyFileUsage
     }
     private function stats(string $category): array
     {
-        return ['category'=>$category,'referenceCount'=>0,'archivedReferenceCount'=>0,'uniqueFiles'=>0,'usedBytes'=>0,'missingReferences'=>0,'unsafeReferences'=>0,'unreadableReferences'=>0,'scopeMismatchReferences'=>0,'sizeMismatchReferences'=>0,'emptyReferences'=>0,'configurationIssues'=>$this->meter->configured($category)?0:1];
+        return ['category'=>$category,'referenceCount'=>0,'archivedReferenceCount'=>0,'uniqueFiles'=>0,'usedBytes'=>0,'missingReferences'=>0,'unsafeReferences'=>0,'unreadableReferences'=>0,'scopeMismatchReferences'=>0,'sizeMismatchReferences'=>0,'emptyReferences'=>0,'configurationIssues'=>($this->legacy->supports($category)?$this->legacy->configured($category):$this->meter->configured($category))?0:1];
     }
     private function measure(Company $company): array
     {
         return $this->em->getConnection()->transactional(function()use($company):array{
-            $this->meter->reset();$db=$this->em->getConnection();$seen=[];$categories=[];$companyId=$company->getId();
+            $this->meter->reset();$this->legacy->reset();$db=$this->em->getConnection();$seen=[];$categories=[];$companyId=$company->getId();
             foreach(self::QUERIES as $category=>$sql){$s=$this->stats($category);$after=0;
                 do{$rows=$db->fetchAllAssociative($sql.' AND d.id>? ORDER BY d.id LIMIT 500',[$companyId,$after]);foreach($rows as $row){$after=(int)$row['id'];++$s['referenceCount'];if((bool)$row['archived'])++$s['archivedReferenceCount'];if((int)$row['source_company']!==$companyId||(int)$row['declared_company']!==$companyId||(int)$row['source_agency']!==(int)$row['declared_agency']){++$s['scopeMismatchReferences'];continue;}
-                    $file=$this->meter->inspect($category,$row['stored_name']);$field=match($file['status']){'missing'=>'missingReferences','unsafe'=>'unsafeReferences','unreadable'=>'unreadableReferences',default=>null};if($field!==null){++$s[$field];continue;}if($file['status']!=='ok')continue;if(!$file['readable'])++$s['unreadableReferences'];if($file['bytes']===0)++$s['emptyReferences'];if($row['expected_size']!==null&&(int)$row['expected_size']!==$file['bytes'])++$s['sizeMismatchReferences'];if(!isset($seen[$file['key']])){$seen[$file['key']]=true;++$s['uniqueFiles'];$s['usedBytes']+=$file['bytes'];}
+                    $file=($this->legacy->supports($category)?$this->legacy:$this->meter)->inspect($category,$row['stored_name']);$field=match($file['status']){'missing'=>'missingReferences','unsafe'=>'unsafeReferences','unreadable'=>'unreadableReferences',default=>null};if($field!==null){++$s[$field];continue;}if($file['status']!=='ok')continue;if(!$file['readable'])++$s['unreadableReferences'];if($file['bytes']===0)++$s['emptyReferences'];if($row['expected_size']!==null&&(int)$row['expected_size']!==$file['bytes'])++$s['sizeMismatchReferences'];if(!isset($seen[$file['key']])){$seen[$file['key']]=true;++$s['uniqueFiles'];$s['usedBytes']+=$file['bytes'];}
                 }}while(count($rows)===500);$categories[]=$s;
             }
             $total=['referenceCount'=>0,'archivedReferenceCount'=>0,'uniqueFiles'=>0,'usedBytes'=>0,'missingReferences'=>0,'unsafeReferences'=>0,'unreadableReferences'=>0,'scopeMismatchReferences'=>0,'sizeMismatchReferences'=>0,'emptyReferences'=>0,'configurationIssues'=>0];foreach($categories as $s)foreach($total as $key=>$unused)$total[$key]+=$s[$key];$issues=$total['missingReferences']+$total['unsafeReferences']+$total['unreadableReferences']+$total['scopeMismatchReferences']+$total['sizeMismatchReferences']+$total['emptyReferences']+$total['configurationIssues'];
-            return ['companyId'=>$companyId,'scope'=>'registered_private_customer_expense_bank_files','measurement'=>'logical_file_bytes','measuredAt'=>(new \DateTimeImmutable('now',new \DateTimeZone('UTC')))->format(DATE_ATOM),'totals'=>$total,'categories'=>$categories,'completeForRegisteredScope'=>$issues===0,'includesAllUploadedMedia'=>false,'includesDatabase'=>false,'includesBackups'=>false,'includesUnregisteredFiles'=>false,'quotaEnforced'=>false,'readOnly'=>true];
+            return ['companyId'=>$companyId,'scope'=>'registered_private_and_legacy_vehicle_company_files','measurement'=>'logical_file_bytes','measuredAt'=>(new \DateTimeImmutable('now',new \DateTimeZone('UTC')))->format(DATE_ATOM),'totals'=>$total,'categories'=>$categories,'completeForRegisteredScope'=>$issues===0,'includesAllUploadedMedia'=>false,'includesLegacyPublicFiles'=>true,'includesEmbeddedDatabaseMedia'=>false,'includesDatabase'=>false,'includesBackups'=>false,'includesUnregisteredFiles'=>false,'quotaEnforced'=>false,'readOnly'=>true];
         });
     }
 }

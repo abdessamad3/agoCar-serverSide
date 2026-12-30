@@ -106,3 +106,7 @@ services:
         arguments:
             $directory: '%kernel.project_dir%/var/private/backup-staging'
             $publicDirectory: '%kernel.project_dir%/public'
+
+    App\Service\LegacyRegisteredFileMeter:
+        arguments:
+            $publicDirectory: '%kernel.project_dir%/public'

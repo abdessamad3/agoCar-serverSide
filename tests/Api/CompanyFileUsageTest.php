@@ -70,4 +70,26 @@ final class CompanyFileUsageTest extends ApiTestCase
         $this->httpClient->request('GET',$url);$this->assertResponseStatusCodeSame(403);
     }
 
+    private function legacyFile(string $directory,string $contents): string
+    {
+        $root=dirname(__DIR__,2).'/public/uploads/'.$directory;if(!is_dir($root))mkdir($root,0700,true);
+        $name='usage-'.bin2hex(random_bytes(10)).'.png';$path=$root.'/'.$name;file_put_contents($path,$contents);$this->paths[]=$path;return $name;
+    }
+    public function testLegacyVehicleGalleryAndCompanyLogoBytesAreScopedAndDeduplicated(): void
+    {
+        $s=$this->scope();$name=$this->legacyFile('cars','car-image');$logo=$this->legacyFile('logos','logo-image');
+        $v=$this->makeVoiture($s['agency'],'LEGACY-OWN');$v->setImageName($name);
+        $gallery=(new \App\Entity\VoitureImage())->setVoiture($v)->setCreeAu(new \DateTimeImmutable());$gallery->setImageName($name);$this->em->persist($gallery);
+        $s['company']->setLogo('/uploads/logos/'.$logo);$foreign=$this->makeVoiture($s['foreign'],'LEGACY-FOREIGN');$foreign->setImageName($this->legacyFile('cars','FOREIGN-IMAGE'));
+        $this->em->flush();$r=$this->report();$this->assertSame(8,$r['totals']['referenceCount']);$this->assertSame(6,$r['totals']['uniqueFiles']);
+        $this->assertSame(4*strlen(self::PDF)+strlen('car-imagelogo-image'),$r['totals']['usedBytes']);$this->assertTrue($r['includesLegacyPublicFiles']);$this->assertFalse($r['includesAllUploadedMedia']);$this->assertTrue($r['completeForRegisteredScope']);
+        $this->assertStringNotContainsString($name,json_encode($r));$this->assertStringNotContainsString($logo,json_encode($r));
+    }
+    public function testArchivedVehicleImageStillCountsAndUnsafeLegacyLogoIsFlagged(): void
+    {
+        $s=$this->scope();$v=$this->makeVoiture($s['second'],'LEGACY-ARCHIVED');$v->setImageName($this->legacyFile('cars','archived-image'));$v->setDeletedAt(new \DateTimeImmutable());
+        $s['company']->setLogo('/uploads/logos/../../secret');$this->em->flush();$r=$this->report();
+        $this->assertSame(4*strlen(self::PDF)+strlen('archived-image'),$r['totals']['usedBytes']);$this->assertSame(2,$r['totals']['archivedReferenceCount']);$this->assertSame(1,$r['totals']['unsafeReferences']);$this->assertFalse($r['completeForRegisteredScope']);
+    }
+
 }
