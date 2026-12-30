@@ -750,6 +750,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.23",
+      "title": "صور وثائق المصاريف والكريدي بأصل ونسخة عرض محميين",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T23:56:31+00:00",
+      "commit": "a232a01806b867fea7477d53dd98fbaccfd2c02a",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/financial-image-adapters.xml",
+          "exitFile": "/workspace/phase-2-logs/financial-image-adapters.exit",
+          "tests": 68,
+          "assertions": 679,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
