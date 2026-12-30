@@ -660,6 +660,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.19",
+      "title": "تسجيل الملفات القديمة بعد المراجعة مع حفظ أصل الملكية ومنع التكرار",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T22:51:34+00:00",
+      "commit": "33f848cf7d5d4e44f6477e4ceefa46b8f97f8f69",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/private-backfill-execution.xml",
+          "exitFile": "/workspace/phase-2-logs/private-backfill-execution.exit",
+          "tests": 31,
+          "assertions": 211,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/private-backfill-current-state-final.xml",
+          "exitFile": "/workspace/phase-2-logs/private-backfill-current-state-final.exit",
+          "tests": 4,
+          "assertions": 19,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
