@@ -120,6 +120,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "2.91",
+      "title": "حفظ تمويل السيارة وجدول البنك مع التاريخ والصلاحيات",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T13:00:51+00:00",
+      "commit": "32752a72a3d024c530305ea96512c4a356440eca",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/vehicle-bank-financing-final.xml",
+          "exitFile": "/workspace/phase-2-logs/vehicle-bank-financing-final.exit",
+          "tests": 40,
+          "assertions": 156,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
