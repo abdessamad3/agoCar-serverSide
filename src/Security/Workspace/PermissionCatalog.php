@@ -10,6 +10,8 @@ final class PermissionCatalog
     private const DEFAULTS = [
         'financing.schedule_manage' => ['owner', 'accountant'],
         'financing.payment_record' => [],
+        'financing.document_view' => [],
+        'financing.document_upload' => [],
         'financial.cash_settlement_request' => [],
         'financial.cash_settlement_decide' => ['owner'],
         'financial.cash_review_record' => ['owner', 'manager', 'accountant'],

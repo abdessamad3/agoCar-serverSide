@@ -1,0 +1,66 @@
+<?php
+declare(strict_types=1);
+namespace App\Service;
+use App\Entity\{AgencyMembership,VehicleBankDocument,VehicleBankFinancing,VehicleBankScheduleVersion,VehicleBankPayment,VehicleBankClosure,Utilisateur};
+use App\Security\Workspace\{WorkspaceAccess,WorkspaceAccessResolver,WorkspaceRequestContext};
+use Doctrine\DBAL\LockMode;
+use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Component\HttpFoundation\{BinaryFileResponse,Request};
+use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,BadRequestHttpException,ConflictHttpException,HttpException,NotFoundHttpException,UnprocessableEntityHttpException};
+
+final class WorkspaceVehicleBankDocuments
+{
+    private const MIMES=['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp','application/pdf'=>'pdf'];
+    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private PrivateBankDocumentStorage $storage,private ActivityLogService $activity){}
+    private function authorize(WorkspaceAccess $a,bool $write): void
+    {
+        if(!$a->allows('vehicle.view')||!$a->allows($write?'financing.document_upload':'financing.document_view'))throw new AccessDeniedHttpException('Explicit scoped bank document authority is required.');
+    }
+    private function source(WorkspaceAccess $a,int $id,bool $lock=false): VehicleBankFinancing
+    {
+        $q=$this->em->getRepository(VehicleBankFinancing::class)->createQueryBuilder('f')->where('f.id=:id AND f.company=:company AND f.bureau=:agency')->setParameter('id',$id)->setParameter('company',$a->membership->getCompany())->setParameter('agency',$a->bureau)->getQuery();if($lock)$q->setLockMode(LockMode::PESSIMISTIC_WRITE);$f=$q->getOneOrNullResult();if(!$f)throw new NotFoundHttpException('Bank financing not found.');if($lock)$this->em->refresh($f,LockMode::PESSIMISTIC_WRITE);return $f;
+    }
+    private function target(VehicleBankFinancing $f,string $type,int $id,bool $stored=false): VehicleBankScheduleVersion|VehicleBankPayment|VehicleBankClosure|null
+    {
+        if($type==='financing'&&$id===$f->getId())return null;$class=match($type){'schedule'=>VehicleBankScheduleVersion::class,'payment'=>VehicleBankPayment::class,'closure'=>VehicleBankClosure::class,default=>null};$entity=null;
+        if($class){$criteria=['id'=>$id,'financing'=>$f];if($type!=='schedule')$criteria+=['companyId'=>$f->getCompanyId(),'bureauId'=>$f->getAgencyId()];$entity=$this->em->getRepository($class)->findOneBy($criteria);if($entity instanceof VehicleBankScheduleVersion&&!$entity->matchesSource($f,$entity->data()['version']))$entity=null;}
+        if(!$entity){if($stored)throw new ConflictHttpException('Bank document attribution requires reconciliation.');throw new NotFoundHttpException('Bank document target not found.');}return $entity;
+    }
+    private function document(WorkspaceAccess $a,VehicleBankFinancing $f,int $id): VehicleBankDocument
+    {
+        $doc=$this->em->getRepository(VehicleBankDocument::class)->findOneBy(['id'=>$id,'financing'=>$f,'companyId'=>$a->membership->getCompany()->getId(),'bureauId'=>$a->bureau->getId()]);if(!$doc)throw new NotFoundHttpException('Bank document not found.');$target=$doc->target();$this->target($f,$target['type'],$target['id'],true);return $doc;
+    }
+    private function targetInput(array $input,VehicleBankFinancing $f): array
+    {
+        $type=$input['targetType']??'financing';$id=$input['targetId']??null;if(!is_string($type)||!in_array($type,['financing','schedule','payment','closure'],true))throw new UnprocessableEntityHttpException('Choose financing, schedule, payment or closure document scope.');
+        if($id===null&&$type==='financing')$id=(string)$f->getId();if(!is_string($id)||!preg_match('/\A[1-9][0-9]{0,9}\z/',$id)||(int)$id>2147483647)throw new UnprocessableEntityHttpException('Use a valid bank document target ID.');return [$type,(int)$id];
+    }
+    public function listing(Utilisateur $user,Request $r,int $id): array
+    {
+        $a=$this->context->selectedAgency($user,$r);$this->authorize($a,false);
+        return $this->em->getConnection()->transactional(function()use($a,$r,$id):array{
+            $f=$this->source($a,$id);$raw=$r->query->all();$page=$raw['page']??'1';$limit=$raw['limit']??'20';if(array_diff(array_keys($raw),['page','limit','targetType','targetId'])||!is_string($page)||!preg_match('/\A[1-9][0-9]{0,5}\z/',$page)||!is_string($limit)||!preg_match('/\A[1-9][0-9]?\z/',$limit)||(int)$limit>50||isset($raw['targetId'])&&!isset($raw['targetType']))throw new UnprocessableEntityHttpException('Use bounded pagination and an optional bank document target.');
+            $q=$this->em->getRepository(VehicleBankDocument::class)->createQueryBuilder('d')->where('d.financing=:f AND d.companyId=:company AND d.bureauId=:agency')->setParameter('f',$f)->setParameter('company',$f->getCompanyId())->setParameter('agency',$f->getAgencyId());
+            if(isset($raw['targetType'])){[$type,$targetId]=$this->targetInput($raw,$f);$this->target($f,$type,$targetId);$q->andWhere('d.targetType=:type')->setParameter('type',$type);if($type!=='financing')$q->andWhere('IDENTITY(d.'.$type.')=:target')->setParameter('target',$targetId);}
+            $total=(int)(clone $q)->select('COUNT(d.id)')->getQuery()->getSingleScalarResult();$rows=$q->orderBy('d.id','DESC')->setFirstResult(((int)$page-1)*(int)$limit)->setMaxResults((int)$limit)->getQuery()->getResult();$items=[];foreach($rows as $doc){$t=$doc->target();$this->target($f,$t['type'],$t['id'],true);$items[]=$doc->data();}return ['financingId'=>$id,'items'=>$items,'page'=>(int)$page,'limit'=>(int)$limit,'total'=>$total];
+        });
+    }
+    public function download(Utilisateur $user,Request $r,int $id,int $documentId): BinaryFileResponse
+    {
+        $a=$this->context->selectedAgency($user,$r);$this->authorize($a,false);$f=$this->source($a,$id);return $this->storage->response($this->document($a,$f,$documentId));
+    }
+    public function upload(Utilisateur $user,Request $r,int $id): array
+    {
+        $a=$this->context->selectedAgency($user,$r);$this->authorize($a,true);$f=$this->source($a,$id);$company=$a->membership->getCompany()->getId();$agency=$a->bureau->getId();$input=$r->request->all();
+        if(array_diff(array_keys($input),['requestKey','reason','targetType','targetId'])||array_diff(array_keys($r->files->all()),['file']))throw new UnprocessableEntityHttpException('Unsupported bank document fields.');if((int)$r->headers->get('Content-Length','0')>12*1024*1024)throw new HttpException(413,'Upload request is too large.');$file=$r->files->get('file');
+        if($file instanceof UploadedFile&&in_array($file->getError(),[UPLOAD_ERR_INI_SIZE,UPLOAD_ERR_FORM_SIZE],true))throw new HttpException(413,'Maximum file size is 10 MB.');if(!$file instanceof UploadedFile||!$file->isValid())throw new BadRequestHttpException('A valid upload is required.');$size=$file->getSize();if($size>10*1024*1024)throw new HttpException(413,'Maximum file size is 10 MB.');if($size===0)throw new BadRequestHttpException('Empty uploads are not allowed.');$mime=$file->getMimeType();$extension=self::MIMES[$mime]??null;if(!$extension)throw new HttpException(415,'Use JPG, PNG, WEBP or PDF.');
+        $key=$input['requestKey']??null;$reason=$input['reason']??null;if(!is_string($key)||!preg_match('/\A[A-Za-z0-9_-]{8,80}\z/',$key)||($reason!==null&&$reason!==''&&(!is_string($reason)||trim($reason)===''||mb_strlen($reason)>1000)))throw new UnprocessableEntityHttpException('Use a valid request key and optional note.');[$type,$targetId]=$this->targetInput($input,$f);$this->target($f,$type,$targetId);
+        $d=['targetType'=>$type,'targetId'=>$targetId,'requestKey'=>$key,'reason'=>$reason===null||$reason===''?null:trim($reason),'originalName'=>PrivateBankDocumentStorage::safeOriginalName($file->getClientOriginalName()),'mime'=>$mime,'size'=>$size,'digest'=>hash_file('sha256',$file->getPathname())];$name=null;
+        try{return $this->em->wrapInTransaction(function()use($user,$a,$company,$agency,$id,$d,$file,$extension,&$name):array{
+            $this->em->refresh($user,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->bureau,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->membership,LockMode::PESSIMISTIC_WRITE);$assignment=$this->em->getRepository(AgencyMembership::class)->findOneBy(['membership'=>$a->membership,'bureau'=>$a->bureau]);if($assignment)$this->em->refresh($assignment,LockMode::PESSIMISTIC_WRITE);$a=$this->resolver->resolve($user,$company,$agency);$this->authorize($a,true);$f=$this->source($a,$id,true);$target=$this->target($f,$d['targetType'],$d['targetId']);
+            $doc=$this->em->getRepository(VehicleBankDocument::class)->findOneBy(['companyId'=>$company,'bureauId'=>$agency,'requestKey'=>$d['requestKey']]);if($doc){if(!$doc->matches($id,$d))throw new ConflictHttpException('This key identifies another bank document.');$this->storage->response($this->document($a,$f,$doc->getId()));return $doc->data();}
+            $name=$this->storage->put($file,$extension);$doc=new VehicleBankDocument($f,$target,$user->getId(),$d,$name);$this->em->persist($doc);$this->em->flush();$this->activity->logCreate('VehicleBankDocument',$doc->getId(),$doc->data(),$a->bureau);return $doc->data();
+        });}catch(\Throwable $e){if($name!==null)$this->storage->discard($name);throw $e;}
+    }
+}

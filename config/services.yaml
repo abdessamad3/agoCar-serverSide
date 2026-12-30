@@ -4,6 +4,8 @@
 # Put parameters here that don't need to change on each machine where the app is deployed
 # https://symfony.com/doc/current/best_practices.html#use-parameters-for-application-configuration
 parameters:
+    bank_document_storage_default: '%kernel.project_dir%/var/private/bank-documents'
+    bank_document_storage: '%env(default:bank_document_storage_default:BANK_DOCUMENT_STORAGE)%'
     expense_attachment_storage_default: '%kernel.project_dir%/var/private/expense-attachments'
     expense_attachment_storage: '%env(default:expense_attachment_storage_default:EXPENSE_ATTACHMENT_STORAGE)%'
     customer_document_storage_default: '%kernel.project_dir%/var/private/client-documents'
@@ -61,4 +63,9 @@ services:
     App\Service\PrivateExpenseAttachmentStorage:
         arguments:
             $directory: '%expense_attachment_storage%'
+            $publicDirectory: '%kernel.project_dir%/public'
+
+    App\Service\PrivateBankDocumentStorage:
+        arguments:
+            $directory: '%bank_document_storage%'
             $publicDirectory: '%kernel.project_dir%/public'
