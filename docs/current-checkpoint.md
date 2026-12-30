@@ -13,16 +13,17 @@
   Weekly totals use Africa/Casablanca ISO weeks. Cannot observe subscription credit
   balance: only close/reset cycles when the user reports it. No pause threshold.
 - Backend /workspace/agoCar-serverSide, branch codex/phase-2-company-access.
-- Current increment 3.17; backup/backend-3.17 (verify remote SHA).
-- New behavior: bounded platform-only registry native integrity audit, stable
-  throughId pages, private findings and fresh role checks shared with usage reads.
-  No repairs, quota release, complete-media claim or metadata mutation.
-- Verification: 35 affected tests / 198 assertions; schema/container lint passed.
-  No backfill/quota activation, production change or full regression.
+- Current increment 3.18; backup/backend-3.18 (verify remote SHA).
+- New behavior: bounded platform-only unregistered private-file backfill preview,
+  native checks, explicit uncertain historical customer ownership and review hashes.
+  No registration, migration, quota release or automatic history reconstruction.
+- Verification: 8 focused tests / 75 assertions plus 1 overlapping targeted scope
+  recheck / 9 assertions; schema/container lint passed. 8 distinct cases.
+  No production changes or full regression.
 - Last successful full: 2.45 / 7e09aad, 1628 tests / 10480 assertions. Full run
   after 2.71 was explicitly terminated (exit 137, last displayed 61/2035,
   no complete JUnit). Not an OOM or a completed regression.
-- Forty-six later increments after the old 2.71 boundary, 66 since 2.51:
+- Forty-seven later increments after the old 2.71 boundary, 67 since 2.51:
   historical tracking only; no pause, counter reset or full-test restart.
 - Next: registry reconciliation/backfill, complete quota coverage/enforcement and
   backup execution/success catalog integration. Periodic
@@ -30,7 +31,7 @@
   upload inheritance and HEIC/display renditions remain with broader V3/frontend
   work. Month/snooze controls in V3 concern compliance reminders; no silent storage
   suppression was added. No market-readiness claim.
-- Detail: [3.17](phase-3-private-registry-integrity-audit.md), [3.16](phase-3-company-recorded-file-usage.md), [3.15](phase-3-private-file-registry.md), [3.14](phase-3-legacy-inspection-file-usage.md), [3.13](phase-3-legacy-credit-file-usage.md), [3.12](phase-3-legacy-maintenance-file-usage.md), [3.11](phase-3-legacy-expense-compliance-file-usage.md), [3.10](phase-3-legacy-vehicle-file-usage.md), [3.09](phase-3-backup-retention-preview.md), [3.08](phase-3-backup-integrity-verification.md), [3.07](phase-3-private-backup-snapshots.md), [3.06](phase-3-platform-backup-settings.md), [3.05](phase-3-company-file-usage.md), [3.04](phase-3-platform-storage-alerts.md), [3.03](phase-3-backend-storage-capacity.md), [3.02](phase-3-configurable-upload-limits.md), [3.01](phase-3-private-bank-documents.md), [3.00](phase-3-bank-installment-payments.md), [2.99](phase-2-bank-zero-restatement.md), [2.98](phase-2-bank-confirmed-closure.md), [2.97](phase-2-bank-payment-history.md), [2.96](phase-2-bank-early-payment-execution.md), [2.95](phase-2-bank-early-payment-preview.md), [2.94](phase-2-bank-funding-basis.md), [2.93](phase-2-bank-financing-list.md), [2.92](phase-2-bank-schedule-versioning.md), [2.91](phase-2-bank-financing-registration.md), [2.90](phase-2-json-snapshot-idempotency.md), [2.89](phase-2-bank-installment-schedule-preview.md), [2.88](phase-2-payment-correction-history-export.md), [2.87](phase-2-excess-receipt-void.md), [2.86](phase-2-excess-principal-correction.md), [2.85](phase-2-excess-payment-correction-history.md), [2.84](phase-2-excess-payment-correction-execution.md), [2.83](phase-2-excess-payment-correction-preview.md), [2.82](phase-2-credit-fee-execution-detail.md), [2.81](phase-2-mixed-credit-fee-execution.md), [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
+- Detail: [3.18](phase-3-private-registry-backfill-preview.md), [3.17](phase-3-private-registry-integrity-audit.md), [3.16](phase-3-company-recorded-file-usage.md), [3.15](phase-3-private-file-registry.md), [3.14](phase-3-legacy-inspection-file-usage.md), [3.13](phase-3-legacy-credit-file-usage.md), [3.12](phase-3-legacy-maintenance-file-usage.md), [3.11](phase-3-legacy-expense-compliance-file-usage.md), [3.10](phase-3-legacy-vehicle-file-usage.md), [3.09](phase-3-backup-retention-preview.md), [3.08](phase-3-backup-integrity-verification.md), [3.07](phase-3-private-backup-snapshots.md), [3.06](phase-3-platform-backup-settings.md), [3.05](phase-3-company-file-usage.md), [3.04](phase-3-platform-storage-alerts.md), [3.03](phase-3-backend-storage-capacity.md), [3.02](phase-3-configurable-upload-limits.md), [3.01](phase-3-private-bank-documents.md), [3.00](phase-3-bank-installment-payments.md), [2.99](phase-2-bank-zero-restatement.md), [2.98](phase-2-bank-confirmed-closure.md), [2.97](phase-2-bank-payment-history.md), [2.96](phase-2-bank-early-payment-execution.md), [2.95](phase-2-bank-early-payment-preview.md), [2.94](phase-2-bank-funding-basis.md), [2.93](phase-2-bank-financing-list.md), [2.92](phase-2-bank-schedule-versioning.md), [2.91](phase-2-bank-financing-registration.md), [2.90](phase-2-json-snapshot-idempotency.md), [2.89](phase-2-bank-installment-schedule-preview.md), [2.88](phase-2-payment-correction-history-export.md), [2.87](phase-2-excess-receipt-void.md), [2.86](phase-2-excess-principal-correction.md), [2.85](phase-2-excess-payment-correction-history.md), [2.84](phase-2-excess-payment-correction-execution.md), [2.83](phase-2-excess-payment-correction-preview.md), [2.82](phase-2-credit-fee-execution-detail.md), [2.81](phase-2-mixed-credit-fee-execution.md), [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
   [2.78](phase-2-credit-fee-review-history.md),
   [verification policy](verification-policy.md).
 - Larger scope: /workspace/phase-2-status.md and /workspace/v3-remaining-work.md.

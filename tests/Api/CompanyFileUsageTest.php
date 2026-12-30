@@ -230,4 +230,49 @@ final class CompanyFileUsageTest extends ApiTestCase
         $this->assertSame(strlen(self::PDF),$r['registry']['recordedBytes']);$this->assertSame(1,$r['registry']['files']);$this->assertSame(3*strlen(self::PDF),$r['totals']['usedBytes']);$this->assertFalse($r['registry']['backfillComplete']);
     }
 
+    private function backfillPreview(array $s,string $category,string $extra=''): array
+    {
+        $this->httpClient->request('GET','/api/platform/companies/'.$s['company']->getId().'/storage-registry-backfill-preview?category='.$category.$extra);$this->assertResponseIsSuccessful();return json_decode($this->httpClient->getResponse()->getContent(),true);
+    }
+    public function testBackfillCustomerPreviewIncludesArchivesButDoesNotInventOriginalOwnership(): void
+    {
+        $s=$this->scope();$this->authenticate($this->token($s['admin']));$r=$this->backfillPreview($s,'customer_documents');
+        $this->assertCount(3,$r['items']);$this->assertSame(['requires_ownership_review'=>3],$r['counts']);$this->assertTrue($r['readOnly']);$this->assertFalse($r['changesApplied']);$this->assertFalse($r['automaticRegistration']);$this->assertFalse($r['historicalOwnershipReconstructed']);$this->assertFalse($r['coversAllUploadedMedia']);
+        $this->assertSame(1,count(array_filter($r['items'],fn($x)=>$x['archived'])));foreach($r['items'] as $item){$this->assertFalse($item['originalOwnershipRecorded']);$this->assertSame('current_customer_registration',$item['attributionBasis']);$this->assertSame(strlen(self::PDF),$item['measuredBytes']);$this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/',$item['reviewFingerprint']);}
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM activity_log'));$this->assertStringNotContainsString($s['doc']->getDocumentName(),json_encode($r));$this->assertStringNotContainsString(hash('sha256',self::PDF),json_encode($r));$this->assertStringNotContainsString('PRIVATE',json_encode($r));$this->assertTrue($this->httpClient->getResponse()->headers->hasCacheControlDirective('no-store'));
+    }
+    public function testBackfillSavedExpenseAndBankScopesCanBeEligibleWithoutChangingMoney(): void
+    {
+        $s=$this->scope();$this->authenticate($this->token($s['admin']));foreach(['expense_attachments','bank_documents'] as $category){$r=$this->backfillPreview($s,$category);$this->assertSame(['eligible'=>1],$r['counts']);$this->assertTrue($r['items'][0]['originalOwnershipRecorded']);$this->assertSame('saved_document_scope',$r['items'][0]['attributionBasis']);}
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));
+    }
+    public function testBackfillPreviewSkipsAllOwnReferencesToAlreadyRegisteredPhysicalFile(): void
+    {
+        $s=$this->scope();$this->registerCustomerFile($s);$this->authenticate($this->token($s['admin']));$r=$this->backfillPreview($s,'customer_documents');$this->assertCount(1,$r['items']);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));
+    }
+    public function testBackfillPreviewBlocksFileKeyOwnedByAnotherCompany(): void
+    {
+        $s=$this->scope();$this->em->wrapInTransaction(fn()=>self::getContainer()->get(\App\Service\StoredPrivateFileRegistry::class)->record($s['foreign']->getCompany(),$s['foreign'],'customer_documents',$s['doc']->getDocumentName(),$s['owner']->getId()));$this->authenticate($this->token($s['admin']));$r=$this->backfillPreview($s,'customer_documents');
+        $this->assertSame(2,$r['counts']['blocked']);$this->assertSame(1,$r['counts']['requires_ownership_review']);foreach(array_filter($r['items'],fn($x)=>$x['status']==='blocked') as $item){$this->assertSame('registry_ownership_conflict',$item['reason']);$this->assertArrayNotHasKey('measuredBytes',$item);}
+    }
+    public function testBackfillPreviewRejectsMissingChangedUnsafeAndContradictorySources(): void
+    {
+        $s=$this->scope();unlink(dirname(__DIR__,2).'/var/test-bank-documents/'.$s['bankName']);file_put_contents(dirname(__DIR__,2).'/var/test-expense-attachments/'.$s['expenseName'],self::PDF.'changed');$this->db()->update('client_document',['document_name'=>'../outside'],['id'=>$s['doc']->getId()]);$this->authenticate($this->token($s['admin']));
+        $this->assertSame('missing',$this->backfillPreview($s,'bank_documents')['items'][0]['reason']);$this->db()->update('vehicle_bank_document',['bureau_id'=>$s['second']->getId()],['id'=>$s['bank']->getId()]);$this->assertSame('scope_mismatch',$this->backfillPreview($s,'bank_documents')['items'][0]['reason']);$this->assertSame('saved_content_mismatch',$this->backfillPreview($s,'expense_attachments')['items'][0]['reason']);$r=$this->backfillPreview($s,'customer_documents');$this->assertSame(1,$r['counts']['blocked']);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));
+    }
+    public function testBackfillPreviewPagesCannotClaimOtherPagesOrOtherCategories(): void
+    {
+        $s=$this->scope();$this->authenticate($this->token($s['admin']));$first=$this->backfillPreview($s,'customer_documents','&limit=2');$this->assertTrue($first['hasMore']);$this->assertFalse($first['wholeCategorySnapshotCoveredByThisResponse']);$last=$this->backfillPreview($s,'customer_documents','&limit=2&after='.$first['nextAfter'].'&throughId='.$first['throughId']);$this->assertCount(1,$last['items']);$this->assertFalse($last['hasMore']);$this->assertFalse($last['wholeCategorySnapshotCoveredByThisResponse']);$this->assertSame($first['throughId'],$last['throughId']);$this->assertFalse($last['coversAllUploadedMedia']);
+    }
+    public function testBackfillPreviewRequiresFreshPlatformRoleEvenForCompanyOwner(): void
+    {
+        $s=$this->scope();$url='/api/platform/companies/'.$s['company']->getId().'/storage-registry-backfill-preview?category=customer_documents';$this->httpClient->request('GET',$url);$this->assertResponseStatusCodeSame(403);$this->authenticate($this->token($s['admin']));$this->backfillPreview($s,'customer_documents');$this->db()->update('utilisateur',['roles'=>'["ROLE_USER"]'],['id'=>$s['admin']->getId()]);$this->httpClient->request('GET',$url);$this->assertResponseStatusCodeSame(403);
+    }
+    public function testBackfillPreviewRejectsUnknownCategoriesPathsAndUnboundedInputs(): void
+    {
+        $s=$this->scope();$this->authenticate($this->token($s['admin']));$url='/api/platform/companies/'.$s['company']->getId().'/storage-registry-backfill-preview';
+        foreach(['','?category=unknown','?category[]=bank_documents','?category=bank_documents&path=/etc','?category=bank_documents&limit=51','?category=bank_documents&throughId=2147483647','?category=bank_documents&after=2&throughId=1'] as $query){$this->httpClient->request('GET',$url.$query);$this->assertResponseStatusCodeSame(422);}
+        $this->httpClient->request('GET',$url.'?category=customer_documents',server:['CONTENT_TYPE'=>'application/json'],content:'{"register":true}');$this->assertResponseStatusCodeSame(422);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));
+    }
+
 }
