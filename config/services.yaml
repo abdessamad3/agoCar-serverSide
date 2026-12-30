@@ -4,6 +4,8 @@
 # Put parameters here that don't need to change on each machine where the app is deployed
 # https://symfony.com/doc/current/best_practices.html#use-parameters-for-application-configuration
 parameters:
+    image_work_storage_default: '%kernel.project_dir%/var/private/image-work'
+    image_work_storage: '%env(default:image_work_storage_default:IMAGE_WORK_STORAGE)%'
     upload_transport_ceiling_default: 67108864
     bank_document_storage_default: '%kernel.project_dir%/var/private/bank-documents'
     bank_document_storage: '%env(default:bank_document_storage_default:BANK_DOCUMENT_STORAGE)%'
@@ -110,3 +112,9 @@ services:
     App\Service\LegacyRegisteredFileMeter:
         arguments:
             $publicDirectory: '%kernel.project_dir%/public'
+
+    App\Service\PrivateImageRendition:
+        arguments:
+            $directory: '%image_work_storage%'
+            $publicDirectory: '%kernel.project_dir%/public'
+            $maximumInputBytes: '%env(int:default:upload_transport_ceiling_default:UPLOAD_TRANSPORT_CEILING_BYTES)%'

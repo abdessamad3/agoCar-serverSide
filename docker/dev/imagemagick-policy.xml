@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<policymap>
+  <!-- Dedicated raster-only derivative worker. No URL, PDF, script or delegates. -->
+  <policy domain="resource" name="memory" value="128MiB"/>
+  <policy domain="resource" name="map" value="256MiB"/>
+  <policy domain="resource" name="disk" value="512MiB"/>
+  <policy domain="resource" name="width" value="16000"/>
+  <policy domain="resource" name="height" value="16000"/>
+  <policy domain="resource" name="area" value="40MP"/>
+  <policy domain="resource" name="list-length" value="16"/>
+  <policy domain="resource" name="thread" value="1"/>
+  <policy domain="resource" name="time" value="20"/>
+  <policy domain="delegate" rights="none" pattern="*"/>
+  <policy domain="filter" rights="none" pattern="*"/>
+  <policy domain="path" rights="none" pattern="@*"/>
+  <policy domain="coder" rights="none" pattern="*"/>
+  <policy domain="coder" rights="read" pattern="{JPEG,JPG,PNG,HEIC,HEIF}"/>
+  <policy domain="coder" rights="read|write" pattern="WEBP"/>
+</policymap>
