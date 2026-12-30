@@ -282,6 +282,42 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.00",
+      "title": "أداء الأقساط جزئياً وحفظ المؤدى والباقي مع تحديثات البنك",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T14:29:16+00:00",
+      "commit": "ec8cf65b9e768c0adb00f5ff669b08cdb4737ea4",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-installment-payments-final.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-installment-payments-final.exit",
+          "tests": 23,
+          "assertions": 299,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/bank-installment-cross-version.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-installment-cross-version.exit",
+          "tests": 2,
+          "assertions": 41,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/bank-installment-legacy-compat.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-installment-legacy-compat.exit",
+          "tests": 1,
+          "assertions": 16,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
