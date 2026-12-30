@@ -23,10 +23,10 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 final class WorkspaceCustomerDocuments
 {
-    private const MIMES = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'application/pdf' => 'pdf'];
+    private const MIMES = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/heic'=>'heic', 'image/heif'=>'heif', 'application/pdf' => 'pdf'];
     public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context,
         private WorkspaceAccessResolver $resolver, private PrivateCustomerDocumentStorage $storage,
-        private ActivityLogService $activity, private UploadLimits $limits, private StoredPrivateFileRegistry $files) {}
+        private ActivityLogService $activity, private UploadLimits $limits, private PrivateImageDisplays $images) {}
 
     public static function metadata(ClientDocument $doc): array
     {
@@ -37,14 +37,16 @@ final class WorkspaceCustomerDocuments
 
     public function listing(Utilisateur $user, Request $request, int $id): array
     {
-        [, $client] = $this->resolve($user, $request, $id, 'customer.document_view');
-        return array_map(self::metadata(...), $this->em->getRepository(ClientDocument::class)->findBy(['client' => $client], ['id' => 'DESC']));
+        [$access, $client] = $this->resolve($user, $request, $id, 'customer.document_view');
+        return array_map(fn(ClientDocument $doc)=>$this->outgoing($doc,$access->membership->getCompany()->getId()), $this->em->getRepository(ClientDocument::class)->findBy(['client' => $client], ['id' => 'DESC']));
     }
 
     public function download(Utilisateur $user, Request $request, int $id, int $docId): BinaryFileResponse
     {
-        [, $client] = $this->resolve($user, $request, $id, 'customer.document_view');
-        return $this->storage->response($this->document($client, $docId));
+        [$access, $client] = $this->resolve($user, $request, $id, 'customer.document_view');$doc=$this->document($client,$docId);
+        $variant=$request->query->get('variant');if(array_diff(array_keys($request->query->all()),['variant'])||($variant!==null&&$variant!=='display'))throw new BadRequestHttpException('Invalid document variant.');
+        if($variant==='display')return $this->images->response($access->membership->getCompany()->getId(),'customer_documents',$doc->getDocumentName());
+        $this->images->assertOriginalIntegrity($access->membership->getCompany()->getId(),'customer_documents',$doc->getDocumentName());return $this->storage->response($doc);
     }
 
     public function upload(Utilisateur $user, Request $request, int $id): array
@@ -62,16 +64,18 @@ final class WorkspaceCustomerDocuments
         if ($file->getSize() > $this->limits->transportMaximum()) throw new HttpException(413, 'The file exceeds the deployment upload limit.');
         if ($file->getSize() === 0) throw new BadRequestHttpException('Empty uploads are not allowed.');
         $extension = self::MIMES[$file->getMimeType()] ?? null;
-        if (!$extension) throw new HttpException(415, 'Use JPG, PNG, WEBP or PDF.');
+        if (!$extension) throw new HttpException(415, 'Use JPG, PNG, WEBP, HEIC or PDF.');
         $type = $request->request->get('documentType', 'autre');
         if (!is_string($type) || !in_array($type, ['cin', 'passeport', 'permis', 'autre'], true)) throw new BadRequestHttpException('Invalid document type.');
-        $name = null;
+        $name = null;$displayName=null;$artifact=null;
         try {
-            return $this->em->wrapInTransaction(function () use ($user, $access, $client, $file, $extension, $type, &$name): array {
+            $this->limits->assertAllowedForPreparation($access->membership->getCompany(),$file->getMimeType(),$file->getSize());
+            $artifact=$this->images->stage($file);
+            return $this->em->wrapInTransaction(function () use ($user, $access, $client, $file, $extension, $type, $artifact, &$name, &$displayName): array {
                 $this->recheck($user, $access, $client, 'customer.document_upload');
                 $this->limits->assertAllowed($access->membership->getCompany(), $file->getMimeType(), $file->getSize());
                 $name = $this->storage->put($file, $extension);
-                $this->files->record($access->membership->getCompany(), $access->bureau, 'customer_documents', $name, $user->getId());
+                $this->images->recordUpload($access->membership->getCompany(),$access->bureau,'customer_documents',$name,$artifact,$user->getId(),function(UploadedFile $image)use(&$displayName):string{return $displayName=$this->storage->put($image,'webp');});
                 if ($type !== 'autre') {
                     foreach ($this->em->getRepository(ClientDocument::class)->findBy(['client' => $client, 'documentType' => $type]) as $old) {
                         $old->setDeletedAt(new \DateTimeImmutable());
@@ -83,12 +87,18 @@ final class WorkspaceCustomerDocuments
                     ->setUploadedAt(new \DateTimeImmutable());
                 $this->em->persist($doc); $this->em->flush();
                 $this->activity->logCreate('ClientDocument', $doc->getId(), self::metadata($doc), $access->bureau);
-                return self::metadata($doc);
+                return $this->outgoing($doc,$access->membership->getCompany()->getId());
             });
         } catch (\Throwable $failure) {
+            if($displayName!==null&&$displayName!==$name)$this->storage->discard($displayName);
             if ($name !== null) $this->storage->discard($name);
             throw $failure;
-        }
+        }finally{$this->images->discard($artifact);}
+    }
+
+    private function outgoing(ClientDocument $doc,int $companyId): array
+    {
+        $base=self::metadata($doc);return $base+$this->images->metadata($companyId,'customer_documents',$doc->getDocumentName(),$base['url']);
     }
 
     public function archive(Utilisateur $user, Request $request, int $id, int $docId): void

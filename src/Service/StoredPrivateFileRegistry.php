@@ -16,7 +16,7 @@ final class StoredPrivateFileRegistry
     {
         $db = $this->em->getConnection();
         if (!$db->isTransactionActive()) throw new \LogicException('Private-file registration requires the upload transaction.');
-        if (!in_array($origin, ['upload','backfill_saved_document_scope','backfill_current_registration'], true) || !in_array($category, ['customer_documents', 'expense_attachments', 'bank_documents'], true)
+        if (!in_array($origin, ['upload','generated_display','backfill_saved_document_scope','backfill_current_registration'], true) || !in_array($category, ['customer_documents', 'expense_attachments', 'bank_documents'], true)
             || $company->getId() === null || $agency->getId() === null || $actor < 1
             || (int)$db->fetchOne('SELECT company_id FROM bureau WHERE id=?', [$agency->getId()]) !== $company->getId()) {
             throw new ConflictHttpException('Private-file ownership requires reconciliation.');
@@ -24,7 +24,7 @@ final class StoredPrivateFileRegistry
         $this->meter->reset(); $file = $this->meter->inspect($category, $name);
         if ($file['status'] !== 'ok' || !$file['readable'] || $file['bytes'] < 1) throw new ConflictHttpException('Stored private-file bytes cannot be verified.');
         $digest = @hash_file('sha256', $file['key']); $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($file['key']);
-        if (!is_string($digest) || !is_string($mime) || !in_array($mime, ['application/pdf','image/jpeg','image/png','image/webp'], true)) throw new ConflictHttpException('Stored private-file content requires reconciliation.');
+        if (!is_string($digest) || !is_string($mime) || !in_array($mime, ['application/pdf','image/jpeg','image/png','image/webp','image/heic','image/heif'], true)) throw new ConflictHttpException('Stored private-file content requires reconciliation.');
         if ($expected !== null && (($expected['size'] ?? null) !== $file['bytes'] || ($expected['digest'] ?? null) !== $digest || ($expected['mime'] ?? null) !== $mime)) throw new ConflictHttpException('Stored private-file content changed during upload.');
         $existing = $this->em->getRepository(StoredPrivateFile::class)->findOneBy(['category' => $category, 'storedName' => $name]);
         if ($existing) {

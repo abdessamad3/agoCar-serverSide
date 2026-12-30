@@ -33,6 +33,6 @@ class StoredPrivateFile
     {
         return ['id' => $this->id, 'companyId' => $this->company->getId(), 'agencyId' => $this->bureau->getId(),
             'category' => $this->category, 'storedName' => $this->storedName, 'bytes' => $this->byteSize,
-            'digest' => $this->digest, 'mime' => $this->mime, 'origin' => $this->origin, 'originalOwnershipRecorded' => in_array($this->origin, ['upload','backfill_saved_document_scope'], true), 'actorUserId' => $this->actorUserId, 'recordedAt' => $this->recordedAt->format(DATE_ATOM)];
+            'digest' => $this->digest, 'mime' => $this->mime, 'origin' => $this->origin, 'originalOwnershipRecorded' => in_array($this->origin, ['upload','generated_display','backfill_saved_document_scope'], true), 'actorUserId' => $this->actorUserId, 'recordedAt' => $this->recordedAt->format(DATE_ATOM)];
     }
 }

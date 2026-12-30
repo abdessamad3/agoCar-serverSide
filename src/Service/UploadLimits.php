@@ -26,6 +26,11 @@ final class UploadLimits
         if($lock&&!$this->em->getConnection()->isTransactionActive())throw new \LogicException('Upload policy locking requires a transaction.');$global=$this->record(null,$lock)->data();$own=$this->record($company,$lock)?->data();$image=$own['maxImageBytes']??$global['maxImageBytes']??self::DEFAULT_IMAGE_BYTES;$pdf=$own['maxPdfBytes']??$global['maxPdfBytes']??self::DEFAULT_PDF_BYTES;
         if(!is_int($image)||$image<1||!is_int($pdf)||$pdf<1)throw new ConflictHttpException('Upload limits require reconciliation.');$transport=$this->transportMaximum();return ['maxImageBytes'=>$image,'maxPdfBytes'=>$pdf,'effectiveImageBytes'=>min($image,$transport),'effectivePdfBytes'=>min($pdf,$transport),'platformVersion'=>$global['version'],'companyVersion'=>$own['version']??0];
     }
+    /** Early cost guard only; a write must still call assertAllowed under fresh locks. */
+    public function assertAllowedForPreparation(Company $company,string $mime,int $size): void
+    {
+        $p=$this->effective($company,false);$limit=$mime==='application/pdf'?$p['effectivePdfBytes']:$p['effectiveImageBytes'];if($size>$limit)throw new HttpException(413,'The file exceeds its configured upload limit of '.$limit.' bytes.');
+    }
     public function assertAllowed(Company $company,string $mime,int $size): void
     {
         $p=$this->effective($company,true);$limit=$mime==='application/pdf'?$p['effectivePdfBytes']:$p['effectiveImageBytes'];if($size>$limit)throw new HttpException(413,'The file exceeds its configured upload limit of '.$limit.' bytes.');

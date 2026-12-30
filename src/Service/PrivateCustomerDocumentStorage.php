@@ -36,13 +36,13 @@ final class PrivateCustomerDocumentStorage
     {
         $path = $this->path($document->getDocumentName());
         $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($path);
-        if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'], true)) {
+        if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'], true)) {
             throw new NotFoundHttpException('Document not found.');
         }
         $response = new BinaryFileResponse($path);
         $response->headers->set('Content-Type', $mime);
         $name = self::safeOriginalName($document->getOriginalName() ?? 'document');
-        $extension = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'application/pdf' => 'pdf'][$mime];
+        $extension = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/heic'=>'heic', 'image/heif'=>'heif', 'application/pdf' => 'pdf'][$mime];
         $name = (pathinfo($name, PATHINFO_FILENAME) ?: 'document').'.'.$extension;
         $fallback = preg_replace('/[^A-Za-z0-9._-]/', '_', $name) ?: 'document';
         $response->setContentDisposition(ResponseHeaderBag::DISPOSITION_ATTACHMENT, $name, $fallback);

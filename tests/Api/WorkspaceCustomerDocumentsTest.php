@@ -272,4 +272,87 @@ final class WorkspaceCustomerDocumentsTest extends ApiTestCase
         $this->httpClient->request('DELETE','/api/client/'.$id.'/documents/'.$doc['id']);$this->assertResponseIsSuccessful();$this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));
     }
 
+    private function rasterUpload(array $s,string $name='sample.png',string $type='autre'): array
+    {
+        $this->upload($s['client']->getId(),$type,$this->file(file_get_contents(dirname(__DIR__).'/Fixtures/raster/'.$name),$name));$this->assertResponseStatusCodeSame(201);return $this->body();
+    }
+    public static function privateRasterFormats(): iterable {foreach(['png','jpg','webp','heic'] as $extension)yield [$extension];}
+    #[\PHPUnit\Framework\Attributes\DataProvider('privateRasterFormats')]
+    public function testCustomerRasterOriginalAndDisplayArePrivateAndBothAllocated(string $extension): void
+    {
+        $s=$this->scope(['manager']);$admin=$this->makeUser('image-platform@test.local',['ROLE_PLATFORM_ADMIN'],$s['agency']);$name='sample.'.$extension;$bytes=file_get_contents(dirname(__DIR__).'/Fixtures/raster/'.$name);$doc=$this->rasterUpload($s,$name);$this->assertArrayHasKey('displayImage',$doc);
+        $stored=$this->db()->fetchOne('SELECT document_name FROM client_document WHERE id=?',[$doc['id']]);$this->assertSame($bytes,file_get_contents($this->directory().'/'.$stored));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM private_image_display'));
+        $this->httpClient->request('GET',$doc['displayImage']['url']);$this->assertResponseIsSuccessful();$r=$this->httpClient->getResponse();$this->assertInstanceOf(BinaryFileResponse::class,$r);$this->assertSame('image/webp',$r->headers->get('Content-Type'));$this->assertSame($doc['displayImage']['size'],filesize($r->getFile()->getPathname()));$this->assertStringContainsString('inline',$r->headers->get('Content-Disposition'));$this->assertTrue($r->headers->hasCacheControlDirective('no-store'));$this->assertSame('nosniff',$r->headers->get('X-Content-Type-Options'));
+        $this->httpClient->request('GET',$doc['url']);$this->assertResponseIsSuccessful();$this->assertSame($bytes,file_get_contents($this->httpClient->getResponse()->getFile()->getPathname()));
+        $this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/documents');$this->assertResponseIsSuccessful();$this->assertSame([$doc],$this->body());
+        $recorded=(int)$this->db()->fetchOne('SELECT SUM(byte_size) FROM stored_private_file');$count=(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file');$this->assertContains($count,[1,2]);$this->assertSame(strlen($bytes)+($count===2?$doc['displayImage']['size']:0),$recorded);
+        $usage=self::getContainer()->get(\App\Service\CompanyFileUsage::class)->platform($admin,$s['company']->getId());$this->assertSame($recorded,$usage['totals']['usedBytes']);$this->assertSame($recorded,$usage['registry']['recordedBytes']);$this->assertSame($count,$usage['totals']['uniqueFiles']);$this->assertStringNotContainsString($stored,json_encode($doc));$this->assertStringNotContainsString('jobId',json_encode($doc));
+    }
+    public function testCustomerDisplayUsesSamePermissionAndWorkspaceAsOriginal(): void
+    {
+        $s=$this->scope();$doc=$this->rasterUpload($s);$this->db()->update('agency_membership',['denied_permissions'=>json_encode(['customer.document_view'])],['id'=>$s['assignment']->getId()]);$this->httpClient->request('GET',$doc['displayImage']['url']);$this->assertResponseStatusCodeSame(403);$this->httpClient->request('GET',$doc['url']);$this->assertResponseStatusCodeSame(403);
+        $this->httpClient->setServerParameter('HTTP_AUTHORIZATION','');$this->httpClient->request('GET',$doc['displayImage']['url']);$this->assertResponseStatusCodeSame(403);
+    }
+    public function testCustomerImageCardReplacementArchivesWithoutFreeingEitherRetainedFile(): void
+    {
+        $s=$this->scope(['manager']);$first=$this->rasterUpload($s,'sample.png','cin');$second=$this->rasterUpload($s,'sample.jpg','cin');$this->assertSame(4,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));$this->assertCount(4,glob($this->directory().'/*'));$this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM private_image_display'));
+        $this->httpClient->request('GET',$first['displayImage']['url']);$this->assertResponseStatusCodeSame(404);$this->httpClient->request('DELETE','/api/client/'.$s['client']->getId().'/documents/'.$second['id']);$this->assertResponseStatusCodeSame(204);$this->httpClient->request('GET',$second['displayImage']['url']);$this->assertResponseStatusCodeSame(404);$this->assertSame(4,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));$this->assertCount(4,glob($this->directory().'/*'));
+    }
+    public function testCustomerRasterAuditFailureRollsBackBothFilesAndAllDisplayEvidence(): void
+    {
+        $s=$this->scope();$old=$this->document($s['client'],'cin');$oldName=$old->getDocumentName();$this->em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $event):void{foreach($event->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $entity)if($entity instanceof ActivityLog)throw new \RuntimeException('Raster activity unavailable');}});
+        $this->upload($s['client']->getId(),'cin',$this->file(file_get_contents(dirname(__DIR__).'/Fixtures/raster/sample.png'),'new.png'));$this->assertResponseStatusCodeSame(500);$this->assertNull($this->db()->fetchOne('SELECT deleted_at FROM client_document WHERE id=?',[$old->getId()]));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM private_image_display'));$this->assertSame([$this->directory().'/'.$oldName],glob($this->directory().'/*'));
+    }
+    public static function displayFileFailures(): iterable {yield ['missing',404];yield ['changed',409];yield ['symlink',404];}
+    #[\PHPUnit\Framework\Attributes\DataProvider('displayFileFailures')]
+    public function testCustomerDisplayDamageDoesNotServeAlteredBytesOrChangeOriginal(string $kind,int $status): void
+    {
+        $s=$this->scope();$doc=$this->rasterUpload($s);$name=$this->db()->fetchOne('SELECT f.stored_name FROM private_image_display v JOIN stored_private_file f ON f.id=v.display_id');$path=$this->directory().'/'.$name;
+        if($kind==='changed')file_put_contents($path,'changed');else{unlink($path);if($kind==='symlink'){$original=$this->db()->fetchOne('SELECT document_name FROM client_document WHERE id=?',[$doc['id']]);symlink($this->directory().'/'.$original,$path);}}
+        $this->httpClient->request('GET',$doc['displayImage']['url']);$this->assertResponseStatusCodeSame($status);$this->httpClient->request('GET',$doc['url']);$this->assertResponseIsSuccessful();$this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));
+    }
+    public function testCustomerRegisteredOriginalIntegrityAndVariantInputsAreValidated(): void
+    {
+        $s=$this->scope();$doc=$this->rasterUpload($s);$this->httpClient->request('GET',$doc['url'].'?variant=../../elsewhere');$this->assertResponseStatusCodeSame(400);
+        $name=$this->db()->fetchOne('SELECT document_name FROM client_document WHERE id=?',[$doc['id']]);file_put_contents($this->directory().'/'.$name,'changed original');$this->httpClient->request('GET',$doc['url']);$this->assertResponseStatusCodeSame(409);$this->httpClient->request('GET',$doc['displayImage']['url']);$this->assertResponseIsSuccessful();
+    }
+    public function testCustomerInvalidRasterKeepsOldCardAndCannotLeaveSourceOrDisplayFiles(): void
+    {
+        $s=$this->scope();$old=$this->document($s['client'],'cin');$bytes=file_get_contents(dirname(__DIR__).'/Fixtures/raster/sample.png');$this->upload($s['client']->getId(),'cin',$this->file(substr($bytes,0,33),'broken.png'));$this->assertResponseStatusCodeSame(422);$this->assertNull($this->db()->fetchOne('SELECT deleted_at FROM client_document WHERE id=?',[$old->getId()]));$this->assertCount(1,glob($this->directory().'/*'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM private_image_display'));
+    }
+    public function testCustomerImageLimitIsRecheckedAfterDisplayPreparation(): void
+    {
+        $s=$this->scope();$other=\Doctrine\DBAL\DriverManager::getConnection($this->db()->getParams());\App\Tests\Support\TestDatabaseGuard::assertSafe($other,'test');
+        $listener=new class($other){private bool $changed=false;public function __construct(private \Doctrine\DBAL\Connection $db){}public function postLoad(\Doctrine\ORM\Event\PostLoadEventArgs $event):void{if(!$this->changed&&$event->getObject() instanceof \App\Entity\UploadLimitPolicy){$this->changed=true;$this->db->update('upload_limit_policy',['max_image_bytes'=>1,'version'=>1],['scope_key'=>'platform']);}}};$this->em->getEventManager()->addEventListener(['postLoad'],$listener);
+        try{$this->upload($s['client']->getId(),'autre',$this->file(file_get_contents(dirname(__DIR__).'/Fixtures/raster/sample.png'),'limit.png'));$this->assertResponseStatusCodeSame(413);}finally{$other->close();}
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM private_image_display'));$this->assertSame([],glob($this->directory().'/*')?:[]);
+    }
+    public function testCustomerImageDisplayMigrationCannotDiscardSavedCompanions(): void
+    {
+        $s=$this->scope();$this->rasterUpload($s);require_once dirname(__DIR__,2).'/src/Migrations/Version20261230232655.php';$migration=new \DoctrineMigrations\Version20261230232655($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$migration->down(new \Doctrine\DBAL\Schema\Schema());
+    }
+
+    private function foreignRecordedFile(array $s,string $bytes): array
+    {
+        $em=self::getContainer()->get('doctrine')->getManager();$agency=$em->find(\App\Entity\Bureau::class,$s['foreign']->getId());$company=$agency->getCompany();$name=self::getContainer()->get(PrivateCustomerDocumentStorage::class)->put($this->file($bytes,'foreign.bin'),'webp');
+        $entry=$em->wrapInTransaction(function()use($em,$s,$company,$agency,$name){$file=self::getContainer()->get(\App\Service\StoredPrivateFileRegistry::class)->record($company,$agency,'customer_documents',$name,$s['user']->getId());$em->flush();return $file->data();});return $entry;
+    }
+    public function testCustomerImageForeignRegistryKeyCannotBeReadThroughAnOwnedParent(): void
+    {
+        $s=$this->scope();$doc=$this->rasterUpload($s);$foreign=$this->foreignRecordedFile($s,self::PDF);$this->db()->update('client_document',['document_name'=>$foreign['storedName']],['id'=>$doc['id']]);
+        $this->httpClient->request('GET',$doc['url']);$this->assertResponseStatusCodeSame(404);$this->httpClient->request('GET',$doc['displayImage']['url']);$this->assertResponseStatusCodeSame(404);
+    }
+    public function testCustomerImageForeignDisplayPointerFailsBeforeServingAnyBytes(): void
+    {
+        $s=$this->scope();$doc=$this->rasterUpload($s);$foreign=$this->foreignRecordedFile($s,file_get_contents(dirname(__DIR__).'/Fixtures/raster/sample.webp'));$this->db()->update('private_image_display',['display_id'=>$foreign['id']],['original_id'=>(int)$this->db()->fetchOne('SELECT id FROM stored_private_file WHERE category=? ORDER BY id LIMIT 1',['customer_documents'])]);
+        $this->httpClient->request('GET',$doc['displayImage']['url']);$this->assertResponseStatusCodeSame(409);$this->httpClient->request('GET',$doc['url']);$this->assertResponseIsSuccessful();
+    }
+    public function testCustomerImageIdenticalViewsUseOnePhysicalAllocationAndKeepBothLogicalViews(): void
+    {
+        $s=$this->scope();$bytes=file_get_contents(dirname(__DIR__).'/Fixtures/raster/sample.webp');$name=self::getContainer()->get(PrivateCustomerDocumentStorage::class)->put($this->file($bytes,'identical.webp'),'webp');$helper=self::getContainer()->get(\App\Service\PrivateImageDisplays::class);
+        $artifact=['originalMime'=>'image/webp','originalSize'=>strlen($bytes),'originalDigest'=>hash('sha256',$bytes),'size'=>strlen($bytes),'digest'=>hash('sha256',$bytes),'width'=>24,'height'=>16];
+        $this->em->wrapInTransaction(fn()=>$helper->recordUpload($s['company'],$s['agency'],'customer_documents',$name,$artifact,$s['user']->getId(),static function(){throw new \RuntimeException('Identical bytes must not allocate a second file');}));
+        $row=$this->db()->fetchAssociative('SELECT original_id,display_id FROM private_image_display');$this->assertSame($row['original_id'],$row['display_id']);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));$this->assertSame(strlen($bytes),(int)$this->db()->fetchOne('SELECT SUM(byte_size) FROM stored_private_file'));$this->assertCount(1,glob($this->directory().'/*'));$response=$helper->response($s['company']->getId(),'customer_documents',$name);$this->assertSame($bytes,file_get_contents($response->getFile()->getPathname()));
+    }
+
 }
