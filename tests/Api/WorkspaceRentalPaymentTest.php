@@ -1431,6 +1431,30 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         $this->httpClient->request('GET',$this->excessHistoryUrl($s).'/export/excel');$this->assertResponseIsSuccessful();
         $this->db()->executeStatement("UPDATE customer_credit SET used_amount='1.00'");$this->httpClient->request('GET',$this->excessHistoryUrl($s).'/export/excel');$this->assertResponseStatusCodeSame(409);
     }
+    private function storageReorderedJson(array $value): array
+    {
+        foreach($value as &$child)if(is_array($child))$child=$this->storageReorderedJson($child);unset($child);
+        return array_is_list($value)?$value:array_reverse($value,true);
+    }
+    public function testExcessCorrectionRetryAcceptsReorderedStoredJsonWithoutPostingAgain(): void
+    {
+        $s=$this->excessCorrectionCase();$this->previewExcessCorrection($s);$this->assertResponseIsSuccessful();$d=$this->excessCorrectionPayload($this->body());$this->recordExcessCorrection($s,$d);$this->assertResponseIsSuccessful();$first=$this->body();
+        $row=$this->db()->fetchAssociative('SELECT request_snapshot,reviewed_proposal FROM excess_payment_correction WHERE id=?',[$first['id']]);
+        foreach($row as &$json)$json=json_encode($this->storageReorderedJson(json_decode($json,true)));unset($json);$this->db()->update('excess_payment_correction',$row,['id'=>$first['id']]);
+        self::getContainer()->get('doctrine')->getManager()->clear();$before=$this->linkedCashEvidence();$this->recordExcessCorrection($s,$d);$this->assertResponseIsSuccessful();$this->assertSame($first,$this->body());
+        $this->assertSame($before,$this->linkedCashEvidence());$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM excess_payment_correction'));
+        $stored=$this->db()->fetchOne('SELECT reviewed_proposal FROM excess_payment_correction WHERE id=?',[$first['id']]);$this->db()->update('excess_payment_correction',['reviewed_proposal'=>json_encode($this->storageReorderedJson(json_decode($stored,true)))],['id'=>$first['id']]);
+        self::getContainer()->get('doctrine')->getManager()->clear();$this->recordExcessCorrection($s,$d);$this->assertResponseIsSuccessful();$this->assertSame($first,$this->body());$this->assertSame($before,$this->linkedCashEvidence());
+    }
+    public function testCreditFeeReviewRetryAcceptsReorderedStoredJsonWithoutDuplicatingConsent(): void
+    {
+        $s=$this->cashFundedCreditCancellation('300.00');$d=$this->creditFeeReviewPayload($s);$url='/api/reservation/'.$s['target']->getId().'/credit-fee-allocation-reviews';
+        $this->post($url,$d);$this->assertResponseIsSuccessful();$first=$this->body();$row=$this->db()->fetchAssociative('SELECT request_snapshot,reviewed_proposal FROM credit_fee_allocation_review WHERE id=?',[$first['id']]);
+        foreach($row as &$json)$json=json_encode($this->storageReorderedJson(json_decode($json,true)));unset($json);$this->db()->update('credit_fee_allocation_review',$row,['id'=>$first['id']]);
+        self::getContainer()->get('doctrine')->getManager()->clear();$before=$this->linkedCashEvidence();$this->post($url,$d);$this->assertResponseIsSuccessful();
+        $this->assertSame($first['id'],$this->body()['id']);$this->assertTrue($this->body()['customerApproved']);$this->assertSame('20.00',$this->body()['reviewedProposal']['retainedFromCredit']);$this->assertSame($before,$this->linkedCashEvidence());
+        $this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM credit_fee_allocation_review'));
+    }
     #[DataProvider('pureCreditFeeCases')]
     public function testPureCreditFeeExecutionRecognizesFeeAndRestoresOnlyRemainderWithoutCash(string $fee,string $available,bool $multiple): void
     {

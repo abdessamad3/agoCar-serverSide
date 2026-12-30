@@ -194,3 +194,7 @@ in the productivity counter; test reruns/docs do not add tasks or stop work.
 exit 0, zero errors/failures/skips; schema/lint pass. Inactive-member fixture now
 expects established 404. No financial write, new schema or full regression run.
 Record one completed preview task, without adding tests/docs or pausing at 20.
+
+2.90: 8 tests / 153 assertions passed after reproducing the JSON-order retry bug,
+exit 0, zero errors/failures/skips; schema/lint passed. Object order only is ignored;
+values/types/list order remain strict. No full run/new baseline; count one task.

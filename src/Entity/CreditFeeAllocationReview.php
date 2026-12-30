@@ -29,6 +29,6 @@ class CreditFeeAllocationReview
     }
     public function requestSnapshot(): array{return $this->requestSnapshot;}
     public function proposal(): array{return $this->reviewedProposal;}
-    public function matches(int $r,array $request,array $proposal): bool{return $this->reservation->getId()===$r&&$this->requestSnapshot===$request&&$this->reviewedProposal===$proposal;}
+    public function matches(int $r,array $request,array $proposal): bool{return $this->reservation->getId()===$r&&\App\Service\JsonSnapshotEquality::same($this->requestSnapshot,$request)&&\App\Service\JsonSnapshotEquality::same($this->reviewedProposal,$proposal);}
     public function data(): array{return ['id'=>$this->id,'reservationId'=>$this->reservation->getId(),'companyId'=>$this->companyId,'agencyId'=>$this->bureauId,'clientId'=>$this->clientId,'actorUserId'=>$this->actorUserId,'sourceVersion'=>$this->sourceVersion,'customerApproved'=>$this->customerApproved,'reason'=>$this->reason,'reviewedProposal'=>$this->reviewedProposal,'recordedAt'=>$this->recordedAt->format(DATE_ATOM),'status'=>'review_recorded','executionAvailable'=>false,'newCashMovement'=>'0.00','cancellationRecorded'=>false,'creditRetentionRecorded'=>false];}
 }
