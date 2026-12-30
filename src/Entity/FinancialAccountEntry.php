@@ -104,11 +104,16 @@ class FinancialAccountEntry
         if(\App\Service\WorkspacePricingMoney::cents($delta)===0)throw new \LogicException('A nonzero actual receipt correction is required.');
         $e=new self($account,$actor);$e->kind='rental_excess_correction';$e->entryKey='excess-correction:'.$receiptId.':'.$version;$e->amount=$delta;$e->reason=$reason;$e->occurredAt=$at;$e->recordedAt=$at;return $e;
     }
+    public static function vehicleBankPayment(FinancialAccount $account,int $actor,int $financingId,array $d,\DateTimeImmutable $at): self
+    {
+        $amount=\App\Service\WorkspacePricingMoney::cents($d['amount'],false);if($amount<=0)throw new \LogicException('A positive actual financing payment is required.');
+        $e=new self($account,$actor);$e->kind='vehicle_bank_payment';$e->entryKey='bp:'.$financingId.':'.hash('sha256',$d['requestKey']);$e->amount=\App\Service\WorkspacePricingMoney::format(-$amount);$e->occurredAt=$d['paidAt'];$e->recordedAt=$at;$e->reason=$d['reason'];return $e;
+    }
     public function data(): array
     {
         return ['id' => $this->id, 'accountId' => $this->account->getId(), 'kind' => $this->kind, 'amount' => $this->amount,
             'occurredAt' => $this->occurredAt->format(DATE_ATOM), 'recordedAt' => $this->recordedAt->format(DATE_ATOM),
             'actorUserId' => $this->actorUserId, 'agencyId' => $this->bureauId, 'reason' => $this->reason,
-            'cashSettlementRecorded'=>$this->kind==='cash_settlement', 'paymentAmountCorrectionRecorded' => in_array($this->kind,['payment_correction','rental_excess_correction'],true), 'paymentCorrectionRecorded' => $this->kind === 'payment_void', 'affectsRentalRevenue' => false, 'customerPaymentRecorded' => $this->kind === 'rental_payment', 'customerRefundRecorded' => $this->kind === 'rental_refund', 'customerCreditRefundRecorded' => $this->kind === 'customer_credit_refund', 'cancellationFeePaymentRecorded' => $this->kind === 'cancellation_fee_payment'];
+            'cashSettlementRecorded'=>$this->kind==='cash_settlement', 'paymentAmountCorrectionRecorded' => in_array($this->kind,['payment_correction','rental_excess_correction'],true), 'paymentCorrectionRecorded' => $this->kind === 'payment_void', 'bankFinancingPaymentRecorded'=>$this->kind==='vehicle_bank_payment', 'affectsRentalRevenue' => false, 'customerPaymentRecorded' => $this->kind === 'rental_payment', 'customerRefundRecorded' => $this->kind === 'rental_refund', 'customerCreditRefundRecorded' => $this->kind === 'customer_credit_refund', 'cancellationFeePaymentRecorded' => $this->kind === 'cancellation_fee_payment'];
     }
 }

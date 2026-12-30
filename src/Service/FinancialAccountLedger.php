@@ -11,7 +11,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 /** Internal integrity check. Callers authorize and lock the account before writes. */
 final class FinancialAccountLedger
 {
-    public function __construct(private EntityManagerInterface $em, private WorkspaceAccountTransferHistory $transfers, private FinancialAccountStateHistory $states, private WorkspaceExpenseEvidence $expenses, private FinancialOpeningHistory $openingHistory, private SharedBankStateHistory $sharedStates, private SharedBankOpeningHistory $sharedOpenings,private CashSettlementHistory $cashSettlements,private ExcessPaymentCorrectionProof $excessCorrections) {}
+    public function __construct(private EntityManagerInterface $em, private WorkspaceAccountTransferHistory $transfers, private FinancialAccountStateHistory $states, private WorkspaceExpenseEvidence $expenses, private FinancialOpeningHistory $openingHistory, private SharedBankStateHistory $sharedStates, private SharedBankOpeningHistory $sharedOpenings,private CashSettlementHistory $cashSettlements,private ExcessPaymentCorrectionProof $excessCorrections,private VehicleBankPaymentEvidence $bankPayments) {}
     public function balances(array $accounts, WorkspaceAccess $access, bool $lock=false): array
     {
         $result=$this->localBalances($accounts,$access,$lock);
@@ -79,6 +79,7 @@ final class FinancialAccountLedger
         $correctedOpenings = $this->openingHistory->review($accounts, $lock);
         $this->cashSettlements->reviewAccounts(array_values(array_filter($accounts,fn(FinancialAccount $a)=>$a->getKind()==='cash')),$access,$lock);
         $this->excessCorrections->reviewAccounts($ids,$access,$lock);
+        $this->bankPayments->reviewAccounts($ids,$access,$lock);
         $sql="SELECT e.account_id, SUM(e.amount) AS balance, COUNT(*) AS entries,
             SUM(CASE WHEN e.kind='opening_balance' AND e.entry_key='opening' THEN 1 ELSE 0 END) AS openings,
             SUM(CASE WHEN e.kind='opening_balance' AND e.entry_key='opening' THEN e.amount ELSE 0 END) AS opening_amount,
@@ -88,6 +89,7 @@ final class FinancialAccountLedger
                 WHEN e.kind='opening_balance' AND e.entry_key='opening' AND rp.id IS NULL AND rf.id IS NULL AND fp.id IS NULL AND cf.id IS NULL AND rv.id IS NULL AND cx.id IS NULL AND e.occurred_at=a.opened_at THEN 0
                 WHEN e.kind IN ('account_transfer_out','account_transfer_in','transfer_bank_fee') AND atf.id IS NOT NULL THEN 0
                 WHEN e.kind='expense_payment' AND exp.id IS NOT NULL THEN 0
+                WHEN e.kind='vehicle_bank_payment' AND bp.id IS NOT NULL AND bp.account_id=a.id AND bp.company_id=a.company_id AND bp.bureau_id=a.bureau_id AND -bp.amount=e.amount THEN 0
                 WHEN e.kind='cash_settlement_reversal' AND a.kind='cash' AND a.shared_bank_id IS NULL AND cl.account_id=a.id AND cl.company_id=a.company_id AND cl.bureau_id=a.bureau_id
                     AND cl.actor_user_id=e.actor_user_id AND cl.reason=e.reason AND cl.recorded_at=e.occurred_at AND cl.recorded_at=e.recorded_at
                     AND rp.id IS NULL AND rf.id IS NULL AND fp.id IS NULL AND cf.id IS NULL AND rv.id IS NULL AND cx.id IS NULL AND oc.id IS NULL AND exp.id IS NULL AND atf.id IS NULL AND csd.id IS NULL THEN 0
@@ -141,6 +143,7 @@ final class FinancialAccountLedger
             LEFT JOIN cash_settlement_decision csd ON csd.entry_id=e.id LEFT JOIN cash_settlement_request csr ON csr.id=csd.request_id
             LEFT JOIN financial_opening_correction oc ON oc.entry_id=e.id
             LEFT JOIN expense_payment_receipt exp ON exp.entry_id=e.id
+            LEFT JOIN vehicle_bank_payment bp ON bp.entry_id=e.id
             LEFT JOIN financial_account_transfer atf ON atf.outgoing_entry_id=e.id OR atf.incoming_entry_id=e.id OR atf.bank_fee_entry_id=e.id
             LEFT JOIN rental_payment_receipt rp ON rp.ledger_entry_id=e.id LEFT JOIN customer_credit cc ON cc.source_receipt_id=rp.id LEFT JOIN paiement p ON p.id=rp.payment_id LEFT JOIN rental_payment_correction ac ON ac.id=rp.active_correction_id
             LEFT JOIN rental_payment_void pv ON pv.receipt_id=rp.id LEFT JOIN financial_account_entry pve ON pve.id=pv.ledger_entry_id

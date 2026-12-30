@@ -357,4 +357,77 @@ final class WorkspaceVehicleFinancingScheduleTest extends ApiTestCase
         $s=$this->scope();$f=$this->createBankFinancing($s);$account=$this->bankPaymentAccount($s);$this->permitBankPayment($s);$this->db()->executeStatement('UPDATE financial_account SET archived_at=UTC_TIMESTAMP() WHERE id=?',[$account]);$this->paymentPreview($f['id'],$account);$this->assertResponseStatusCodeSame(409);
         $this->db()->update('company_membership',['active'=>0],['id'=>$s['member']->getId()]);$this->paymentPreview($f['id'],$account);$this->assertResponseStatusCodeSame(404);
     }
+
+    private function actualBankPayload(int $id,int $account,array $extra=[],string $key='bank-actual-payment-001'): array
+    {
+        $input=array_replace(['expectedScheduleVersion'=>1,'accountId'=>$account,'amount'=>'1000.00','paidAt'=>'2026-12-01T13:00:00Z'],$extra);$this->bankUpdateRequest($id,'/early-payment-preview',$input);$this->assertResponseIsSuccessful();return $input+['requestKey'=>$key,'reason'=>'Actual payment confirmed from company records','confirmedActualPayment'=>true,'reviewedProposal'=>$this->body()];
+    }
+    public function testActualBankPaymentIsRecordedOnceWithoutOperatingExpenseOrInstallmentAllocation(): void
+    {
+        $s=$this->scope();$f=$this->createBankFinancing($s);$account=$this->bankPaymentAccount($s);$this->permitBankPayment($s);$d=$this->actualBankPayload($f['id'],$account);$before=[];foreach(['paiement','depense','paiement_depense','vehicle_credit_payment','vehicle_bank_schedule_version'] as $t)$before[$t]=$this->db()->fetchOne('SELECT COUNT(*) FROM '.$t);
+        $this->bankUpdateRequest($f['id'],'/early-payments',$d);$this->assertResponseIsSuccessful();$first=$this->body();$this->assertTrue($first['paymentRecorded']);$this->assertSame('-1000.00',$first['newCashMovement']);$this->assertSame('0.00',$first['newOperatingExpense']);$this->assertTrue($first['awaitingBankScheduleUpdate']);$this->assertFalse($first['installmentsChanged']);$this->assertFalse($first['financingClosed']);
+        $this->bankUpdateRequest($f['id'],'/early-payments',$d);$this->assertResponseIsSuccessful();$this->assertSame($first,$this->body());$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_payment'));$this->assertSame('4000.00',$this->db()->fetchOne('SELECT SUM(amount) FROM financial_account_entry WHERE account_id=?',[$account]));
+        $this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$f['id']);$this->assertResponseIsSuccessful();$this->assertSame($f['schedule'],$this->body()['schedule']);$this->assertSame('28800.00',$this->body()['repayment']['outstandingBankObligation']);$this->assertSame('1000.00',$this->body()['repayment']['totalPaidAmount']);$this->assertTrue($this->body()['repayment']['awaitingBankScheduleUpdate']);foreach($before as $t=>$n)$this->assertSame($n,$this->db()->fetchOne('SELECT COUNT(*) FROM '.$t));
+    }
+    public function testActualBankPaymentStaleProposalCannotDuplicateCashButHistoricalRetryWorks(): void
+    {
+        $s=$this->scope();$f=$this->createBankFinancing($s);$id=$f['id'];$account=$this->bankPaymentAccount($s);$this->permitBankPayment($s);$d=$this->actualBankPayload($id,$account);$stale=$d;$stale['requestKey']='stale-second-bank-payout';$this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseIsSuccessful();$first=$this->body();$this->bankUpdateRequest($id,'/early-payments',$stale);$this->assertResponseStatusCodeSame(409);
+        $second=$this->actualBankPayload($id,$account,['amount'=>'500.00'],'second-bank-payout-001');$this->assertSame(1,$second['reviewedProposal']['sourcePaymentSequence']);$this->bankUpdateRequest($id,'/early-payments',$second);$this->assertResponseIsSuccessful();$this->assertSame(2,$this->body()['paymentSequence']);
+        $d['reviewedProposal']=array_reverse($d['reviewedProposal'],true);$this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseIsSuccessful();$this->assertSame($first,$this->body());$this->assertSame('3500.00',$this->db()->fetchOne('SELECT SUM(amount) FROM financial_account_entry WHERE account_id=?',[$account]));
+    }
+    public function testActualBankRestatementPreservesPaidMoneyAndDoesNotSubtractItTwice(): void
+    {
+        $s=$this->scope();$id=$this->createBankFinancing($s)['id'];$account=$this->bankPaymentAccount($s);$this->permitBankPayment($s);$oldUpdate=$this->updatedBankPayload($id);$d=$this->actualBankPayload($id,$account);$this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseIsSuccessful();$first=$this->body();
+        $this->bankUpdateRequest($id,'/schedule',$oldUpdate);$this->assertResponseStatusCodeSame(409);
+        $input=['rows'=>[['dueDate'=>'2027-04-15','amount'=>'1500.00']]];$this->bankUpdateRequest($id,'/schedule-preview',['expectedVersion'=>1,'scheduleInput'=>$input]);$this->assertResponseIsSuccessful();$update=['expectedVersion'=>1,'scheduleInput'=>$input,'reviewedSchedule'=>$this->body(),'requestKey'=>'bank-confirmed-remaining-001','reason'=>'Bank confirms remaining obligation after the actual payment'];$this->assertSame(1,$update['reviewedSchedule']['paymentCheckpoint']);
+        $entries=$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry');$this->bankUpdateRequest($id,'/schedule',$update);$this->assertResponseIsSuccessful();$this->assertSame($entries,$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));
+        $this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id);$this->assertResponseIsSuccessful();$state=$this->body()['repayment'];$this->assertSame('1000.00',$state['totalPaidAmount']);$this->assertSame('1500.00',$state['outstandingBankObligation']);$this->assertFalse($state['awaitingBankScheduleUpdate']);
+        $next=$this->actualBankPayload($id,$account,['expectedScheduleVersion'=>2,'amount'=>'500.00'],'after-restatement-payout');$this->bankUpdateRequest($id,'/early-payments',$next);$this->assertResponseIsSuccessful();$this->assertSame('1000.00',$this->body()['remainingBankObligationAtPayment']);$this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseIsSuccessful();$this->assertSame($first,$this->body());
+    }
+    public function testActualBankPaymentRequiresActualConfirmationAndUnchangedReview(): void
+    {
+        $s=$this->scope();$id=$this->createBankFinancing($s)['id'];$account=$this->bankPaymentAccount($s);$this->permitBankPayment($s);$d=$this->actualBankPayload($id,$account);
+        $bad=$d;$bad['confirmedActualPayment']=false;$this->bankUpdateRequest($id,'/early-payments',$bad);$this->assertResponseStatusCodeSame(422);$bad=$d;$bad['reviewedProposal']['amount']='1.00';$this->bankUpdateRequest($id,'/early-payments',$bad);$this->assertResponseStatusCodeSame(409);
+        $this->db()->update('agency_membership',['denied_permissions'=>json_encode(['financing.payment_record'])],['id'=>$s['assignment']->getId()]);$this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseStatusCodeSame(403);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_payment'));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));
+    }
+    public function testActualBankPaymentAuditFailureRollsBackCashAndEvidence(): void
+    {
+        $s=$this->scope();$id=$this->createBankFinancing($s)['id'];$account=$this->bankPaymentAccount($s);$this->permitBankPayment($s);$d=$this->actualBankPayload($id,$account);$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(\App\Entity\Utilisateur::class,$s['user']->getId());
+        $em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $e):void{foreach($e->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $x)if($x instanceof \App\Entity\ActivityLog&&$x->getEntityType()==='VehicleBankPayment')throw new \RuntimeException('Actual payout audit unavailable');}});
+        $request=\Symfony\Component\HttpFoundation\Request::create('/actual','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($d));
+        try{self::getContainer()->get(\App\Service\WorkspaceVehicleBankPayments::class)->record($user,$request,$id);$this->fail('Audit failure ignored');}catch(\RuntimeException $e){$this->assertSame('Actual payout audit unavailable',$e->getMessage());}
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_payment'));$this->assertSame('5000.00',$this->db()->fetchOne('SELECT SUM(amount) FROM financial_account_entry WHERE account_id=?',[$account]));
+    }
+    public function testActualBankPaymentFullAmountStillAwaitsBankClosureConfirmation(): void
+    {
+        $s=$this->scope();$id=$this->createBankFinancing($s)['id'];$account=$this->bankPaymentAccount($s,'40000.00');$this->permitBankPayment($s);$d=$this->actualBankPayload($id,$account,['amount'=>'29800.00']);$this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['remainingBankObligationAtPayment']);$this->assertFalse($this->body()['financingClosed']);$this->paymentPreview($id,$account,['amount'=>'1.00']);$this->assertResponseStatusCodeSame(409);
+    }
+    #[DataProvider('corruptBankPayouts')]
+    public function testActualBankPaymentCorruptionBlocksHistoryAndRetries(string $kind): void
+    {
+        $s=$this->scope();$id=$this->createBankFinancing($s)['id'];$account=$this->bankPaymentAccount($s);$this->permitBankPayment($s);$d=$this->actualBankPayload($id,$account);$this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseIsSuccessful();$p=$this->body();
+        if($kind==='entry')$this->db()->update('financial_account_entry',['amount'=>'-999.00'],['id'=>$p['ledgerEntryId']]);elseif($kind==='scope')$this->db()->update('vehicle_bank_payment',['bureau_id'=>$s['other']->getId()],['id'=>$p['id']]);else{$proposal=$d['reviewedProposal'];$proposal['proposedRemainingBankObligation']='1.00';$this->db()->update('vehicle_bank_payment',['reviewed_proposal'=>json_encode($proposal)],['id'=>$p['id']]);}
+        $this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id);$this->assertResponseStatusCodeSame(409);$this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseStatusCodeSame(409);
+    }
+    public static function corruptBankPayouts(): iterable{yield ['entry'];yield ['scope'];yield ['proposal'];}
+    public function testActualBankPaymentMigrationCannotDiscardCashProof(): void
+    {
+        $s=$this->scope();$id=$this->createBankFinancing($s)['id'];$account=$this->bankPaymentAccount($s);$this->permitBankPayment($s);$d=$this->actualBankPayload($id,$account);$this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261230135632.php';$m=new \DoctrineMigrations\Version20261230135632($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$m->down(new \Doctrine\DBAL\Schema\Schema());
+    }
+
+    public function testActualBankPaymentSharedBankUsesGlobalFundsWithoutLeakingOtherAgencyBalance(): void
+    {
+        $s=$this->scope('accountant',true);$id=$this->createBankFinancing($s)['id'];$this->permitBankPayment($s);$this->httpClient->request('POST','/api/shared-bank-accounts',server:['CONTENT_TYPE'=>'application/json'],content:json_encode(['requestKey'=>'actual-shared-financing','name'=>'Company shared funds','openingAmount'=>'10000.00','openedAt'=>'2026-01-01T00:00:00Z','reason'=>'Actual company bank funds','agencyIds'=>[$s['agency']->getId(),$s['other']->getId()]]));$this->assertResponseIsSuccessful();$bank=$this->body()['id'];$account=(int)$this->db()->fetchOne('SELECT id FROM financial_account WHERE shared_bank_id=? AND bureau_id=?',[$bank,$s['agency']->getId()]);$d=$this->actualBankPayload($id,$account);$this->assertNull($d['reviewedProposal']['accountBalance']);$this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseIsSuccessful();$this->assertArrayNotHasKey('accountBalance',$this->body());$this->assertSame('9000.00',$this->db()->fetchOne('SELECT SUM(e.amount) FROM financial_account_entry e JOIN financial_account a ON a.id=e.account_id WHERE a.shared_bank_id=?',[$bank]));
+        $this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseIsSuccessful();$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_payment'));
+    }
+    public function testActualBankPaymentOrphanLedgerEntryCannotBeSilentlyIgnored(): void
+    {
+        $s=$this->scope();$id=$this->createBankFinancing($s)['id'];$account=$this->bankPaymentAccount($s);$this->permitBankPayment($s);$d=$this->actualBankPayload($id,$account);$this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseIsSuccessful();$this->db()->delete('vehicle_bank_payment',['id'=>$this->body()['id']]);
+        $this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id);$this->assertResponseStatusCodeSame(409);$this->paymentPreview($id,$account);$this->assertResponseStatusCodeSame(409);
+    }
+    public function testActualBankPaymentRetryAfterArchiveTransferKeepsOriginalScopeAndImmutableReason(): void
+    {
+        $s=$this->scope();$id=$this->createBankFinancing($s)['id'];$account=$this->bankPaymentAccount($s);$this->permitBankPayment($s);$d=$this->actualBankPayload($id,$account);$this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseIsSuccessful();$first=$this->body();$this->db()->executeStatement('UPDATE voiture SET bureau_id=?,deleted_at=UTC_TIMESTAMP(),immatriculation=? WHERE id=?',[$s['other']->getId(),'PRIVATE-NEW-AGENCY',$s['vehicle']->getId()]);$this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseIsSuccessful();$this->assertSame($first,$this->body());$bad=$d;$bad['reason']='Altered historical reason';$this->bankUpdateRequest($id,'/early-payments',$bad);$this->assertResponseStatusCodeSame(409);
+        $this->db()->update('agency_membership',['denied_permissions'=>json_encode(['financing.payment_record'])],['id'=>$s['assignment']->getId()]);$this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseStatusCodeSame(403);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_payment'));
+    }
 }
