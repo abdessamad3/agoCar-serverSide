@@ -615,6 +615,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.17",
+      "title": "فحص سجل الملفات على دفعات للإدارة بلا حذف أو تغيير",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T19:34:57+00:00",
+      "commit": "ebdb69e7d7b73fddbfc36a07ecadd43b1cb11513",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/private-registry-integrity-audit.xml",
+          "exitFile": "/workspace/phase-2-logs/private-registry-integrity-audit.exit",
+          "tests": 35,
+          "assertions": 198,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
