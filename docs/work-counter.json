@@ -498,6 +498,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.11",
+      "title": "حساب وثائق المصاريف والتأمين والضريبة القديمة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T19:07:14+00:00",
+      "commit": "886d5061fce68b09a4dc9d453c734585c34d6a42",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/legacy-financial-file-usage-final.xml",
+          "exitFile": "/workspace/phase-2-logs/legacy-financial-file-usage-final.exit",
+          "tests": 20,
+          "assertions": 98,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
