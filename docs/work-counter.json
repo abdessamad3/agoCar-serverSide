@@ -156,6 +156,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "2.93",
+      "title": "لائحة التمويلات والفلترة بالسيارة داخل الوكالة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T13:38:18+00:00",
+      "commit": "73751824029c11b0ac84997f29063c4c4a03ac53",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-financing-list-final.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-financing-list-final.exit",
+          "tests": 6,
+          "assertions": 91,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
