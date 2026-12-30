@@ -12,24 +12,23 @@
   Weekly totals use Africa/Casablanca ISO weeks. Cannot observe subscription credit
   balance: only close/reset cycles when the user reports it. No pause threshold.
 - Backend /workspace/agoCar-serverSide, branch codex/phase-2-company-access.
-- Current increment 2.90; backup/backend-2.90 (verify remote SHA).
-- New behavior: JSON object field reordering cannot reject the same excess correction
-  or fee-consent review retry. Strict helper preserves scalar types, amounts,
-  consent and list order; stored nested/standalone proposals can differ in key order.
-  Regression reproduced before fix; no source rewrite or duplicate movement/audit.
-- Verification: 8 tests / 153 assertions focused/connected checks passed, exit 0,
-  zero errors/failures/skips; dedicated schema and container lint passed. No new
-  schema, additional database-provider claim or full regression run.
+- Current increment 2.91; backup/backend-2.91 (verify remote SHA).
+- New behavior: persist reviewed bank financing and immutable initial bank schedule,
+  with original company/agency/vehicle attribution, explicit authority, exact retry
+  protection and atomic audit. Archived vehicles retain obligations; later vehicle
+  transfers do not move the original financing or expose the new agency's data.
+- Verification: 40 tests / 156 assertions passed, exit 0, zero errors/failures/skips;
+  dedicated test schema and container lint passed. No actual payment or cash ledger
+  posting, legacy credit import, production migration or full regression run.
 - Last successful full: 2.45 / 7e09aad, 1628 tests / 10480 assertions. Full run
   after 2.71 was explicitly terminated (exit 137, last displayed 61/2035,
   no complete JUnit). Not an OOM or a completed regression.
-- Nineteen later increments after the old 2.71 boundary, 39 since the 2.51 restart:
-  tracking only, no automatic pause, counter reset or full-test restart.
-- Next: persist reviewed vehicle bank financing and immutable schedule history
-  with original company/agency attribution. Keep actual repayment, bank schedule
-  updates/closure, supplier purchase installments and operating expense separate.
-  No automatic bank integration, interest derivation or early-payment allocation.
-- Detail: [2.90](phase-2-json-snapshot-idempotency.md), [2.89](phase-2-bank-installment-schedule-preview.md), [2.88](phase-2-payment-correction-history-export.md), [2.87](phase-2-excess-receipt-void.md), [2.86](phase-2-excess-principal-correction.md), [2.85](phase-2-excess-payment-correction-history.md), [2.84](phase-2-excess-payment-correction-execution.md), [2.83](phase-2-excess-payment-correction-preview.md), [2.82](phase-2-credit-fee-execution-detail.md), [2.81](phase-2-mixed-credit-fee-execution.md), [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
+- Twenty later increments after the old 2.71 boundary, 40 since 2.51:
+  historical tracking only; no pause, counter reset or full-test restart.
+- Next: versioned bank schedule updates/history, then separately authorized actual
+  repayments and bank-confirmed closure. Preserve paid amounts; never infer interest
+  or automatically distribute early payments across future installments.
+- Detail: [2.91](phase-2-bank-financing-registration.md), [2.90](phase-2-json-snapshot-idempotency.md), [2.89](phase-2-bank-installment-schedule-preview.md), [2.88](phase-2-payment-correction-history-export.md), [2.87](phase-2-excess-receipt-void.md), [2.86](phase-2-excess-principal-correction.md), [2.85](phase-2-excess-payment-correction-history.md), [2.84](phase-2-excess-payment-correction-execution.md), [2.83](phase-2-excess-payment-correction-preview.md), [2.82](phase-2-credit-fee-execution-detail.md), [2.81](phase-2-mixed-credit-fee-execution.md), [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
   [2.78](phase-2-credit-fee-review-history.md),
   [verification policy](verification-policy.md).
 - Larger scope: /workspace/phase-2-status.md and /workspace/v3-remaining-work.md.
