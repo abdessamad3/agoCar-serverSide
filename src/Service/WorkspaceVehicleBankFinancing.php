@@ -53,19 +53,22 @@ final class WorkspaceVehicleBankFinancing
     private function updateInput(Request $request,bool $saving): array
     {
         try{$d=json_decode($request->getContent(),true,512,JSON_THROW_ON_ERROR);}catch(\JsonException){throw new BadRequestHttpException('Invalid JSON.');}
-        $allowed=$saving?['expectedVersion','scheduleInput','reviewedSchedule','requestKey','reason']:['expectedVersion','scheduleInput'];
+        $allowed=$saving?['expectedVersion','scheduleInput','reviewedSchedule','requestKey','reason','zeroObligationConfirmation']:['expectedVersion','scheduleInput','zeroObligationConfirmation'];
         if(!is_array($d)||!str_starts_with(ltrim($request->getContent()),'{')||array_diff(array_keys($d),$allowed)||!is_int($d['expectedVersion']??null)||$d['expectedVersion']<1||$d['expectedVersion']>=2147483647||!is_array($d['scheduleInput']??null))throw new UnprocessableEntityHttpException('Use the current version and bank schedule input.');
         $draft=$this->schedules->preview($d['scheduleInput']);
-        if(WorkspacePricingMoney::cents($draft['totalScheduledAmount'],false)<=0)throw new UnprocessableEntityHttpException('Bank-confirmed closure uses its separate workflow.');
+        $d['zeroObligationConfirmation']=$this->zeroObligationConfirmation($d['zeroObligationConfirmation']??null,$draft);
+
         if($saving&&(!is_string($d['requestKey']??null)||!preg_match('/\A[A-Za-z0-9_-]{8,80}\z/',$d['requestKey'])||!is_string($d['reason']??null)||trim($d['reason'])===''||mb_strlen($d['reason'])>1000||!is_array($d['reviewedSchedule']??null)||array_is_list($d['reviewedSchedule'])||strlen(json_encode($d['reviewedSchedule']))>250000))throw new UnprocessableEntityHttpException('A bounded reviewed schedule, request key and reason are required.');
-        if($saving){$d['reason']=trim($d['reason']);if(!JsonSnapshotEquality::same($draft,array_intersect_key($d['reviewedSchedule'],$draft))||($d['reviewedSchedule']['sourceScheduleVersion']??null)!==$d['expectedVersion'])throw new ConflictHttpException('Review the exact version and bank rows before saving.');}
+        if($saving){$d['reason']=trim($d['reason']);$reviewZero=$d['reviewedSchedule']['zeroObligationConfirmation']??null;if(($reviewZero!==null&&!is_array($reviewZero))||!JsonSnapshotEquality::same($d['zeroObligationConfirmation']??[],$reviewZero??[]))throw new ConflictHttpException('Review the exact bank zero-obligation confirmation.');if(!JsonSnapshotEquality::same($draft,array_intersect_key($d['reviewedSchedule'],$draft))||($d['reviewedSchedule']['sourceScheduleVersion']??null)!==$d['expectedVersion'])throw new ConflictHttpException('Review the exact version and bank rows before saving.');}
         return [$d,$draft];
     }
-    private function updateProposal(VehicleBankFinancing $f,int $version,array $draft,WorkspaceAccess $a): array
+    private function updateProposal(VehicleBankFinancing $f,int $version,array $draft,WorkspaceAccess $a,?array $zero=null): array
     {
         $this->checkedVersion($f,$version);$initial=$this->checkedVersion($f,1)->snapshot();
         $state=$this->repaymentState($f,$this->checkedVersion($f,$version),$a);if($state['financingClosed'])throw new ConflictHttpException('The bank confirmed closure; no new bank table can replace it.');$checkpoint=$state['paymentSequence'];
-        return ($f->getFundingBasis()===null?[]:['financingBasis'=>$f->getFundingBasis()])+['paymentCheckpoint'=>$checkpoint,'financingId'=>$f->getId(),'sourceScheduleVersion'=>$version,'vehicleId'=>$f->getVehicleId(),'vehicleRegistration'=>$initial['vehicleRegistration'],'companyId'=>$f->getCompanyId(),'agencyId'=>$f->getAgencyId()]+$draft;
+        if($zero!==null){$last=$this->em->getConnection()->fetchOne('SELECT MAX(paid_at) FROM vehicle_bank_payment WHERE financing_id=?',[$f->getId()]);if($checkpoint<1||!$last||new \DateTimeImmutable($zero['confirmedAt'])<new \DateTimeImmutable($last,new \DateTimeZone('UTC')))throw new ConflictHttpException('Bank zero-obligation confirmation must follow an actual recorded payout.');}
+
+        return ($zero===null?[]:['zeroObligationConfirmation'=>$zero])+($f->getFundingBasis()===null?[]:['financingBasis'=>$f->getFundingBasis()])+['paymentCheckpoint'=>$checkpoint,'financingId'=>$f->getId(),'sourceScheduleVersion'=>$version,'vehicleId'=>$f->getVehicleId(),'vehicleRegistration'=>$initial['vehicleRegistration'],'companyId'=>$f->getCompanyId(),'agencyId'=>$f->getAgencyId()]+$draft;
     }
     /** Serializes updates and rechecks revoked assignments before reading/retrying a proposal. */
     private function lockedUpdate(Utilisateur $user,Request $request,int $id,callable $work): array
@@ -81,7 +84,7 @@ final class WorkspaceVehicleBankFinancing
     {
         [$d,$draft]=$this->updateInput($request,false);
         return $this->lockedUpdate($user,$request,$id,function(VehicleBankFinancing $f,WorkspaceAccess $a)use($d,$draft):array{
-            $current=$this->latestNumber($f);if($d['expectedVersion']!==$current)throw new ConflictHttpException('The bank schedule changed; reload and review again.');return $this->updateProposal($f,$current,$draft,$a);
+            $current=$this->latestNumber($f);if($d['expectedVersion']!==$current)throw new ConflictHttpException('The bank schedule changed; reload and review again.');return $this->updateProposal($f,$current,$draft,$a,$d['zeroObligationConfirmation']);
         });
     }
     public function updateSchedule(Utilisateur $user,Request $request,int $id): array
@@ -91,7 +94,7 @@ final class WorkspaceVehicleBankFinancing
             $old=$this->em->getRepository(VehicleBankScheduleVersion::class)->findOneBy(['financing'=>$f,'requestKey'=>$d['requestKey']]);
             if($old){$number=$old->data()['version'];$old=$this->checkedVersion($f,$number);if(!$old->matchesUpdate($d['requestKey'],$d['reason'],$d['reviewedSchedule']))throw new ConflictHttpException('This key identifies a different bank table update.');return $f->data()+['schedule'=>$old->data(),'paymentRecorded'=>false,'newCashMovement'=>'0.00'];}
             $current=$this->latestNumber($f);if($d['expectedVersion']!==$current)throw new ConflictHttpException('The bank schedule changed; reload and review again.');
-            $p=$this->updateProposal($f,$current,$draft,$a);if(!JsonSnapshotEquality::same($p,$d['reviewedSchedule']))throw new ConflictHttpException('The reviewed bank table does not match this financing.');
+            $p=$this->updateProposal($f,$current,$draft,$a,$d['zeroObligationConfirmation']);if(!JsonSnapshotEquality::same($p,$d['reviewedSchedule']))throw new ConflictHttpException('The reviewed bank table does not match this financing.');
             $v=new VehicleBankScheduleVersion($f,$current+1,$user->getId(),$p,$d['reason'],new \DateTimeImmutable('now',new \DateTimeZone('UTC')),$d['requestKey']);$this->em->persist($v);$this->em->flush();$this->checkedVersion($f,$current+1);
             $result=$f->data()+['schedule'=>$v->data(),'paymentRecorded'=>false,'newCashMovement'=>'0.00'];$this->activity->logCreate('VehicleBankScheduleVersion',$v->getId(),$result,$a->bureau);return $result;
         });
@@ -172,5 +175,12 @@ final class WorkspaceVehicleBankFinancing
             $p=$this->closureProposal($f,$a,$d);if(!JsonSnapshotEquality::same($p,$d['reviewedClosure']))throw new ConflictHttpException('Bank closure confirmation changed; review again.');
             $closure=new VehicleBankClosure($f,$user->getId(),$d,new \DateTimeImmutable('now',new \DateTimeZone('UTC')));$this->em->persist($closure);$this->em->flush();$this->repaymentState($f,$v,$a,true);$this->activity->logCreate('VehicleBankClosure',$closure->getId(),$closure->data(),$a->bureau);return $closure->data();
         });
+    }
+
+    private function zeroObligationConfirmation(mixed $input,array $draft): ?array
+    {
+        if($draft['totalScheduledAmount']!=='0.00'){if($input!==null)throw new UnprocessableEntityHttpException('Zero confirmation applies only to an explicit zero-obligation bank table.');return null;}
+        if($draft['inputMode']!=='bank_confirmed_zero'||!is_array($input)||array_diff(array_keys($input),['bankReference','confirmedAt','confirmedZeroObligation'])||($input['confirmedZeroObligation']??null)!==true||!is_string($input['bankReference']??null)||trim($input['bankReference'])===''||mb_strlen($input['bankReference'])>150)throw new UnprocessableEntityHttpException('An explicit zero bank table needs bank reference, actual confirmation time and confirmedZeroObligation=true.');
+        return ['bankReference'=>trim($input['bankReference']),'confirmedAt'=>FinancialActualTime::parse($input['confirmedAt']??null)->format(DATE_ATOM),'confirmedZeroObligation'=>true];
     }
 }

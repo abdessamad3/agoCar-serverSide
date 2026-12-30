@@ -16,7 +16,15 @@ final class VehicleBankScheduleEvidence
         if($version>1){$initial=$this->version($f,1)->snapshot();if(($p['financingId']??null)!==$f->getId()||($p['sourceScheduleVersion']??null)!==$version-1||($p['vehicleRegistration']??null)!==($initial['vehicleRegistration']??null))throw new ConflictHttpException('Bank schedule version attribution requires reconciliation.');}
         if(($p['companyId']??null)!==$f->getCompanyId()||($p['agencyId']??null)!==$f->getAgencyId()||($p['vehicleId']??null)!==$f->getVehicleId()||!is_array($p['installments']??null)||!array_is_list($p['installments']))throw new ConflictHttpException('Bank schedule scope requires reconciliation.');
         $rows=[];foreach($p['installments'] as $i=>$row){if(!is_array($row)||($row['sequence']??null)!==$i+1||!isset($row['dueDate'],$row['amount']))throw new ConflictHttpException('Recorded bank rows require reconciliation.');$rows[]=['dueDate'=>$row['dueDate'],'amount'=>$row['amount']];}
-        try{$draft=$this->schedules->preview(['rows'=>$rows]);}catch(UnprocessableEntityHttpException){throw new ConflictHttpException('Recorded bank rows require reconciliation.');}if(($p['installmentCount']??null)!==$draft['installmentCount']||($p['totalScheduledAmount']??null)!==$draft['totalScheduledAmount']||($p['currency']??null)!=='MAD')throw new ConflictHttpException('Recorded bank totals require reconciliation.');
+        try{
+            if(($p['inputMode']??null)==='bank_confirmed_zero'){
+                $zero=$p['zeroObligationConfirmation']??null;
+                if($version<2||$rows!==[]||!is_int($p['paymentCheckpoint']??null)||$p['paymentCheckpoint']<1||!is_array($zero)||array_diff(array_keys($zero),['bankReference','confirmedAt','confirmedZeroObligation'])||($zero['confirmedZeroObligation']??null)!==true||!is_string($zero['bankReference']??null)||trim($zero['bankReference'])===''||mb_strlen($zero['bankReference'])>150||!is_string($zero['confirmedAt']??null)||FinancialActualTime::parse($zero['confirmedAt'])->format(DATE_ATOM)!==$zero['confirmedAt'])throw new UnprocessableEntityHttpException('The bank zero-obligation evidence is inconsistent.');
+                $last=$this->em->getConnection()->fetchOne('SELECT MAX(paid_at) FROM vehicle_bank_payment WHERE financing_id=? AND sequence_number<=?',[$f->getId(),$p['paymentCheckpoint']]);$count=(int)$this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_payment WHERE financing_id=? AND sequence_number<=?',[$f->getId(),$p['paymentCheckpoint']]);
+                if(!$last||$count!==$p['paymentCheckpoint']||new \DateTimeImmutable($zero['confirmedAt'])<new \DateTimeImmutable($last,new \DateTimeZone('UTC')))throw new UnprocessableEntityHttpException('Recorded zero confirmation must follow its actual payouts.');
+                $draft=$this->schedules->preview(['bankConfirmedZero'=>true]);
+            }else $draft=$this->schedules->preview(['rows'=>$rows]);
+        }catch(UnprocessableEntityHttpException){throw new ConflictHttpException('Recorded bank rows require reconciliation.');}if(($p['installmentCount']??null)!==$draft['installmentCount']||($p['totalScheduledAmount']??null)!==$draft['totalScheduledAmount']||($p['currency']??null)!=='MAD')throw new ConflictHttpException('Recorded bank totals require reconciliation.');
         return $v;
     }
 }

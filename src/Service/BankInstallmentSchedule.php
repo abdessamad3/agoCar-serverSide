@@ -15,7 +15,11 @@ final class BankInstallmentSchedule
     }
     public function preview(array $data): array
     {
-        if(array_diff(array_keys($data),['rows','installmentCount','regularAmount','lastAmount','firstDueDate','frequency']))throw new UnprocessableEntityHttpException('Unsupported bank schedule fields.');
+        if(array_diff(array_keys($data),['rows','installmentCount','regularAmount','lastAmount','firstDueDate','frequency','bankConfirmedZero']))throw new UnprocessableEntityHttpException('Unsupported bank schedule fields.');
+        if(array_key_exists('bankConfirmedZero',$data)){
+            if(count($data)!==1||$data['bankConfirmedZero']!==true)throw new UnprocessableEntityHttpException('A zero bank table must be explicitly identified without invented installments.');
+            return ['inputMode'=>'bank_confirmed_zero','frequency'=>null,'installmentCount'=>0,'installments'=>[],'totalScheduledAmount'=>'0.00','currency'=>'MAD','advisoryOnly'=>true,'scheduleRecorded'=>false,'paymentRecorded'=>false,'newCashMovement'=>'0.00'];
+        }
         $rows=[];$mode='regular';$frequency=null;
         if(array_key_exists('rows',$data)){
             if(count($data)!==1||!is_array($data['rows'])||!array_is_list($data['rows'])||count($data['rows'])<1||count($data['rows'])>self::MAX_ROWS)throw new UnprocessableEntityHttpException('Use 1–600 explicit bank rows without repeating-schedule fields.');

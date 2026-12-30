@@ -517,4 +517,37 @@ final class WorkspaceVehicleFinancingScheduleTest extends ApiTestCase
     {
         $s=$this->scope();$r=$this->fullyPaidBankLoan($s);$d=$this->bankClosurePayload($r['id']);$this->bankUpdateRequest($r['id'],'/closure',$d);$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261230140740.php';$m=new \DoctrineMigrations\Version20261230140740($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$m->down(new \Doctrine\DBAL\Schema\Schema());
     }
+
+    private function zeroBankPayload(int $id,array $extra=[]): array
+    {
+        $d=array_replace(['expectedVersion'=>1,'scheduleInput'=>['bankConfirmedZero'=>true],'zeroObligationConfirmation'=>['bankReference'=>'BANK-ZERO-2026-001','confirmedAt'=>'2026-12-02T13:00:00Z','confirmedZeroObligation'=>true]],$extra);$this->bankUpdateRequest($id,'/schedule-preview',$d);$this->assertResponseIsSuccessful();return $d+['reviewedSchedule'=>$this->body(),'requestKey'=>'bank-zero-table-request-001','reason'=>'Bank confirms no remaining obligation after actual early payout'];
+    }
+    public function testBankZeroRestatementPreservesActualPaidAndRequiresSeparateClosure(): void
+    {
+        $s=$this->scope();$r=$this->recordedBankPayment($s);$id=$r['financingId'];$d=$this->zeroBankPayload($id);$before=[];foreach(['vehicle_bank_payment','financial_account_entry','paiement','depense'] as $t)$before[$t]=$this->db()->fetchOne('SELECT COUNT(*) FROM '.$t);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();$v=$this->body();$this->assertSame(2,$v['schedule']['version']);$this->assertSame([],$v['schedule']['installments']);$this->assertSame('0.00',$v['schedule']['totalScheduledAmount']);$this->assertSame('BANK-ZERO-2026-001',$v['schedule']['zeroObligationConfirmation']['bankReference']);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();$this->assertSame($v,$this->body());
+        $this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id);$this->assertResponseIsSuccessful();$this->assertSame('1000.00',$this->body()['repayment']['totalPaidAmount']);$this->assertSame('0.00',$this->body()['repayment']['outstandingBankObligation']);$this->assertFalse($this->body()['repayment']['financingClosed']);$this->assertFalse($this->body()['repayment']['awaitingBankScheduleUpdate']);
+        $close=$this->bankClosurePayload($id,['expectedScheduleVersion'=>2]);$this->bankUpdateRequest($id,'/closure',$close);$this->assertResponseIsSuccessful();$this->assertTrue($this->body()['financingClosed']);$this->bankUpdateRequest($id,'/early-payments',$r['input']);$this->assertResponseIsSuccessful();$this->assertSame($r['payment'],$this->body());foreach($before as $t=>$n)$this->assertSame($n,$this->db()->fetchOne('SELECT COUNT(*) FROM '.$t));
+    }
+    public function testBankZeroRestatementCannotStartFinancingWithoutActualPaymentOrBankReference(): void
+    {
+        $s=$this->scope();$id=$this->createBankFinancing($s)['id'];$input=['expectedVersion'=>1,'scheduleInput'=>['bankConfirmedZero'=>true]];$this->bankUpdateRequest($id,'/schedule-preview',$input);$this->assertResponseStatusCodeSame(422);$input['zeroObligationConfirmation']=['bankReference'=>'BANK-ZERO','confirmedAt'=>'2026-12-02T13:00:00Z','confirmedZeroObligation'=>true];$this->bankUpdateRequest($id,'/schedule-preview',$input);$this->assertResponseStatusCodeSame(409);
+        $this->httpClient->request('POST','/api/workspaces/vehicle-financing/schedule-preview',server:['CONTENT_TYPE'=>'application/json'],content:json_encode(['vehicleId'=>$s['vehicle']->getId(),'bankConfirmedZero'=>true]));$this->assertResponseIsSuccessful();$review=$this->body();$d=['vehicleId'=>$s['vehicle']->getId(),'bankName'=>'Bank reference','scheduleInput'=>['bankConfirmedZero'=>true],'reviewedSchedule'=>$review,'requestKey'=>'invalid-zero-initial-loan','reason'=>'Cannot replace actual initial financing with zero'];$this->saveFinancing($d);$this->assertResponseStatusCodeSame(422);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_financing'));
+    }
+    public function testBankZeroRestatementRejectsChangedConfirmationOnRetryAndForgedReview(): void
+    {
+        $s=$this->scope();$r=$this->recordedBankPayment($s);$id=$r['financingId'];$d=$this->zeroBankPayload($id);$bad=$d;$bad['reviewedSchedule']['zeroObligationConfirmation']['bankReference']='FORGED';$this->bankUpdateRequest($id,'/schedule',$bad);$this->assertResponseStatusCodeSame(409);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();$bad=$d;$bad['zeroObligationConfirmation']['bankReference']='CHANGED-AFTER-ACCEPTANCE';$this->bankUpdateRequest($id,'/schedule',$bad);$this->assertResponseStatusCodeSame(409);$this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_schedule_version'));
+    }
+    #[DataProvider('invalidBankZeroConfirmations')]
+    public function testBankZeroRestatementRequiresValidActualBankConfirmation(array $confirmation,int $status): void
+    {
+        $s=$this->scope();$r=$this->recordedBankPayment($s);$this->bankUpdateRequest($r['financingId'],'/schedule-preview',['expectedVersion'=>1,'scheduleInput'=>['bankConfirmedZero'=>true],'zeroObligationConfirmation'=>$confirmation]);$this->assertResponseStatusCodeSame($status);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_schedule_version'));
+    }
+    public static function invalidBankZeroConfirmations(): iterable
+    {
+        yield [['bankReference'=>'','confirmedAt'=>'2026-12-02T13:00:00Z','confirmedZeroObligation'=>true],422];yield [['bankReference'=>'BANK','confirmedAt'=>'2099-01-01T00:00:00Z','confirmedZeroObligation'=>true],422];yield [['bankReference'=>'BANK','confirmedAt'=>'2026-12-02T13:00:00Z','confirmedZeroObligation'=>false],422];yield [['bankReference'=>'BANK','confirmedAt'=>'2026-11-01T00:00:00Z','confirmedZeroObligation'=>true],409];
+    }
+    public function testBankZeroRestatementCorruptConfirmationCannotBeDisplayedAsSettled(): void
+    {
+        $s=$this->scope();$r=$this->recordedBankPayment($s);$id=$r['financingId'];$d=$this->zeroBankPayload($id);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();$v=$this->body()['schedule']['id'];$p=json_decode($this->db()->fetchOne('SELECT snapshot FROM vehicle_bank_schedule_version WHERE id=?',[$v]),true);$p['zeroObligationConfirmation']['bankReference']='';$this->db()->update('vehicle_bank_schedule_version',['snapshot'=>json_encode($p)],['id'=>$v]);$this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id);$this->assertResponseStatusCodeSame(409);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseStatusCodeSame(409);
+    }
 }
