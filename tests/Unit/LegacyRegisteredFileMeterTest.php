@@ -21,4 +21,10 @@ final class LegacyRegisteredFileMeterTest extends TestCase
     {
         unlink($this->root.'/uploads/logos/logo.png');rmdir($this->root.'/uploads/logos');$m=new LegacyRegisteredFileMeter($this->root);$this->assertTrue($m->configured('legacy_company_logos'));$this->assertSame('missing',$m->inspect('legacy_company_logos','logo.png')['status']);$this->assertDirectoryDoesNotExist($this->root.'/uploads/logos');
     }
+    public function testAmbiguousComplianceBasenameCannotGuessWhichHistoricalDirectoryOwnsIt(): void
+    {
+        mkdir($this->root.'/uploads/compliance');mkdir($this->root.'/uploads/insurance');file_put_contents($this->root.'/uploads/compliance/same.pdf','first');file_put_contents($this->root.'/uploads/insurance/same.pdf','second');
+        $m=new LegacyRegisteredFileMeter($this->root);$this->assertSame('unsafe',$m->inspect('legacy_insurance_documents','same.pdf')['status']);$this->assertSame(5,$m->inspect('legacy_insurance_documents','/uploads/compliance/same.pdf')['bytes']);$this->assertSame(6,$m->inspect('legacy_insurance_documents','/uploads/insurance/same.pdf')['bytes']);
+    }
+
 }

@@ -92,4 +92,31 @@ final class CompanyFileUsageTest extends ApiTestCase
         $this->assertSame(4*strlen(self::PDF)+strlen('archived-image'),$r['totals']['usedBytes']);$this->assertSame(2,$r['totals']['archivedReferenceCount']);$this->assertSame(1,$r['totals']['unsafeReferences']);$this->assertFalse($r['completeForRegisteredScope']);
     }
 
+    public function testLegacyExpenseAndComplianceReferencesDeduplicateAndRetainArchiveBytes(): void
+    {
+        $s=$this->scope();$expense=$this->em->find(\App\Entity\Depense::class,(int)$this->db()->fetchOne('SELECT id FROM depense ORDER BY id LIMIT 1'));
+        $expense->setJustificatifName($this->legacyFile('depense-documents','old-invoice'));
+        $receipt=(new \App\Entity\PaiementDepense())->setCreeAu(new \DateTimeImmutable())->setDepense($expense)->setMontant('10.00')->setDatePaiement(new \DateTimeImmutable())->setCreePar($s['owner'])->setFilePath('/uploads/payment-receipts/'.$this->legacyFile('payment-receipts','old-receipt'));$this->em->persist($receipt);
+        $path='/uploads/compliance/'.$this->legacyFile('compliance','shared-compliance');
+        $insurance=(new \App\Entity\Assurance())->setCreeAu(new \DateTimeImmutable())->setDepense($expense)->setCompagnie('Private insurer')->setFilePath($path)->setArchivedAt(new \DateTimeImmutable());$this->em->persist($insurance);
+        $vignette=(new \App\Entity\Vignette())->setCreeAu(new \DateTimeImmutable())->setDepense($expense)->setAnnee(2026)->setFilePath($path);$this->em->persist($vignette);$this->em->flush();
+        $r=$this->report();$this->assertSame(9,$r['totals']['referenceCount']);$this->assertSame(7,$r['totals']['uniqueFiles']);
+        $this->assertSame(4*strlen(self::PDF)+strlen('old-invoiceold-receiptshared-compliance'),$r['totals']['usedBytes']);$this->assertSame(2,$r['totals']['archivedReferenceCount']);$this->assertTrue($r['completeForRegisteredScope']);
+        $this->assertStringNotContainsString('Private insurer',json_encode($r));$this->assertStringNotContainsString($path,json_encode($r));
+    }
+    public function testForeignLegacyExpenseFilesAreExcludedAndUnsafeReceiptIsFlagged(): void
+    {
+        $s=$this->scope();$expense=$this->em->find(\App\Entity\Depense::class,(int)$this->db()->fetchOne('SELECT id FROM depense ORDER BY id LIMIT 1'));
+        $receipt=(new \App\Entity\PaiementDepense())->setCreeAu(new \DateTimeImmutable())->setDepense($expense)->setMontant('10.00')->setDatePaiement(new \DateTimeImmutable())->setCreePar($s['owner'])->setFilePath('/uploads/payment-receipts/../../outside');$this->em->persist($receipt);
+        $foreign=(new \App\Entity\Depense())->setBureau($s['foreign'])->setMontant('10.00')->setMontantPaye('0.00')->setTypeDepense('assurance')->setStatut(\App\Enum\StatusEnum::IMPAYE)->setDateDebut(new \DateTimeImmutable())->setCreePar($s['owner'])->setCreeAu(new \DateTimeImmutable())->setJustificatifName($this->legacyFile('depense-documents','foreign-invoice'));$this->em->persist($foreign);$this->em->flush();
+        $r=$this->report();$this->assertSame(6,$r['totals']['referenceCount']);$this->assertSame(4*strlen(self::PDF),$r['totals']['usedBytes']);$this->assertSame(1,$r['totals']['unsafeReferences']);$this->assertFalse($r['completeForRegisteredScope']);
+    }
+    public function testBothHistoricalComplianceUploadPrefixesAreMeasured(): void
+    {
+        $s=$this->scope();$expense=$this->em->find(\App\Entity\Depense::class,(int)$this->db()->fetchOne('SELECT id FROM depense ORDER BY id LIMIT 1'));
+        $insurance=(new \App\Entity\Assurance())->setCreeAu(new \DateTimeImmutable())->setDepense($expense)->setFilePath('/uploads/insurance/'.$this->legacyFile('insurance','insurance-bytes'));$this->em->persist($insurance);
+        $vignette=(new \App\Entity\Vignette())->setCreeAu(new \DateTimeImmutable())->setDepense($expense)->setAnnee(2026)->setFilePath('/uploads/vignette/'.$this->legacyFile('vignette','vignette-bytes'));$this->em->persist($vignette);$this->em->flush();
+        $r=$this->report();$this->assertSame(4*strlen(self::PDF)+strlen('insurance-bytesvignette-bytes'),$r['totals']['usedBytes']);$this->assertTrue($r['completeForRegisteredScope']);
+    }
+
 }

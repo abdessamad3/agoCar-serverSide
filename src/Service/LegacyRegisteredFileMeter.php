@@ -6,7 +6,11 @@ namespace App\Service;
 /** Metadata-only inventory of fixed legacy upload categories; never serves public bytes. */
 final class LegacyRegisteredFileMeter
 {
-    private const DIRECTORIES = ['legacy_vehicle_images' => 'cars', 'legacy_vehicle_gallery' => 'cars', 'legacy_company_logos' => 'logos'];
+    private const DIRECTORIES = [
+        'legacy_vehicle_images' => ['cars'], 'legacy_vehicle_gallery' => ['cars'], 'legacy_company_logos' => ['logos'],
+        'legacy_expense_documents' => ['depense-documents'], 'legacy_expense_receipts' => ['payment-receipts'],
+        'legacy_insurance_documents' => ['compliance', 'insurance'], 'legacy_vignette_documents' => ['compliance', 'vignette'],
+    ];
     private ?array $root = null;
     public function __construct(private string $publicDirectory) {}
     public function reset(): void { $this->root = null; }
@@ -25,15 +29,25 @@ final class LegacyRegisteredFileMeter
         if (!$this->supports($category) || !$this->root()['safe']) return false;
         $root = $this->root()['path'];
         if ($root === null) return true;
-        $dir = $root.'/'.self::DIRECTORIES[$category];
-        return !is_link($dir) && (!file_exists($dir) || is_dir($dir));
+        foreach (self::DIRECTORIES[$category] as $directory) {
+            $dir = $root.'/'.$directory;
+            if (is_link($dir) || (file_exists($dir) && !is_dir($dir))) return false;
+        }
+        return true;
     }
     public function inspect(string $category, mixed $name): array
     {
         if (!$this->configured($category)) return ['status' => 'configuration'];
-        $directory = self::DIRECTORIES[$category]; $prefix = '/uploads/'.$directory.'/';
         if (!is_string($name)) return ['status' => 'unsafe'];
-        if (str_starts_with($name, $prefix)) $name = substr($name, strlen($prefix));
+        $directory = null;
+        foreach (self::DIRECTORIES[$category] as $allowed) {
+            $prefix = '/uploads/'.$allowed.'/';
+            if (str_starts_with($name, $prefix)) { $directory = $allowed; $name = substr($name, strlen($prefix)); break; }
+        }
+        if ($directory === null) {
+            if (count(self::DIRECTORIES[$category]) !== 1) return ['status' => 'unsafe'];
+            $directory = self::DIRECTORIES[$category][0];
+        }
         if (!preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]{0,254}\z/', $name)) return ['status' => 'unsafe'];
         $root = $this->root()['path']; if ($root === null) return ['status' => 'missing'];
         $dir = $root.'/'.$directory; if (!is_dir($dir)) return ['status' => 'missing'];
