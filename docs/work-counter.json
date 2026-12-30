@@ -192,6 +192,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "2.95",
+      "title": "معاينة التسديد المبكر بالصلاحية والحساب والرصيد",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T13:53:20+00:00",
+      "commit": "53fb24b6f0881f48c2c1be03a1ceed1d31f52887",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-early-payment-preview-final.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-early-payment-preview-final.exit",
+          "tests": 22,
+          "assertions": 106,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
