@@ -1,5 +1,10 @@
 # Backend verification cadence — user instruction
 
+LATEST USER OVERRIDE after 2.78: complete the current fix with its tests, then
+stop to discuss plans. Current fix is complete (5 / 137, exit 0; schema/lint pass).
+No next fix or test run is authorized by the older continuous-work instruction.
+Work batch paused at 7/20; no full-test restart or baseline/counter reset.
+
 Live override: the user cancelled the full regression after 2.71 and later
 explicitly authorized focused financial work (2.72–2.75). Do not restart full
 testing without a new explicit request; the historical cadence below does not

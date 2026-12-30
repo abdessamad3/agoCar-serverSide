@@ -26,3 +26,6 @@ exits/JUnit: /workspace/phase-2-logs/credit-fee-review-history*. No schema/front
 canonical V3/default permission edit. Creation/consent regression cases also pass.
 Actual financial execution remains pending. Work batch 7/20; keep going on success.
 Full regression remains stopped; old full baseline is unchanged.
+
+Latest user instruction: stop after this current fix and its checks to discuss
+plans. Completed and verified; work paused at 7/20. No next feature started.

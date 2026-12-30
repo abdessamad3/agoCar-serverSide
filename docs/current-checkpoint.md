@@ -1,5 +1,11 @@
 # Current checkpoint — read this before the long history
 
+- USER PAUSE: finish current increment 2.78 and its checks, then stop for a
+  planning discussion. That increment is complete and verified. Do not start
+  another fix, migration, execution workflow or test run until newly requested.
+  This latest instruction overrides continuous work until 20. Work batch is
+  paused at 7/20; full regression is separately cancelled and incomplete.
+
 - Backend: /workspace/agoCar-serverSide, branch codex/phase-2-company-access.
 - Current increment: 2.78; authorized backup/backend-2.78 (verify remote SHA).
 - Newest behavior: paginated immutable allocation-review history/detail with
