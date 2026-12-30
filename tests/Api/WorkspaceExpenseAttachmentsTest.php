@@ -88,6 +88,7 @@ final class WorkspaceExpenseAttachmentsTest extends ApiTestCase
     public function testAuditFailureRemovesUncommittedFileAndAttachmentRow(): void
     {
         $s=$this->scope();$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $e):void{foreach($e->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $x)if($x instanceof ActivityLog&&$x->getEntityType()==='ExpenseAttachment')throw new \RuntimeException('Attachment audit unavailable');}});$r=Request::create('/attachments','POST',['requestKey'=>'failed-file-upload','reason'=>'Supplier invoice'],files:['file'=>$this->file()],server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()]);try{self::getContainer()->get(\App\Service\WorkspaceExpenseAttachments::class)->upload($user,$r,$s['id']);$this->fail('Audit ignored');}catch(\RuntimeException $e){$this->assertSame('Attachment audit unavailable',$e->getMessage());}$this->assertSame([],$this->files());$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM expense_attachment'));$this->assertSame('800.00',$this->db()->fetchOne('SELECT montant FROM depense WHERE id=?',[$s['id']]));
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));
     }
     public function testBankFeeExpenseCanKeepActualSupportingDocumentWithoutNewCost(): void
     {
@@ -131,4 +132,10 @@ final class WorkspaceExpenseAttachmentsTest extends ApiTestCase
     {
         $s=$this->scope();$content=self::PDF.str_repeat('x',11*1048576);$this->upload($s,[],$this->file($content,'large-invoice.pdf'));$this->assertResponseIsSuccessful();$this->assertSame(strlen($content),$this->body()['size']);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM expense_attachment'));$this->assertCount(1,$this->files());
     }
+    public function testNewExpenseFileRegistryDoesNotDuplicateOnExactUploadRetry(): void
+    {
+        $s=$this->scope();$this->upload($s);$this->assertResponseIsSuccessful();$this->upload($s);$this->assertResponseIsSuccessful();
+        $rows=$this->db()->fetchAllAssociative('SELECT company_id,bureau_id,category,byte_size,digest FROM stored_private_file');$this->assertCount(1,$rows);$r=$rows[0];$this->assertSame($s['company']->getId(),(int)$r['company_id']);$this->assertSame($s['agency']->getId(),(int)$r['bureau_id']);$this->assertSame('expense_attachments',$r['category']);$this->assertSame(strlen(self::PDF),(int)$r['byte_size']);$this->assertSame(hash('sha256',self::PDF),$r['digest']);
+    }
+
 }

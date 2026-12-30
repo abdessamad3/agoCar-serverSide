@@ -68,6 +68,7 @@ final class WorkspaceVehicleBankDocumentsTest extends ApiTestCase
     {
         $s=$this->scope();$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $e):void{foreach($e->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $x)if($x instanceof ActivityLog&&$x->getEntityType()==='VehicleBankDocument')throw new \RuntimeException('Bank document audit unavailable');}});$request=Request::create('/bank-upload','POST',['requestKey'=>'bank-upload-rollback','reason'=>'Bank file'],[],['file'=>$this->file()],['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()]);
         try{self::getContainer()->get(\App\Service\WorkspaceVehicleBankDocuments::class)->upload($user,$request,$s['financing']['id']);$this->fail('Audit failure ignored');}catch(\RuntimeException $e){$this->assertSame('Bank document audit unavailable',$e->getMessage());}$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_document'));$this->assertSame([],$this->files());
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));
     }
     #[DataProvider('invalidBankFiles')]
     public function testBankDocumentRejectsInvalidMimeEmptyAndOversizedFiles(string $kind,int $status): void
@@ -103,4 +104,10 @@ final class WorkspaceVehicleBankDocumentsTest extends ApiTestCase
     {
         $s=$this->scope();$this->upload($s);$this->assertResponseIsSuccessful();$doc=$this->body();$this->em=self::getContainer()->get('doctrine')->getManager();$foreign=$this->em->find(\App\Entity\Bureau::class,$s['foreign']->getId());$admin=$this->makeUser('bank-upload-limit-platform@test.local',['ROLE_PLATFORM_ADMIN'],$foreign);$this->em->flush();$this->authenticate($this->token($admin));$this->httpClient->request('PUT','/api/platform/companies/'.$s['company']->getId().'/upload-limits',server:['CONTENT_TYPE'=>'application/json'],content:json_encode(['expectedVersion'=>0,'maxImageBytes'=>null,'maxPdfBytes'=>strlen(self::PDF)-1,'reason'=>'Company-specific lower upload maximum']));$this->assertResponseIsSuccessful();$this->authenticate($this->token($s['user']));$this->httpClient->request('GET',$doc['url']);$this->assertResponseIsSuccessful();$this->upload($s);$this->assertResponseIsSuccessful();$this->assertSame($doc,$this->body());$this->upload($s,['requestKey'=>'new-file-after-lower-limit']);$this->assertResponseStatusCodeSame(413);$this->assertCount(1,$this->files());$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_document'));
     }
+    public function testNewBankFileRegistryRecordsOriginalCompanyAgencyAndDeduplicatesRetry(): void
+    {
+        $s=$this->scope();$this->upload($s);$this->assertResponseIsSuccessful();$this->upload($s);$this->assertResponseIsSuccessful();
+        $rows=$this->db()->fetchAllAssociative('SELECT company_id,bureau_id,category,byte_size,digest FROM stored_private_file');$this->assertCount(1,$rows);$r=$rows[0];$this->assertSame($s['company']->getId(),(int)$r['company_id']);$this->assertSame($s['agency']->getId(),(int)$r['bureau_id']);$this->assertSame('bank_documents',$r['category']);$this->assertSame(strlen(self::PDF),(int)$r['byte_size']);$this->assertSame(hash('sha256',self::PDF),$r['digest']);
+    }
+
 }

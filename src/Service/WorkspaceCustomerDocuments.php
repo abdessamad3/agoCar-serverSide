@@ -26,7 +26,7 @@ final class WorkspaceCustomerDocuments
     private const MIMES = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'application/pdf' => 'pdf'];
     public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context,
         private WorkspaceAccessResolver $resolver, private PrivateCustomerDocumentStorage $storage,
-        private ActivityLogService $activity, private UploadLimits $limits) {}
+        private ActivityLogService $activity, private UploadLimits $limits, private StoredPrivateFileRegistry $files) {}
 
     public static function metadata(ClientDocument $doc): array
     {
@@ -71,6 +71,7 @@ final class WorkspaceCustomerDocuments
                 $this->recheck($user, $access, $client, 'customer.document_upload');
                 $this->limits->assertAllowed($access->membership->getCompany(), $file->getMimeType(), $file->getSize());
                 $name = $this->storage->put($file, $extension);
+                $this->files->record($access->membership->getCompany(), $access->bureau, 'customer_documents', $name, $user->getId());
                 if ($type !== 'autre') {
                     foreach ($this->em->getRepository(ClientDocument::class)->findBy(['client' => $client, 'documentType' => $type]) as $old) {
                         $old->setDeletedAt(new \DateTimeImmutable());

@@ -200,6 +200,7 @@ final class WorkspaceCustomerDocumentsTest extends ApiTestCase
         $this->assertNull($this->db()->fetchOne('SELECT deleted_at FROM client_document WHERE id = ?', [$old->getId()]));
         $this->assertSame(1, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM client_document'));
         $this->assertCount(1, glob($this->directory().'/*')); $this->assertFileExists($this->directory().'/'.$old->getDocumentName());
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));
     }
 
     public function testMissingTraversalAndSymlinkTargetsNeverDownload(): void
@@ -263,4 +264,12 @@ final class WorkspaceCustomerDocumentsTest extends ApiTestCase
     {
         $s=$this->scope();$content="%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n".str_repeat('x',11*1048576);$this->upload($s['client']->getId(),'cin',$this->file($content,'large-identity-document.pdf'));$this->assertResponseIsSuccessful();$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM client_document'));$this->assertCount(1,glob($this->directory().'/*'));
     }
+    public function testNewPrivateFilesRetainImmutableByteEvidenceAfterCardReplacementAndArchive(): void
+    {
+        $s=$this->scope(['manager']);$id=$s['client']->getId();$this->upload($id,'cin');$this->assertResponseIsSuccessful();$this->upload($id,'cin');$this->assertResponseIsSuccessful();$doc=$this->body();
+        $rows=$this->db()->fetchAllAssociative('SELECT company_id,bureau_id,category,byte_size,digest FROM stored_private_file ORDER BY id');$this->assertCount(2,$rows);
+        foreach($rows as $r){$this->assertSame($s['company']->getId(),(int)$r['company_id']);$this->assertSame($s['agency']->getId(),(int)$r['bureau_id']);$this->assertSame('customer_documents',$r['category']);$this->assertSame(strlen(self::PDF),(int)$r['byte_size']);$this->assertSame(hash('sha256',self::PDF),$r['digest']);}
+        $this->httpClient->request('DELETE','/api/client/'.$id.'/documents/'.$doc['id']);$this->assertResponseIsSuccessful();$this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));
+    }
+
 }

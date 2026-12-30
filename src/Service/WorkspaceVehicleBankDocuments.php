@@ -12,7 +12,7 @@ use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,BadRequest
 final class WorkspaceVehicleBankDocuments
 {
     private const MIMES=['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp','application/pdf'=>'pdf'];
-    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private PrivateBankDocumentStorage $storage,private ActivityLogService $activity,private UploadLimits $limits){}
+    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private PrivateBankDocumentStorage $storage,private ActivityLogService $activity,private UploadLimits $limits,private StoredPrivateFileRegistry $files){}
     private function authorize(WorkspaceAccess $a,bool $write): void
     {
         if(!$a->allows('vehicle.view')||!$a->allows($write?'financing.document_upload':'financing.document_view'))throw new AccessDeniedHttpException('Explicit scoped bank document authority is required.');
@@ -60,7 +60,7 @@ final class WorkspaceVehicleBankDocuments
         try{return $this->em->wrapInTransaction(function()use($user,$a,$company,$agency,$id,$d,$file,$extension,&$name):array{
             $this->em->refresh($user,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->bureau,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->membership,LockMode::PESSIMISTIC_WRITE);$assignment=$this->em->getRepository(AgencyMembership::class)->findOneBy(['membership'=>$a->membership,'bureau'=>$a->bureau]);if($assignment)$this->em->refresh($assignment,LockMode::PESSIMISTIC_WRITE);$a=$this->resolver->resolve($user,$company,$agency);$this->authorize($a,true);$f=$this->source($a,$id,true);$target=$this->target($f,$d['targetType'],$d['targetId']);
             $doc=$this->em->getRepository(VehicleBankDocument::class)->findOneBy(['companyId'=>$company,'bureauId'=>$agency,'requestKey'=>$d['requestKey']]);if($doc){if(!$doc->matches($id,$d))throw new ConflictHttpException('This key identifies another bank document.');$this->storage->response($this->document($a,$f,$doc->getId()));return $doc->data();}
-            $this->limits->assertAllowed($a->membership->getCompany(),$d['mime'],$d['size']);$name=$this->storage->put($file,$extension);$doc=new VehicleBankDocument($f,$target,$user->getId(),$d,$name);$this->em->persist($doc);$this->em->flush();$this->activity->logCreate('VehicleBankDocument',$doc->getId(),$doc->data(),$a->bureau);return $doc->data();
+            $this->limits->assertAllowed($a->membership->getCompany(),$d['mime'],$d['size']);$name=$this->storage->put($file,$extension);$this->files->record($a->membership->getCompany(),$a->bureau,'bank_documents',$name,$user->getId(),$d);$doc=new VehicleBankDocument($f,$target,$user->getId(),$d,$name);$this->em->persist($doc);$this->em->flush();$this->activity->logCreate('VehicleBankDocument',$doc->getId(),$doc->data(),$a->bureau);return $doc->data();
         });}catch(\Throwable $e){if($name!==null)$this->storage->discard($name);throw $e;}
     }
 }

@@ -12,7 +12,7 @@ use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,BadRequest
 final class WorkspaceExpenseAttachments
 {
     private const MIMES=['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp','application/pdf'=>'pdf'];
-    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private PrivateExpenseAttachmentStorage $storage,private ActivityLogService $activity,private UploadLimits $limits){}
+    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private PrivateExpenseAttachmentStorage $storage,private ActivityLogService $activity,private UploadLimits $limits,private StoredPrivateFileRegistry $files){}
     private function authorize(WorkspaceAccess $a,bool $write): void
     {
         if(!$a->allows('report.financial_view')||!$a->allows($write?'expense.attachment_upload':'expense.attachment_view'))throw new AccessDeniedHttpException('Expense attachment permission is required.');
@@ -57,7 +57,7 @@ final class WorkspaceExpenseAttachments
             $doc=$this->em->getRepository(ExpenseAttachment::class)->createQueryBuilder('d')->where('d.bureauId=:agency AND d.requestKey=:key')->setParameter('agency',$current->bureau->getId())->setParameter('key',$d['requestKey'])->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
             if($doc){$this->em->refresh($doc,LockMode::PESSIMISTIC_WRITE);if($doc->data()['companyId']!==$current->membership->getCompany()->getId()||!$doc->matches($id,$d))throw new ConflictHttpException('This key identifies another attachment.');return $doc->data();}
             if($expense->getDeletedAt()!==null)throw new ConflictHttpException('Archived expenses cannot receive new attachments.');
-            $this->limits->assertAllowed($current->membership->getCompany(),$d['mime'],$d['size']);$name=$this->storage->put($file,$extension);$doc=new ExpenseAttachment($expense,$current->membership->getCompany()->getId(),$user->getId(),$d,$name);$this->em->persist($doc);$this->em->flush();$this->activity->logCreate('ExpenseAttachment',$doc->getId(),$doc->data(),$current->bureau);return $doc->data();
+            $this->limits->assertAllowed($current->membership->getCompany(),$d['mime'],$d['size']);$name=$this->storage->put($file,$extension);$this->files->record($current->membership->getCompany(),$current->bureau,'expense_attachments',$name,$user->getId(),$d);$doc=new ExpenseAttachment($expense,$current->membership->getCompany()->getId(),$user->getId(),$d,$name);$this->em->persist($doc);$this->em->flush();$this->activity->logCreate('ExpenseAttachment',$doc->getId(),$doc->data(),$current->bureau);return $doc->data();
         });}catch(\Throwable $e){if($name!==null)$this->storage->discard($name);throw $e;}
     }
 }
