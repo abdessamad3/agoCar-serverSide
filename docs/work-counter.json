@@ -264,6 +264,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "2.99",
+      "title": "تأكيد البنك للباقي صفر مع حفظ التسديد الحقيقي بلا خصم جديد",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T14:17:36+00:00",
+      "commit": "651e4d931f046b764896f90a7b539d0535e1389d",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-zero-restatement-final.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-zero-restatement-final.exit",
+          "tests": 20,
+          "assertions": 175,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
