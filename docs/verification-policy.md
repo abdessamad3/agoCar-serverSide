@@ -108,3 +108,5 @@ regression remains cancelled and the previous full baseline stays 2.45.
 
 2.77 passed focused checks; continuous work batch 6/20. No successful-check pause
 or full-regression restart. New schema was checked on the dedicated test DB only.
+
+2.78 passed focused checks; work batch 7/20, continue on success. No full run.
