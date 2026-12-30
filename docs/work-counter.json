@@ -390,6 +390,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.05",
+      "title": "حساب مساحة الملفات الخاصة المسجلة لكل شركة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T18:46:17+00:00",
+      "commit": "22a8217d27492cb20c86afe3cdb0291257c16b48",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/company-file-usage-final.xml",
+          "exitFile": "/workspace/phase-2-logs/company-file-usage-final.exit",
+          "tests": 16,
+          "assertions": 63,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
