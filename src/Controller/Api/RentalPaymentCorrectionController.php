@@ -11,6 +11,8 @@ use Symfony\Component\Routing\Attribute\Route;
 final class RentalPaymentCorrectionController extends AbstractController
 {
     private function response(array $data): JsonResponse {$r=$this->json($data);$r->headers->set('Cache-Control','private, no-store');return $r;}
+    #[Route('/excess-preview',methods:['POST'])]
+    public function excessPreview(int $id,int $receiptId,Request $request,WorkspaceRentalPaymentCorrections $service): JsonResponse {return $this->response($service->excessPreview($this->getUser(),$request,$id,$receiptId));}
     #[Route('',methods:['POST'])]
     public function record(int $id,int $receiptId,Request $request,WorkspaceRentalPaymentCorrections $service): JsonResponse {return $this->response($service->record($this->getUser(),$request,$id,$receiptId));}
     #[Route('',methods:['GET'])]

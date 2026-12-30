@@ -24,7 +24,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
         \App\Controller\Api\FinancialAccountStateController::class => ['archive', 'reactivate'],
         \App\Controller\Api\FinancialOpeningCorrectionController::class => ['record'],
         \App\Controller\Api\ExpenseVatController::class => ['record', 'platformUpdate'],
-        \App\Controller\Api\RentalPaymentCorrectionController::class => ['record'],
+        \App\Controller\Api\RentalPaymentCorrectionController::class => ['record', 'excessPreview'],
         \App\Controller\Api\RentalPaymentVoidController::class => ['record'],
         \App\Controller\Api\CustomerCreditRefundController::class => ['record','printReceipt'],
         \App\Controller\Api\CustomerCreditUseController::class => ['record'],

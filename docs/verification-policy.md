@@ -147,3 +147,7 @@ without a repaired-failure pause. Full regression remains cancelled, baseline 2.
 
 2.82: 13 tests / 403 assertions passed, exit 0, zero errors/failures/skips; schema/lint passed.
 Continue approved work; no full run, baseline reset or twenty-change pause.
+
+2.83: 12 tests / 269 assertions passed, exit 0, zero errors/failures/skips; schema/lint pass.
+Approved-cash test fixture corrected to owner authority, target-vehicle transfer
+checks strengthened. Continue approved work, no full restart or new baseline.
