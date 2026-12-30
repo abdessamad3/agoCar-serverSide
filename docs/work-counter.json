@@ -480,6 +480,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.10",
+      "title": "حساب صور السيارات القديمة والغاليري ولوغو الشركة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T19:03:31+00:00",
+      "commit": "bd360dfa3694f1f741f2c403fe13a870e9c75ac7",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/legacy-vehicle-file-usage.xml",
+          "exitFile": "/workspace/phase-2-logs/legacy-vehicle-file-usage.exit",
+          "tests": 16,
+          "assertions": 79,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
