@@ -87,6 +87,6 @@ final class WorkspaceRentalPayments
             ->setParameter('r',$r)->setParameter('company',$a->membership->getCompany()->getId())->setParameter('agency',$a->bureau->getId());
         $total=(int)(clone $q)->select('COUNT(p.id)')->getQuery()->getSingleScalarResult();$page=max(1,$request->query->getInt('page',1));$limit=min(100,max(1,$request->query->getInt('limit',20)));
         $rows=$q->orderBy('p.id','DESC')->setFirstResult(($page-1)*$limit)->setMaxResults($limit)->getQuery()->getResult();
-        return ['data'=>array_map(fn(RentalPaymentReceipt $p)=>$p->data()+['effectiveAmount'=>$history['effectiveReceiptAmounts'][$p->getId()],'correctedAmount'=>$history['correctedReceiptAmounts'][$p->getId()]],$rows),'requestVersion'=>$r->getWorkspaceDraftVersion(),'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]];});
+        return ['data'=>array_map(fn(RentalPaymentReceipt $p)=>array_replace($p->data(),isset($history['excessVoids'][$p->getId()])?['originalPaymentStatus'=>'payee','paymentStatus'=>'annulee','void'=>$history['excessVoids'][$p->getId()]]:[])+['effectiveAmount'=>$history['effectiveReceiptAmounts'][$p->getId()],'correctedAmount'=>$history['correctedReceiptAmounts'][$p->getId()]],$rows),'requestVersion'=>$r->getWorkspaceDraftVersion(),'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]];});
     }
 }

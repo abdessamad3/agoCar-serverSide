@@ -13,10 +13,10 @@ use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,BadRequest
 final class WorkspaceRentalPaymentCorrections
 {
     public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private WorkspaceRentalPaymentHistory $history,private FinancialAccountLedger $ledger,private WorkspaceAcceptedPrices $prices,private WorkspaceHistoricalPaymentSource $sources,private ActivityLogService $activity,private CashSettlementHistory $cashSettlements,private WorkspaceCustomerCreditHistory $credits) {}
-    private function authorize(WorkspaceAccess $a,bool $write): void
+    private function authorize(WorkspaceAccess $a,bool $write,string $writePermission='payment.correct'): void
     {
         foreach(['rental.view','customer.view','vehicle.view','pricing.view'] as $p)if(!$a->allows($p))throw new AccessDeniedHttpException('Payment correction context permission is required.');
-        if($write?!$a->allows('payment.correct'):(!$a->allows('payment.correct')&&!$a->allows('report.financial_view')&&!$a->allows('payment.record')))throw new AccessDeniedHttpException('Payment correction permission is required.');
+        if($write?!$a->allows($writePermission):(!$a->allows('payment.correct')&&!$a->allows('report.financial_view')&&!$a->allows('payment.record')))throw new AccessDeniedHttpException('Payment correction permission is required.');
     }
     private function source(WorkspaceAccess $a,int $id,int $receiptId,bool $lock): array
     {
@@ -28,18 +28,18 @@ final class WorkspaceRentalPaymentCorrections
         try{$d=json_decode($request->getContent(),true,512,JSON_THROW_ON_ERROR);}catch(\JsonException){throw new BadRequestHttpException('Invalid JSON.');}if(!is_array($d)||!str_starts_with(ltrim($request->getContent()),'{'))throw new BadRequestHttpException('A JSON object is required.');if(array_diff(array_keys($d),['expectedVersion','requestKey','reason','correctedAmount']))throw new UnprocessableEntityHttpException('Unsupported correction fields.');if(!array_key_exists('expectedVersion',$d))throw new HttpException(428,'Current rental version is required.');if(!is_int($d['expectedVersion'])||$d['expectedVersion']<1)throw new UnprocessableEntityHttpException('Positive rental version is required.');if(!is_string($d['requestKey']??null)||!preg_match('/\A[A-Za-z0-9_-]{8,80}\z/',$d['requestKey']))throw new UnprocessableEntityHttpException('Use an 8–80 character request key.');if(!is_string($d['reason']??null)||trim($d['reason'])===''||mb_strlen($d['reason'])>1000)throw new UnprocessableEntityHttpException('A correction reason is required.');$d['reason']=trim($d['reason']);$amount=WorkspacePricingMoney::cents($d['correctedAmount']??null,false);if($amount<=0)throw new UnprocessableEntityHttpException('Use the separately authorized void operation for a zero amount.');$d['correctedAmount']=WorkspacePricingMoney::format($amount);return $d;
     }
     /** Review original excess-backed receipts without retracting credit or posting money. */
-    public function excessPreview(Utilisateur $user,Request $request,int $id,int $receiptId): array
+    public function excessPreview(Utilisateur $user,Request $request,int $id,int $receiptId,bool $void=false): array
     {
-        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,true);
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,true,$void?'payment.cancel':'payment.correct');
         if(!$a->allows('report.financial_view'))throw new AccessDeniedHttpException('Financial viewing is required to review credit and account effects.');
         try{$d=json_decode($request->getContent(),true,512,JSON_THROW_ON_ERROR);}catch(\JsonException){throw new BadRequestHttpException('Invalid JSON.');}
         if(!is_array($d)||!str_starts_with(ltrim($request->getContent()),'{')||array_diff(array_keys($d),['expectedVersion','expectedCreditVersion','correctedAmount']))throw new UnprocessableEntityHttpException('Use only current rental/credit versions and the corrected actual amount.');
         foreach(['expectedVersion','expectedCreditVersion'] as $key){if(!array_key_exists($key,$d))throw new HttpException(428,'Current rental and credit versions are required.');if(!is_int($d[$key])||$d[$key]<1)throw new UnprocessableEntityHttpException('Positive rental and credit versions are required.');}
-        $new=WorkspacePricingMoney::cents($d['correctedAmount']??null,false);if($new<=0)throw new UnprocessableEntityHttpException('A zero amount needs its separate void review.');
-        return $this->em->getConnection()->transactional(function($db)use($user,$a,$d,$id,$receiptId,$new):array{
+        $new=WorkspacePricingMoney::cents($d['correctedAmount']??($void?'0.00':null),false);if(($void&&$new!==0)||(!$void&&$new<=0))throw new UnprocessableEntityHttpException('Use the separate zero-amount void review for an erroneous receipt.');
+        return $this->em->getConnection()->transactional(function($db)use($user,$a,$d,$id,$receiptId,$new,$void):array{
             $this->em->refresh($user,LockMode::PESSIMISTIC_WRITE);$this->resolver->lockSharedBanks($a);$this->em->refresh($a->bureau,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->membership,LockMode::PESSIMISTIC_WRITE);
             $assignment=$this->em->getRepository(AgencyMembership::class)->findOneBy(['membership'=>$a->membership,'bureau'=>$a->bureau]);if($assignment)$this->em->refresh($assignment,LockMode::PESSIMISTIC_WRITE);
-            $a=$this->resolver->resolve($user,$a->membership->getCompany()->getId(),$a->bureau->getId());$this->authorize($a,true);if(!$a->allows('report.financial_view'))throw new AccessDeniedHttpException('Current financial viewing permission is required.');
+            $a=$this->resolver->resolve($user,$a->membership->getCompany()->getId(),$a->bureau->getId());$this->authorize($a,true,$void?'payment.cancel':'payment.correct');if(!$a->allows('report.financial_view'))throw new AccessDeniedHttpException('Current financial viewing permission is required.');
             [$r,$receipt]=$this->source($a,$id,$receiptId,true);$this->em->refresh($receipt->getPayment(),LockMode::PESSIMISTIC_WRITE);$data=$receipt->data();
             if($r->getWorkspaceDraftVersion()!==$d['expectedVersion']||$r->getReservationStatus()!=='confirmed'||$r->getWorkspaceCancellation()!==null||$receipt->getVoid()!==null||$receipt->getActiveCorrection()!==null||$receipt->getPayment()->getStatut()!==StatusEnum::PAYEE)throw new ConflictHttpException('Review the current original excess-backed confirmed receipt.');
             foreach(['vehicle_delivery','vehicle_return_inspection'] as $table)if($db->fetchOne('SELECT id FROM '.$table.' WHERE reservation_id=? LIMIT 1 FOR UPDATE',[$id]))throw new ConflictHttpException('Operational evidence requires its dedicated correction review.');
@@ -60,7 +60,7 @@ final class WorkspaceRentalPaymentCorrections
             if($account->getArchivedAt()!==null)$issues[]='account_archived';
             if($account->getKind()==='cash')foreach($this->cashSettlements->inspect($account,$a,true)['byId'] as $state)
                 if($state['status']==='approved'&&$data['ledgerEntryId']<=$state['request']['cutoffEntryId']){$issues[]='linked_cash_settlement_review_required';break;}
-            return ['reservationId'=>$id,'receiptId'=>$receiptId,'creditId'=>(int)$creditId,'requestVersion'=>$r->getWorkspaceDraftVersion(),'creditVersion'=>(int)$credit['usage_version'],
+            return [...($void?['operation'=>'void']:[]),'reservationId'=>$id,'receiptId'=>$receiptId,'creditId'=>(int)$creditId,'requestVersion'=>$r->getWorkspaceDraftVersion(),'creditVersion'=>(int)$credit['usage_version'],
                 'originalReceivedAmount'=>WorkspacePricingMoney::format($old),'correctedReceivedAmount'=>WorkspacePricingMoney::format($new),'accountChange'=>WorkspacePricingMoney::format($new-$old),
                 'allocationModel'=>'current_rental_balance','agreedRentalTotal'=>$r->getTotal(),'otherRentalPaidAmount'=>WorkspacePricingMoney::format($otherPaid),'originalRentalAllocatedAmount'=>WorkspacePricingMoney::format($principal),'proposedRentalAllocatedAmount'=>WorkspacePricingMoney::format($newPrincipal),
                 'currentRentalPaidAmount'=>WorkspacePricingMoney::format($history['collectedCents']),'proposedRentalPaidAmount'=>WorkspacePricingMoney::format($newPaid),
@@ -100,7 +100,7 @@ final class WorkspaceRentalPaymentCorrections
         return ['data'=>array_map(static fn($x)=>$x->data()+['type'=>'excess_receipt'],$rows),
             'currentAmount'=>$history['effectiveReceiptAmounts'][$receipt->getId()],'lastCorrectedAmount'=>$history['correctedReceiptAmounts'][$receipt->getId()],
             'currentReceivedAmount'=>$history['correctedReceiptAmounts'][$receipt->getId()],'currentRentalAllocatedAmount'=>$history['effectiveReceiptAmounts'][$receipt->getId()],
-            'activeCorrectionId'=>null,'activeExcessCorrectionId'=>$head===null?null:(int)$head['id'],'requestVersion'=>$r->getWorkspaceDraftVersion(),
+            'activeCorrectionId'=>null,'activeExcessCorrectionId'=>$head===null?null:(int)$head['id'],'requestVersion'=>$r->getWorkspaceDraftVersion(),'currentRentalPaidAmount'=>WorkspacePricingMoney::format($history['collectedCents']),'currentRentalDebt'=>WorkspacePricingMoney::format(max(0,WorkspacePricingMoney::cents($r->getTotal(),false)-$history['collectedCents'])),
             'correctionType'=>'excess_receipt','sourceCredit'=>['id'=>(int)$creditId,'originalAmount'=>$credit['amount'],'amount'=>WorkspacePricingMoney::format($credit['effectiveAmountCents']),
                 'availableAmount'=>WorkspacePricingMoney::format($credit['availableCents']),'usedAmount'=>$credit['used_amount'],'usedForCancellationFees'=>WorkspacePricingMoney::format($credit['feeConsumedCents']),'usedForRentals'=>WorkspacePricingMoney::format($credit['usedCents']-$credit['feeConsumedCents']),'refundedAmount'=>$credit['refunded_amount'],'creditVersion'=>(int)$credit['usage_version']],
             'meta'=>['total'=>$total,'page'=>$page,'limit'=>$limit]];

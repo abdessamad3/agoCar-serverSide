@@ -24,7 +24,7 @@ final class WorkspaceRentalPaymentHistory
         }
         if($sum>WorkspacePricingMoney::MAX-$applied)throw new ConflictHttpException('Rental settlement exceeds supported amounts.');
         if($refunded>$sum||$sum-$refunded+$applied!==WorkspacePricingMoney::cents($r->getMontantPaye()??'0.00',false))throw new ConflictHttpException('Recorded paid total does not match scoped payment history.');
-        return ['collectedCents'=>$sum-$refunded+$applied,'creditAppliedCents'=>$applied,'openCreditUses'=>$openUses,'grossCollectedCents'=>$sum,'refundedCents'=>$refunded,'effectiveReceiptAmounts'=>$effective,'correctedReceiptAmounts'=>$corrected,'voidedPaymentIds'=>$voided,'payments'=>$payments,'refunds'=>$refunds];
+        return ['collectedCents'=>$sum-$refunded+$applied,'creditAppliedCents'=>$applied,'openCreditUses'=>$openUses,'grossCollectedCents'=>$sum,'refundedCents'=>$refunded,'effectiveReceiptAmounts'=>$effective,'correctedReceiptAmounts'=>$corrected,'excessVoids'=>$cash['excessVoids'],'voidedPaymentIds'=>$voided,'payments'=>$payments,'refunds'=>$refunds];
     }
     public function assertNoCollections(Reservation $r,WorkspaceAccess $a): void
     {

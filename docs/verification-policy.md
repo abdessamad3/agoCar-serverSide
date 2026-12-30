@@ -179,3 +179,9 @@ exit 0, zero errors/failures/skips; suites overlap. Schema/lint passed. Refund
 fixture now has explicit refund authority; no production grant change. First
 eligible completed task after counter baseline 2.85; record once with its commit.
 No full restart, baseline reset or count-based pause.
+
+2.87: 24 tests / 524 assertions connected and 5 tests / 119 assertions final live-history
+checks passed, exit 0, zero errors/failures/skips; suites overlap. Schema/lint pass.
+Initial permission key corrected to existing payment.cancel. Register this unit
+once after its implementation commit; tests/retries do not add counter tasks.
+Continue approved work, no full restart, count-based pause or full-baseline reset.
