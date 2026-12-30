@@ -5,6 +5,12 @@
   and continue. Only genuine missing decisions or hard blockers justify pausing.
 - Full regression remains STOPPED BY USER. Do not restart without a new explicit
   request. Focused and affected-path checks remain required per functional change.
+- Work productivity counter: docs/work-counter.json and docs/work-counter.md;
+  CLI scripts/work_counter.py. Started after verified 2.85 at the user's request.
+  Each completed, tested, saved functional increment counts once; its test runs,
+  retries and docs do not add tasks. Current cycle starts at zero with 2.86 pending.
+  Weekly totals use Africa/Casablanca ISO weeks. Cannot observe subscription credit
+  balance: only close/reset cycles when the user reports it. No pause threshold.
 - Backend /workspace/agoCar-serverSide, branch codex/phase-2-company-access.
 - Current increment 2.85; backup/backend-2.85 (verify remote SHA).
 - New behavior: existing rental payment correction history shows immutable excess

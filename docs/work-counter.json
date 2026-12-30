@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "startedAt": "2026-12-30T11:45:36+00:00",
+  "timezone": "Africa/Casablanca",
+  "baselineCheckpoint": "2.85",
+  "cycles": [
+    {
+      "id": "cycle-001",
+      "label": "الدورة الأولى من بعد اعتماد العدّاد",
+      "startedAt": "2026-12-30T11:45:36+00:00",
+      "endedAt": null,
+      "endReason": null
+    }
+  ],
+  "tasks": []
+}

@@ -160,3 +160,16 @@ count-based or repaired-failure pause and no full baseline reset.
 2.85: 12 tests / 293 assertions focused/affected history checks passed, exit 0, zero errors/
 failures/skips; dedicated-test schema preflight passed. No full run, DI/schema
 change, count-based pause or new full baseline. Continue approved correction work.
+
+## Productivity counter — new explicit user instruction
+
+Track completed tasks per work/credit cycle and per ISO week in Africa/Casablanca.
+Use scripts/work_counter.py with docs/work-counter.json; its Markdown companion
+shows the same totals. Baseline is verified 2.85, current cycle starts at zero.
+One completed, tested and saved functional increment counts once. Focused tests,
+reruns, repaired failures and bookkeeping for that increment do not inflate the
+count. Pending 2.86 is not complete yet. A stable task ID cannot be counted twice.
+The counter stores successful JUnit/exit evidence and the saved Git commit.
+It cannot read subscription credits or detect a reset: close/start credit cycles
+only on user instruction; preserve cumulative and weekly history. This is a
+productivity measure, not a pause or full-regression scheduling threshold.
