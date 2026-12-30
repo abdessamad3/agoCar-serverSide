@@ -102,6 +102,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "2.90",
+      "title": "تثبيت مقارنة الطلبات المكررة مع حفظ القيم والصلاحيات",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T12:38:58+00:00",
+      "commit": "1f15fe9abad107b2df9b7fc1378f8567b5f89cc4",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/json-snapshot-order-correctness.xml",
+          "exitFile": "/workspace/phase-2-logs/json-snapshot-order-correctness.exit",
+          "tests": 8,
+          "assertions": 153,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
