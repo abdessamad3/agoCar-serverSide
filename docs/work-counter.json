@@ -39,6 +39,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "2.87",
+      "title": "إلغاء تسجيل أداء خاطئ مع حماية الرصيد",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T12:04:23+00:00",
+      "commit": "e3076a91cd4334d88925763a2fffa4ad74462893",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/excess-void-connected.xml",
+          "exitFile": "/workspace/phase-2-logs/excess-void-connected.exit",
+          "tests": 24,
+          "assertions": 524,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/excess-void-live-history.xml",
+          "exitFile": "/workspace/phase-2-logs/excess-void-live-history.exit",
+          "tests": 5,
+          "assertions": 119,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
