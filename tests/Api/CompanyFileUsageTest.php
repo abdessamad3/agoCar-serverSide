@@ -178,4 +178,35 @@ final class CompanyFileUsageTest extends ApiTestCase
         $r=$this->report();$this->assertSame(6,$r['totals']['referenceCount']);$this->assertSame(1,$r['totals']['missingReferences']);$this->assertFalse($r['completeForRegisteredScope']);$this->assertSame(4*strlen(self::PDF),$r['totals']['usedBytes']);
     }
 
+    private function legacyReturn(array $s,bool $foreign=false): \App\Entity\VehicleReturnInspection
+    {
+        $vehicle=$this->makeVoiture($foreign?$s['foreign']:$s['agency'],'LEGACY-RETURN-'.bin2hex(random_bytes(4)));$reservation=$this->makeReservation($vehicle,$s['client']);$reservation->setBureau($foreign?$s['foreign']:$s['agency']);
+        $return=(new \App\Entity\VehicleReturnInspection())->setReservation($reservation)->setInspectedAt(new \DateTimeImmutable());$this->em->persist($return);$this->em->flush();return $return;
+    }
+    public function testManualDeliveryReturnAndInspectionReferencesCountSharedPhotoOnce(): void
+    {
+        $s=$this->scope();$return=$this->legacyReturn($s);$path='/uploads/damage-photos/'.$this->legacyFile('damage-photos','damage-photo');$return->setPhotos([$path,$path]);$return->getReservation()->setDeletedAt(new \DateTimeImmutable());
+        $manual=(new \App\Entity\Damage())->setVoiture($return->getReservation()->getVoiture())->setPhoto($path);$this->em->persist($manual);
+        $damage=(new \App\Entity\Damage())->setReturnInspection($return)->setPhoto($path);$this->em->persist($damage);
+        $delivery=(new \App\Entity\VehicleDelivery())->setReservation($return->getReservation())->setCreeAu(new \DateTimeImmutable());$this->em->persist($delivery);
+        $depart=(new \App\Entity\Damage())->setVehicleDelivery($delivery)->setPhoto($path);$this->em->persist($depart);$this->em->flush();
+        $r=$this->report();$this->assertSame(10,$r['totals']['referenceCount']);$this->assertSame(5,$r['totals']['uniqueFiles']);$this->assertSame(4*strlen(self::PDF)+strlen('damage-photo'),$r['totals']['usedBytes']);$this->assertSame(5,$r['totals']['archivedReferenceCount']);$this->assertTrue($r['completeForRegisteredScope']);
+    }
+    public function testContradictoryDamageParentsAreFlaggedWithoutReadingTheirPhoto(): void
+    {
+        $s=$this->scope();$foreignReturn=$this->legacyReturn($s,true);$ownVehicle=$this->makeVoiture($s['agency'],'CONTRADICTORY-DAMAGE');
+        $damage=(new \App\Entity\Damage())->setVoiture($ownVehicle)->setReturnInspection($foreignReturn)->setPhoto('/uploads/damage-photos/'.$this->legacyFile('damage-photos','CONTRADICTORY'));$this->em->persist($damage);$this->em->flush();
+        $r=$this->report();$this->assertSame(1,$r['totals']['scopeMismatchReferences']);$this->assertSame(4*strlen(self::PDF),$r['totals']['usedBytes']);$this->assertFalse($r['completeForRegisteredScope']);
+    }
+    public function testForeignInspectionFilesAreExcludedAndUnsafeOwnPhotoListIsPartial(): void
+    {
+        $s=$this->scope();$foreign=$this->legacyReturn($s,true);$foreign->setPhotos(['/uploads/damage-photos/'.$this->legacyFile('damage-photos','FOREIGN-PHOTO')]);$own=$this->legacyReturn($s);$own->setPhotos(['../outside',['url'=>'not-an-upload']]);$this->em->flush();
+        $r=$this->report();$this->assertSame(7,$r['totals']['referenceCount']);$this->assertSame(2,$r['totals']['unsafeReferences']);$this->assertSame(4*strlen(self::PDF),$r['totals']['usedBytes']);$this->assertFalse($r['completeForRegisteredScope']);
+    }
+    public function testHistoricalInspectionWithoutAgencyUsesItsVehicleCompany(): void
+    {
+        $s=$this->scope();$return=$this->legacyReturn($s);$return->getReservation()->setBureau(null);$return->setPhotos(['/uploads/damage-photos/'.$this->legacyFile('damage-photos','historical-photo')]);$this->em->flush();
+        $r=$this->report();$this->assertSame(4*strlen(self::PDF)+strlen('historical-photo'),$r['totals']['usedBytes']);$this->assertTrue($r['completeForRegisteredScope']);
+    }
+
 }

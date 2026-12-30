@@ -8,6 +8,7 @@ final class LegacyRegisteredFileMeter
 {
     private const DIRECTORIES = [
         'legacy_vehicle_images' => ['cars'], 'legacy_vehicle_gallery' => ['cars'], 'legacy_company_logos' => ['logos'],
+        'legacy_damage_photos' => ['damage-photos'], 'legacy_return_photos' => ['damage-photos'],
         'legacy_credit_documents' => ['credit-documents'], 'legacy_credit_receipts' => ['credit-payments'],
         'legacy_technical_documents' => ['technical-inspection','compliance'], 'legacy_oil_document' => ['vidange'],
         'legacy_oil_documents' => ['vidange'], 'legacy_repair_documents' => ['reparation','damage-receipts'],
