@@ -6,25 +6,24 @@
 - Full regression remains STOPPED BY USER. Do not restart without a new explicit
   request. Focused and affected-path checks remain required per functional change.
 - Backend /workspace/agoCar-serverSide, branch codex/phase-2-company-access.
-- Current increment 2.84; backup/backend-2.84 (verify remote SHA).
-- New behavior: atomically execute reviewed excess receipt corrections that keep
-  rental principal unchanged. Original receipt/payment/credit retained, versioned
-  capacity events and signed correction ledger proof, current history reconciliation,
-  protected committed credit, idempotency and audit rollback. Shared bank preview
-  hides aggregate balances while checking funds internally.
-- Verification: 47 tests / 1256 assertions final connected checks plus 1 tests / 27 assertions
-  additional increased-capacity check passed, exit 0, zero errors/failures/skips.
-  Initial 13 tests / 283 assertions overlap. Dedicated-test migration/schema and final
-  container lint pass. No full run or production/dev migration.
+- Current increment 2.85; backup/backend-2.85 (verify remote SHA).
+- New behavior: existing rental payment correction history shows immutable excess
+  before/after rows, paged with current head/source credit independent of page.
+  View-only authority, original-agency archive/transfer history and current source
+  integrity retained; no preview account balances or writes exposed.
+- Verification: 12 tests / 293 assertions passed, exit 0, zero errors/failures/skips;
+  dedicated-test schema preflight passed. No DI/schema change or full run.
 - Last successful full: 2.45 / 7e09aad, 1628 tests / 10480 assertions. Full run
   after 2.71 was explicitly terminated (exit 137, last displayed 61/2035,
   no complete JUnit). Not an OOM or a completed regression.
-- Thirteen later increments after the old 2.71 boundary, 33 since the 2.51 restart:
+- Fourteen later increments after the old 2.71 boundary, 34 since the 2.51 restart:
   tracking only, no automatic pause, counter reset or full-test restart.
-- Next: display immutable excess correction old/new rows in existing rental payment
-  correction history, current capacity and independent view-only authority. Then
-  remaining principal/operational/linked-cash dependent correction flows.
-- Detail: [2.84](phase-2-excess-payment-correction-execution.md), [2.83](phase-2-excess-payment-correction-preview.md), [2.82](phase-2-credit-fee-execution-detail.md), [2.81](phase-2-mixed-credit-fee-execution.md), [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
+- Next: principal-changing excess corrections. Allocate corrected actual money
+  against the original agreed total less other current paid/applied credit; preserve
+  original receipt/credit and immutable old/new event chain, update only the paid
+  projection and credit capacity, test later collection and cancellation/refund.
+  Operational and counted-cash dependencies remain dedicated guarded workflows.
+- Detail: [2.85](phase-2-excess-payment-correction-history.md), [2.84](phase-2-excess-payment-correction-execution.md), [2.83](phase-2-excess-payment-correction-preview.md), [2.82](phase-2-credit-fee-execution-detail.md), [2.81](phase-2-mixed-credit-fee-execution.md), [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
   [2.78](phase-2-credit-fee-review-history.md),
   [verification policy](verification-policy.md).
 - Larger scope: /workspace/phase-2-status.md and /workspace/v3-remaining-work.md.

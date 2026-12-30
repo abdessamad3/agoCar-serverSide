@@ -156,3 +156,7 @@ checks strengthened. Continue approved work, no full restart or new baseline.
 exit 0, zero errors/failures/skips; dedicated-test migration/schema and lint pass.
 Initial focused suite overlaps. Continue; full regression stays cancelled, no
 count-based or repaired-failure pause and no full baseline reset.
+
+2.85: 12 tests / 293 assertions focused/affected history checks passed, exit 0, zero errors/
+failures/skips; dedicated-test schema preflight passed. No full run, DI/schema
+change, count-based pause or new full baseline. Continue approved correction work.
