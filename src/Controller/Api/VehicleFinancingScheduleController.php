@@ -8,6 +8,17 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class VehicleFinancingScheduleController extends AbstractController
 {
+    #[Route('/api/workspaces/vehicle-financing/{id}/closure-preview',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
+    public function previewClosure(int $id,Request $request,\App\Service\WorkspaceVehicleBankFinancing $service): JsonResponse
+    {
+        $response=$this->json($service->previewClosure($this->getUser(),$request,$id));$response->headers->set('Cache-Control','private, no-store');return $response;
+    }
+    #[Route('/api/workspaces/vehicle-financing/{id}/closure',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
+    public function closeBankFinancing(int $id,Request $request,\App\Service\WorkspaceVehicleBankFinancing $service): JsonResponse
+    {
+        $response=$this->json($service->closeBankFinancing($this->getUser(),$request,$id));$response->headers->set('Cache-Control','private, no-store');return $response;
+    }
+
     #[Route('/api/workspaces/vehicle-financing/{id}/payments',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
     public function payments(int $id,Request $request,\App\Service\WorkspaceVehicleBankPayments $service): JsonResponse
     {

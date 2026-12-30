@@ -16,12 +16,7 @@ final class WorkspaceVehicleBankPayments
     {
         if(!$a->allows('vehicle.view')||!$a->allows('financing.payment_record'))throw new AccessDeniedHttpException('Explicit financing payment authority is required.');
     }
-    private function actualTime(mixed $v): \DateTimeImmutable
-    {
-        if(!is_string($v)||!preg_match('/\A[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00))\z/',$v))throw new UnprocessableEntityHttpException('Use an explicit-offset actual payment time.');
-        $text=str_ends_with($v,'Z')?substr($v,0,-1).'+00:00':$v;$at=\DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:sP',$text);
-        if(!$at||$at->format('Y-m-d\TH:i:sP')!==$text||$at>new \DateTimeImmutable())throw new UnprocessableEntityHttpException('Use a real time that has already occurred.');$at=$at->setTimezone(new \DateTimeZone('UTC'));if((int)$at->format('Y')<1000||(int)$at->format('Y')>9999)throw new UnprocessableEntityHttpException('Payment time is outside storage limits.');return $at;
-    }
+    private function actualTime(mixed $v): \DateTimeImmutable{return FinancialActualTime::parse($v);}
     private function input(Request $r,bool $saving=false): array
     {
         try{$d=json_decode($r->getContent(),true,512,JSON_THROW_ON_ERROR);}catch(\JsonException){throw new BadRequestHttpException('Invalid JSON.');}
@@ -40,7 +35,7 @@ final class WorkspaceVehicleBankPayments
     {
             [$f,$version]=$this->financing->paymentSource($a,$id,true);$schedule=$version->data();if($schedule['version']!==$d['expectedScheduleVersion'])throw new ConflictHttpException('Review the current bank schedule.');
             $account=$this->account($a,$d['accountId']);
-            $balance=$this->ledger->balances([$account],$a,true)[$account->getId()]['recordedBalance'];$amount=WorkspacePricingMoney::cents($d['amount'],false);$state=$this->evidence->state($f,$version,$a,true);$obligation=WorkspacePricingMoney::cents($state['outstandingBankObligation'],false);
+            $balance=$this->ledger->balances([$account],$a,true)[$account->getId()]['recordedBalance'];$amount=WorkspacePricingMoney::cents($d['amount'],false);$state=$this->financing->repaymentState($f,$version,$a,true);$obligation=WorkspacePricingMoney::cents($state['outstandingBankObligation'],false);if($state['financingClosed'])throw new ConflictHttpException('The bank has confirmed closure of this financing.');
             if($amount>$obligation)throw new ConflictHttpException('The payment exceeds current recorded bank obligations.');if($d['paidAt']<$account->getOpenedAt()||WorkspacePricingMoney::cents($balance)<$amount)throw new ConflictHttpException('Review the source account funds and opening time.');
             $visible=$a->allows('report.financial_view')&&!$account->getSharedBank();
             return ['financingId'=>$f->getId(),'vehicleId'=>$f->getVehicleId(),'vehicleRegistration'=>$schedule['vehicleRegistration'],'companyId'=>$a->membership->getCompany()->getId(),'agencyId'=>$a->bureau->getId(),'sourcePaymentSequence'=>$state['paymentSequence'],'sourceScheduleVersion'=>$schedule['version'],'sourceAccountId'=>$account->getId(),'sourceAccountVersion'=>$account->getStateVersion(),'amount'=>$d['amount'],'paidAt'=>$d['paidAt']->format(DATE_ATOM),'currentBankObligation'=>$state['outstandingBankObligation'],'proposedRemainingBankObligation'=>WorkspacePricingMoney::format($obligation-$amount),'accountBalance'=>$visible?$balance:null,'proposedAccountBalance'=>$visible?WorkspacePricingMoney::format(WorkspacePricingMoney::cents($balance)-$amount):null,'accountBalanceHidden'=>!$visible,'awaitingBankScheduleUpdate'=>true,'automaticInstallmentAllocation'=>false,'installmentsChanged'=>false,'financingClosed'=>false,'advisoryOnly'=>true,'paymentRecorded'=>false,'newCashMovement'=>'0.00','newOperatingExpense'=>'0.00'];
@@ -63,7 +58,7 @@ final class WorkspaceVehicleBankPayments
         return $this->em->wrapInTransaction(fn():array=>$this->locked($user,$request,function(WorkspaceAccess $a)use($user,$id,$d):array{
             [$f,$v]=$this->financing->paymentSource($a,$id,true);
             $old=$this->em->getRepository(VehicleBankPayment::class)->findOneBy(['companyId'=>$f->getCompanyId(),'bureauId'=>$f->getAgencyId(),'requestKey'=>$d['requestKey']]);
-            if($old){if(!$old->matches($id,$d))throw new ConflictHttpException('This key identifies another financing payment.');$this->evidence->reviewLoan($f,$a,true);$account=$this->account($a,$d['accountId'],false);$this->ledger->balances([$account],$a,true);return $old->data();}
+            if($old){if(!$old->matches($id,$d))throw new ConflictHttpException('This key identifies another financing payment.');$this->financing->repaymentState($f,$v,$a,true);$account=$this->account($a,$d['accountId'],false);$this->ledger->balances([$account],$a,true);return $old->data();}
             $p=$this->proposal($a,$id,$d);if(!JsonSnapshotEquality::same($p,$d['reviewedProposal']))throw new ConflictHttpException('The payment, bank table or account funds changed; review again.');
             $account=$this->account($a,$d['accountId']);$at=new \DateTimeImmutable('now',new \DateTimeZone('UTC'));$entry=FinancialAccountEntry::vehicleBankPayment($account,$user->getId(),$id,$d,$at);$proof=new VehicleBankPayment($f,$v,$account,$entry,$user->getId(),$p['sourcePaymentSequence']+1,$d,$at);$this->em->persist($entry);$this->em->persist($proof);$this->em->flush();
             $this->evidence->state($f,$v,$a,true);$this->ledger->balances([$account],$a,true);$this->activity->logCreate('VehicleBankPayment',$proof->getId(),$proof->data(),$a->bureau);return $proof->data();
@@ -82,7 +77,7 @@ final class WorkspaceVehicleBankPayments
     {
         $a=$this->context->selectedAgency($user,$request);[$f,$v]=$this->financing->paymentHistorySource($a,$id);$raw=$request->query->all();$page=$raw['page']??'1';$limit=$raw['limit']??'20';
         if(array_diff(array_keys($raw),['page','limit'])||!is_string($page)||!preg_match('/\A[1-9][0-9]{0,5}\z/',$page)||!is_string($limit)||!preg_match('/\A[1-9][0-9]?\z/',$limit)||(int)$limit>50)throw new UnprocessableEntityHttpException('Use a positive page and limit up to 50.');
-        $state=$this->evidence->state($f,$v,$a);$query=$this->em->getRepository(VehicleBankPayment::class)->createQueryBuilder('p')->where('p.financing=:f AND p.companyId=:company AND p.bureauId=:agency')->setParameter('f',$f)->setParameter('company',$f->getCompanyId())->setParameter('agency',$f->getAgencyId());
+        $state=$this->financing->repaymentState($f,$v,$a);$query=$this->em->getRepository(VehicleBankPayment::class)->createQueryBuilder('p')->where('p.financing=:f AND p.companyId=:company AND p.bureauId=:agency')->setParameter('f',$f)->setParameter('company',$f->getCompanyId())->setParameter('agency',$f->getAgencyId());
         $total=(int)(clone $query)->select('COUNT(p.id)')->getQuery()->getSingleScalarResult();$rows=$query->orderBy('p.sequenceNumber','DESC')->setFirstResult(((int)$page-1)*(int)$limit)->setMaxResults((int)$limit)->getQuery()->getResult();
         return ['financingId'=>$id,'items'=>array_map($this->historicalPayment(...),$rows),'page'=>(int)$page,'limit'=>(int)$limit,'total'=>$total,'currentRepayment'=>$state,'readOnly'=>true,'paymentRecorded'=>false,'newCashMovement'=>'0.00'];
     }
@@ -93,6 +88,6 @@ final class WorkspaceVehicleBankPayments
     private function detailSnapshot(Utilisateur $user,Request $request,int $id,int $paymentId): array
     {
         $a=$this->context->selectedAgency($user,$request);[$f,$v]=$this->financing->paymentHistorySource($a,$id);$payment=$this->em->getRepository(VehicleBankPayment::class)->findOneBy(['id'=>$paymentId,'financing'=>$f,'companyId'=>$f->getCompanyId(),'bureauId'=>$f->getAgencyId()]);if(!$payment)throw new NotFoundHttpException('Financing payment not found.');
-        return ['payment'=>$this->historicalPayment($payment),'currentRepayment'=>$this->evidence->state($f,$v,$a),'readOnly'=>true,'paymentRecorded'=>false,'newCashMovement'=>'0.00'];
+        return ['payment'=>$this->historicalPayment($payment),'currentRepayment'=>$this->financing->repaymentState($f,$v,$a),'readOnly'=>true,'paymentRecorded'=>false,'newCashMovement'=>'0.00'];
     }
 }

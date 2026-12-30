@@ -462,4 +462,59 @@ final class WorkspaceVehicleFinancingScheduleTest extends ApiTestCase
         $s=$this->scope();$r=$this->recordedBankPayment($s);$create=$this->financingPayload($s);$create['requestKey']='history-other-loan-key';$create['contractReference']='BANK-OTHER-CONTRACT';$this->saveFinancing($create);$this->assertResponseIsSuccessful();$other=$this->body()['id'];$d=$this->actualBankPayload($other,$r['accountId'],key:'other-loan-payment-key');$this->bankUpdateRequest($other,'/early-payments',$d);$this->assertResponseIsSuccessful();$payment=$this->body()['id'];
         $this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$r['financingId'].'/payments/'.$payment);$this->assertResponseStatusCodeSame(404);$this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$other.'/payments/'.$r['payment']['id']);$this->assertResponseStatusCodeSame(404);$this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$other.'/payments/'.$payment);$this->assertResponseIsSuccessful();$this->assertSame($other,$this->body()['payment']['financingId']);
     }
+
+    private function fullyPaidBankLoan(array $s): array
+    {
+        $id=$this->createBankFinancing($s)['id'];$account=$this->bankPaymentAccount($s,'40000.00');$this->permitBankPayment($s);$d=$this->actualBankPayload($id,$account,['amount'=>'29800.00']);$this->bankUpdateRequest($id,'/early-payments',$d);$this->assertResponseIsSuccessful();return ['id'=>$id,'account'=>$account,'payment'=>$this->body(),'paymentInput'=>$d];
+    }
+    private function bankClosurePayload(int $id,array $extra=[]): array
+    {
+        $d=array_replace(['expectedScheduleVersion'=>1,'expectedPaymentSequence'=>1,'bankReference'=>'BANK-CLOSURE-2026-001','confirmedAt'=>'2026-12-02T13:00:00Z'],$extra);$this->bankUpdateRequest($id,'/closure-preview',$d);$this->assertResponseIsSuccessful();return $d+['reviewedClosure'=>$this->body(),'requestKey'=>'bank-closure-request-001','reason'=>'Bank confirmed the fully settled financing is closed','confirmedBankClosure'=>true];
+    }
+    public function testBankClosureRequiresExplicitBankConfirmationAndNeverPostsCashTwice(): void
+    {
+        $s=$this->scope();$r=$this->fullyPaidBankLoan($s);$id=$r['id'];$this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id);$this->assertResponseIsSuccessful();$this->assertFalse($this->body()['repayment']['financingClosed']);$d=$this->bankClosurePayload($id);$before=[];foreach(['financial_account_entry','paiement','depense','vehicle_bank_payment','vehicle_bank_schedule_version'] as $t)$before[$t]=$this->db()->fetchOne('SELECT COUNT(*) FROM '.$t);
+        $this->bankUpdateRequest($id,'/closure',$d);$this->assertResponseIsSuccessful();$closed=$this->body();$this->assertTrue($closed['financingClosed']);$this->assertSame('0.00',$closed['newCashMovement']);$this->assertFalse($closed['paymentRecorded']);$d['reviewedClosure']=array_reverse($d['reviewedClosure'],true);$this->bankUpdateRequest($id,'/closure',$d);$this->assertResponseIsSuccessful();$this->assertSame($closed,$this->body());$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_closure'));$this->assertSame(1,(int)$this->db()->fetchOne("SELECT COUNT(*) FROM activity_log WHERE entity_type='VehicleBankClosure'"));
+        $this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id);$this->assertResponseIsSuccessful();$this->assertTrue($this->body()['repayment']['financingClosed']);$this->assertFalse($this->body()['repayment']['awaitingBankScheduleUpdate']);$this->assertSame($closed['id'],$this->body()['repayment']['bankClosureId']);$this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id.'/payments');$this->assertResponseIsSuccessful();$this->assertTrue($this->body()['currentRepayment']['financingClosed']);$this->assertFalse($this->body()['items'][0]['financingClosedAtPayment']);$this->httpClient->request('GET','/api/workspaces/vehicle-financing');$this->assertResponseIsSuccessful();$this->assertTrue($this->body()['items'][0]['repayment']['financingClosed']);foreach($before as $t=>$n)$this->assertSame($n,$this->db()->fetchOne('SELECT COUNT(*) FROM '.$t));
+    }
+    public function testBankClosureBlocksNewPayoutsAndTablesButPreservesHistoricalPaymentRetry(): void
+    {
+        $s=$this->scope();$r=$this->fullyPaidBankLoan($s);$id=$r['id'];$d=$this->bankClosurePayload($id);$this->bankUpdateRequest($id,'/closure',$d);$this->assertResponseIsSuccessful();$this->bankUpdateRequest($id,'/early-payments',$r['paymentInput']);$this->assertResponseIsSuccessful();$this->assertSame($r['payment'],$this->body());
+        $this->paymentPreview($id,$r['account'],['amount'=>'1.00']);$this->assertResponseStatusCodeSame(409);$this->bankUpdateRequest($id,'/schedule-preview',['expectedVersion'=>1,'scheduleInput'=>['rows'=>[['dueDate'=>'2027-01-01','amount'=>'100.00']]]]);$this->assertResponseStatusCodeSame(409);$bad=$d;$bad['requestKey']='another-bank-closure-key';$this->bankUpdateRequest($id,'/closure',$bad);$this->assertResponseStatusCodeSame(409);$bad=$d;$bad['reason']='Changed historical reason';$this->bankUpdateRequest($id,'/closure',$bad);$this->assertResponseStatusCodeSame(409);
+    }
+    public function testBankClosureCannotEraseRemainingDebtOrSkipActualPayment(): void
+    {
+        $s=$this->scope();$r=$this->recordedBankPayment($s);$d=['expectedScheduleVersion'=>1,'expectedPaymentSequence'=>1,'bankReference'=>'BANK-REFERENCE','confirmedAt'=>'2026-12-02T13:00:00Z'];$this->bankUpdateRequest($r['financingId'],'/closure-preview',$d);$this->assertResponseStatusCodeSame(409);$d['expectedPaymentSequence']=0;$this->bankUpdateRequest($r['financingId'],'/closure-preview',$d);$this->assertResponseStatusCodeSame(422);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_closure'));
+    }
+    public function testBankClosureRejectsStaleVersionUnconfirmedOrForgedReviewAndEarlierBankDate(): void
+    {
+        $s=$this->scope();$r=$this->fullyPaidBankLoan($s);$id=$r['id'];$d=$this->bankClosurePayload($id);
+        foreach([['expectedScheduleVersion'=>2],['expectedPaymentSequence'=>2],['confirmedAt'=>'2026-11-01T00:00:00Z']] as $change){$this->bankUpdateRequest($id,'/closure-preview',array_replace(array_intersect_key($d,array_flip(['expectedScheduleVersion','expectedPaymentSequence','bankReference','confirmedAt'])),$change));$this->assertResponseStatusCodeSame(409);}
+        $bad=$d;$bad['confirmedBankClosure']=false;$this->bankUpdateRequest($id,'/closure',$bad);$this->assertResponseStatusCodeSame(422);$bad=$d;$bad['reviewedClosure']['bankReference']='FORGED';$this->bankUpdateRequest($id,'/closure',$bad);$this->assertResponseStatusCodeSame(409);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_closure'));
+    }
+    public function testBankClosureUsesIndependentTableAuthorityWithFreshManagerDenial(): void
+    {
+        $s=$this->scope();$r=$this->fullyPaidBankLoan($s);$d=$this->bankClosurePayload($r['id']);$this->db()->update('agency_membership',['roles'=>json_encode(['manager'])],['id'=>$s['assignment']->getId()]);$this->bankUpdateRequest($r['id'],'/closure',$d);$this->assertResponseStatusCodeSame(403);
+        $this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['financing.schedule_manage'])],['id'=>$s['assignment']->getId()]);$this->bankUpdateRequest($r['id'],'/closure',$d);$this->assertResponseIsSuccessful();$this->db()->update('agency_membership',['denied_permissions'=>json_encode(['financing.schedule_manage'])],['id'=>$s['assignment']->getId()]);$this->bankUpdateRequest($r['id'],'/closure',$d);$this->assertResponseStatusCodeSame(403);
+    }
+    public function testBankClosureAuditFailureRollsBackConfirmationWithoutTouchingPaidCash(): void
+    {
+        $s=$this->scope();$r=$this->fullyPaidBankLoan($s);$d=$this->bankClosurePayload($r['id']);$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(\App\Entity\Utilisateur::class,$s['user']->getId());$em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $e):void{foreach($e->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $x)if($x instanceof \App\Entity\ActivityLog&&$x->getEntityType()==='VehicleBankClosure')throw new \RuntimeException('Bank closure audit unavailable');}});
+        $request=\Symfony\Component\HttpFoundation\Request::create('/close','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($d));try{self::getContainer()->get(\App\Service\WorkspaceVehicleBankFinancing::class)->closeBankFinancing($user,$request,$r['id']);$this->fail('Audit failure ignored');}catch(\RuntimeException $e){$this->assertSame('Bank closure audit unavailable',$e->getMessage());}$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_closure'));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_payment'));$this->assertSame('10200.00',$this->db()->fetchOne('SELECT SUM(amount) FROM financial_account_entry WHERE account_id=?',[$r['account']]));
+    }
+    #[DataProvider('corruptBankClosures')]
+    public function testBankClosureCorruptionBlocksReadAndHistoricalRetry(string $kind): void
+    {
+        $s=$this->scope();$r=$this->fullyPaidBankLoan($s);$d=$this->bankClosurePayload($r['id']);$this->bankUpdateRequest($r['id'],'/closure',$d);$this->assertResponseIsSuccessful();$id=$this->body()['id'];if($kind==='scope')$this->db()->update('vehicle_bank_closure',['bureau_id'=>$s['other']->getId()],['id'=>$id]);else{$p=$d['reviewedClosure'];$p['totalPaidAmount']='1.00';$this->db()->update('vehicle_bank_closure',['reviewed_closure'=>json_encode($p)],['id'=>$id]);}
+        foreach(['/api/workspaces/vehicle-financing/'.$r['id'],'/api/workspaces/vehicle-financing/'.$r['id'].'/payments'] as $path){$this->httpClient->request('GET',$path);$this->assertResponseStatusCodeSame(409);}$this->bankUpdateRequest($r['id'],'/closure',$d);$this->assertResponseStatusCodeSame(409);
+    }
+    public static function corruptBankClosures(): iterable{yield ['scope'];yield ['snapshot'];}
+    public function testBankClosureOriginalAgencySurvivesVehicleTransferAndArchive(): void
+    {
+        $s=$this->scope('accountant',true);$r=$this->fullyPaidBankLoan($s);$d=$this->bankClosurePayload($r['id']);$this->db()->executeStatement('UPDATE voiture SET bureau_id=?,immatriculation=?,deleted_at=UTC_TIMESTAMP() WHERE id=?',[$s['other']->getId(),'NEW-PRIVATE-REG',$s['vehicle']->getId()]);$this->bankUpdateRequest($r['id'],'/closure',$d);$this->assertResponseIsSuccessful();$this->assertSame($s['agency']->getId(),$this->body()['agencyId']);$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['other']->getId());$this->bankUpdateRequest($r['id'],'/closure',$d);$this->assertResponseStatusCodeSame(404);
+    }
+    public function testBankClosureMigrationCannotDiscardAcceptedConfirmation(): void
+    {
+        $s=$this->scope();$r=$this->fullyPaidBankLoan($s);$d=$this->bankClosurePayload($r['id']);$this->bankUpdateRequest($r['id'],'/closure',$d);$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261230140740.php';$m=new \DoctrineMigrations\Version20261230140740($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$m->down(new \Doctrine\DBAL\Schema\Schema());
+    }
 }

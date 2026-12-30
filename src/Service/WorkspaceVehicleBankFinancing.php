@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace App\Service;
-use App\Entity\{AgencyMembership,VehicleBankFinancing,VehicleBankScheduleVersion,Voiture,Utilisateur};
+use App\Entity\{AgencyMembership,VehicleBankClosure,VehicleBankFinancing,VehicleBankScheduleVersion,Voiture,Utilisateur};
 use App\Security\Workspace\{WorkspaceAccess,WorkspaceAccessResolver,WorkspaceRequestContext};
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
@@ -42,7 +42,7 @@ final class WorkspaceVehicleBankFinancing
     }
     public function show(Utilisateur $user,Request $request,int $id): array
     {
-        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);return $this->em->getConnection()->transactional(function()use($a,$id):array{$f=$this->source($a,$id);$v=$this->checkedVersion($f,$this->latestNumber($f));return $f->data()+['repayment'=>$this->paymentEvidence->state($f,$v,$a),'schedule'=>$v->data(),'paymentRecorded'=>false,'newCashMovement'=>'0.00'];});
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);return $this->em->getConnection()->transactional(function()use($a,$id):array{$f=$this->source($a,$id);$v=$this->checkedVersion($f,$this->latestNumber($f));return $f->data()+['repayment'=>$this->repaymentState($f,$v,$a),'schedule'=>$v->data(),'paymentRecorded'=>false,'newCashMovement'=>'0.00'];});
     }
 
     private function latestNumber(VehicleBankFinancing $f): int
@@ -64,7 +64,7 @@ final class WorkspaceVehicleBankFinancing
     private function updateProposal(VehicleBankFinancing $f,int $version,array $draft,WorkspaceAccess $a): array
     {
         $this->checkedVersion($f,$version);$initial=$this->checkedVersion($f,1)->snapshot();
-        $checkpoint=$this->paymentEvidence->reviewLoan($f,$a)['paymentSequence'];
+        $state=$this->repaymentState($f,$this->checkedVersion($f,$version),$a);if($state['financingClosed'])throw new ConflictHttpException('The bank confirmed closure; no new bank table can replace it.');$checkpoint=$state['paymentSequence'];
         return ($f->getFundingBasis()===null?[]:['financingBasis'=>$f->getFundingBasis()])+['paymentCheckpoint'=>$checkpoint,'financingId'=>$f->getId(),'sourceScheduleVersion'=>$version,'vehicleId'=>$f->getVehicleId(),'vehicleRegistration'=>$initial['vehicleRegistration'],'companyId'=>$f->getCompanyId(),'agencyId'=>$f->getAgencyId()]+$draft;
     }
     /** Serializes updates and rechecks revoked assignments before reading/retrying a proposal. */
@@ -123,7 +123,7 @@ final class WorkspaceVehicleBankFinancing
         $q=$this->em->getRepository(VehicleBankFinancing::class)->createQueryBuilder('f')->where('f.company=:company AND f.bureau=:agency')->setParameter('company',$a->membership->getCompany())->setParameter('agency',$a->bureau);
         if($vehicle!==null)$q->andWhere('IDENTITY(f.vehicle)=:vehicle')->setParameter('vehicle',(int)$vehicle);
         $total=(int)(clone $q)->select('COUNT(f.id)')->getQuery()->getSingleScalarResult();$rows=$q->orderBy('f.id','DESC')->setFirstResult(($page-1)*$limit)->setMaxResults($limit)->getQuery()->getResult();$items=[];
-        foreach($rows as $f){$version=$this->checkedVersion($f,$this->latestNumber($f));$v=$version->data();unset($v['installments']);$items[]=$f->data()+['repayment'=>$this->paymentEvidence->state($f,$version,$a),'schedule'=>$v,'paymentRecorded'=>false,'newCashMovement'=>'0.00'];}
+        foreach($rows as $f){$version=$this->checkedVersion($f,$this->latestNumber($f));$v=$version->data();unset($v['installments']);$items[]=$f->data()+['repayment'=>$this->repaymentState($f,$version,$a),'schedule'=>$v,'paymentRecorded'=>false,'newCashMovement'=>'0.00'];}
         return ['items'=>$items,'page'=>$page,'limit'=>$limit,'total'=>$total];
     }
 
@@ -138,5 +138,39 @@ final class WorkspaceVehicleBankFinancing
     {
         if(!$a->allows('vehicle.view')||(!$a->allows('financing.payment_record')&&!$a->allows('financing.schedule_manage')&&!$a->allows('report.financial_view')))throw new AccessDeniedHttpException('Scoped financing history authority is required.');
         $f=$this->source($a,$id);return [$f,$this->checkedVersion($f,$this->latestNumber($f))];
+    }
+
+    public function repaymentState(VehicleBankFinancing $f,VehicleBankScheduleVersion $v,WorkspaceAccess $a,bool $lock=false): array
+    {
+        $state=$this->paymentEvidence->state($f,$v,$a,$lock);$closure=$this->em->getRepository(VehicleBankClosure::class)->findOneBy(['financing'=>$f]);if(!$closure)return $state;
+        if(!$closure->matchesState($f,$v,$state))throw new ConflictHttpException('Bank closure evidence requires reconciliation.');$d=$closure->data();return array_replace($state,['financingClosed'=>true,'awaitingBankScheduleUpdate'=>false,'bankClosureId'=>$d['id'],'bankClosureReference'=>$d['bankReference'],'bankConfirmedAt'=>$d['confirmedAt']]);
+    }
+    private function closureInput(Request $request,bool $saving): array
+    {
+        try{$d=json_decode($request->getContent(),true,512,JSON_THROW_ON_ERROR);}catch(\JsonException){throw new BadRequestHttpException('Invalid JSON.');}
+        $keys=['expectedScheduleVersion','expectedPaymentSequence','bankReference','confirmedAt'];if($saving)$keys=array_merge($keys,['requestKey','reason','reviewedClosure','confirmedBankClosure']);
+        if(!is_array($d)||!str_starts_with(ltrim($request->getContent()),'{')||array_diff(array_keys($d),$keys)||!is_int($d['expectedScheduleVersion']??null)||$d['expectedScheduleVersion']<1||!is_int($d['expectedPaymentSequence']??null)||$d['expectedPaymentSequence']<1||!is_string($d['bankReference']??null)||trim($d['bankReference'])===''||mb_strlen($d['bankReference'])>150)throw new UnprocessableEntityHttpException('Use current bank/payment versions and a bank confirmation reference.');
+        $d['bankReference']=trim($d['bankReference']);$d['confirmedAt']=FinancialActualTime::parse($d['confirmedAt']??null);
+        if($saving){if(($d['confirmedBankClosure']??null)!==true||!is_string($d['requestKey']??null)||!preg_match('/\A[A-Za-z0-9_-]{8,80}\z/',$d['requestKey'])||!is_string($d['reason']??null)||trim($d['reason'])===''||mb_strlen($d['reason'])>1000||!is_array($d['reviewedClosure']??null)||array_is_list($d['reviewedClosure'])||strlen(json_encode($d['reviewedClosure']))>64000)throw new UnprocessableEntityHttpException('Confirm bank closure with review, request key and reason.');$d['reason']=trim($d['reason']);}return $d;
+    }
+    private function closureProposal(VehicleBankFinancing $f,WorkspaceAccess $a,array $d): array
+    {
+        $v=$this->checkedVersion($f,$this->latestNumber($f));$state=$this->repaymentState($f,$v,$a,true);
+        if($state['financingClosed']||$v->data()['version']!==$d['expectedScheduleVersion']||$state['paymentSequence']!==$d['expectedPaymentSequence']||$state['paymentSequence']<1||$state['outstandingBankObligation']!=='0.00')throw new ConflictHttpException('Review a fully paid current bank obligation before confirming closure.');
+        $last=$this->em->getConnection()->fetchOne('SELECT MAX(paid_at) FROM vehicle_bank_payment WHERE financing_id=?',[$f->getId()]);if(!$last||$d['confirmedAt']<new \DateTimeImmutable($last,new \DateTimeZone('UTC')))throw new ConflictHttpException('Bank confirmation cannot precede the actual payments.');
+        return ['financingId'=>$f->getId(),'companyId'=>$f->getCompanyId(),'agencyId'=>$f->getAgencyId(),'vehicleId'=>$f->getVehicleId(),'vehicleRegistration'=>$v->data()['vehicleRegistration'],'sourceScheduleVersion'=>$v->data()['version'],'sourcePaymentSequence'=>$state['paymentSequence'],'outstandingBankObligation'=>'0.00','totalPaidAmount'=>$state['totalPaidAmount'],'bankReference'=>$d['bankReference'],'confirmedAt'=>$d['confirmedAt']->format(DATE_ATOM),'advisoryOnly'=>true,'financingClosed'=>false,'paymentRecorded'=>false,'newCashMovement'=>'0.00','newOperatingExpense'=>'0.00'];
+    }
+    public function previewClosure(Utilisateur $user,Request $request,int $id): array
+    {
+        $d=$this->closureInput($request,false);return $this->lockedUpdate($user,$request,$id,fn(VehicleBankFinancing $f,WorkspaceAccess $a):array=>$this->closureProposal($f,$a,$d));
+    }
+    public function closeBankFinancing(Utilisateur $user,Request $request,int $id): array
+    {
+        $d=$this->closureInput($request,true);return $this->lockedUpdate($user,$request,$id,function(VehicleBankFinancing $f,WorkspaceAccess $a)use($user,$d,$id):array{
+            $v=$this->checkedVersion($f,$this->latestNumber($f));$this->repaymentState($f,$v,$a,true);
+            $existing=$this->em->getRepository(VehicleBankClosure::class)->findOneBy(['companyId'=>$f->getCompanyId(),'bureauId'=>$f->getAgencyId(),'requestKey'=>$d['requestKey']]);if($existing){if(!$existing->matches($id,$d))throw new ConflictHttpException('This request key identifies another bank closure.');return $existing->data();}
+            $p=$this->closureProposal($f,$a,$d);if(!JsonSnapshotEquality::same($p,$d['reviewedClosure']))throw new ConflictHttpException('Bank closure confirmation changed; review again.');
+            $closure=new VehicleBankClosure($f,$user->getId(),$d,new \DateTimeImmutable('now',new \DateTimeZone('UTC')));$this->em->persist($closure);$this->em->flush();$this->repaymentState($f,$v,$a,true);$this->activity->logCreate('VehicleBankClosure',$closure->getId(),$closure->data(),$a->bureau);return $closure->data();
+        });
     }
 }
