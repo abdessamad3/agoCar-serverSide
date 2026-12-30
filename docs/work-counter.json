@@ -687,6 +687,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.20",
+      "title": "معالجة صور خاصة وHEIC مع أصل محفوظ ونسخة عرض خفيفة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T23:14:49+00:00",
+      "commit": "3b32564afb6d40102e1b890ac92de24b364cb61e",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/private-image-rendition-resource-final.xml",
+          "exitFile": "/workspace/phase-2-logs/private-image-rendition-resource-final.exit",
+          "tests": 18,
+          "assertions": 94,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
