@@ -552,6 +552,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.14",
+      "title": "حساب صور الأضرار والتسليم والرجوع مع حماية نطاق الشركة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T19:16:34+00:00",
+      "commit": "c3469c7eb842755b3cf4317e04d61c866d56de5a",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/legacy-inspection-file-usage.xml",
+          "exitFile": "/workspace/phase-2-logs/legacy-inspection-file-usage.exit",
+          "tests": 31,
+          "assertions": 150,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
