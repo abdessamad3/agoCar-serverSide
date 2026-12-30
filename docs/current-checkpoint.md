@@ -8,28 +8,28 @@
 - Work productivity counter: docs/work-counter.json and docs/work-counter.md;
   CLI scripts/work_counter.py. Started after verified 2.85 at the user's request.
   Each completed, tested, saved functional increment counts once; its test runs,
-  retries and docs do not add tasks. Current cycle starts at zero with 2.86 pending.
+  retries and docs do not add tasks. Baseline is zero after 2.85; read the counter files for live completed totals.
   Weekly totals use Africa/Casablanca ISO weeks. Cannot observe subscription credit
   balance: only close/reset cycles when the user reports it. No pause threshold.
 - Backend /workspace/agoCar-serverSide, branch codex/phase-2-company-access.
-- Current increment 2.85; backup/backend-2.85 (verify remote SHA).
-- New behavior: existing rental payment correction history shows immutable excess
-  before/after rows, paged with current head/source credit independent of page.
-  View-only authority, original-agency archive/transfer history and current source
-  integrity retained; no preview account balances or writes exposed.
-- Verification: 12 tests / 293 assertions passed, exit 0, zero errors/failures/skips;
-  dedicated-test schema preflight passed. No DI/schema change or full run.
+- Current increment 2.86; backup/backend-2.86 (verify remote SHA).
+- New behavior: excess corrections allocate against agreed total less other current
+  payments/applied credit. Principal can decrease to reopen only true rental debt;
+  later settlement and recorrection preserve other payments and source credit.
+  Original receipts/agreements and legacy immutable proofs remain readable.
+- Verification: 45 tests / 1158 assertions final connected and 12 tests / 336 assertions
+  focused checks passed, exit 0, zero errors/failures/skips (overlap). Dedicated
+  schema and final lint passed. Refund fixture explicitly granted refund authority.
 - Last successful full: 2.45 / 7e09aad, 1628 tests / 10480 assertions. Full run
   after 2.71 was explicitly terminated (exit 137, last displayed 61/2035,
   no complete JUnit). Not an OOM or a completed regression.
-- Fourteen later increments after the old 2.71 boundary, 34 since the 2.51 restart:
+- Fifteen later increments after the old 2.71 boundary, 35 since the 2.51 restart:
   tracking only, no automatic pause, counter reset or full-test restart.
-- Next: principal-changing excess corrections. Allocate corrected actual money
-  against the original agreed total less other current paid/applied credit; preserve
-  original receipt/credit and immutable old/new event chain, update only the paid
-  projection and credit capacity, test later collection and cancellation/refund.
-  Operational and counted-cash dependencies remain dedicated guarded workflows.
-- Detail: [2.85](phase-2-excess-payment-correction-history.md), [2.84](phase-2-excess-payment-correction-execution.md), [2.83](phase-2-excess-payment-correction-preview.md), [2.82](phase-2-credit-fee-execution-detail.md), [2.81](phase-2-mixed-credit-fee-execution.md), [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
+- Next: complete remaining guarded dependent financial paths, starting from the
+  agreed V3 inventory. Operational and counted-cash dependencies need dedicated
+  proof flows; preserve their guards. Productivity counter is independent of
+  historical regression counts; do not run full tests or stop automatically.
+- Detail: [2.86](phase-2-excess-principal-correction.md), [2.85](phase-2-excess-payment-correction-history.md), [2.84](phase-2-excess-payment-correction-execution.md), [2.83](phase-2-excess-payment-correction-preview.md), [2.82](phase-2-credit-fee-execution-detail.md), [2.81](phase-2-mixed-credit-fee-execution.md), [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
   [2.78](phase-2-credit-fee-review-history.md),
   [verification policy](verification-policy.md).
 - Larger scope: /workspace/phase-2-status.md and /workspace/v3-remaining-work.md.

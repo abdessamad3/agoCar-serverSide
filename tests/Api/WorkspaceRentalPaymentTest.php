@@ -1182,9 +1182,9 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         $this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/credits');$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['availableCredit']);$this->assertSame('20.00',$this->data()[0]['usedForCancellationFees']);
         $this->httpClient->request('GET','/api/workspaces/cancellation-fees');$this->assertResponseIsSuccessful();$this->assertSame('20.00',$this->body()['summary']['recognizedFeeIncome']);
     }
-    public function testExcessCorrectionExecutionRejectsPrincipalChangeAndRevalidatesFreshAuthority(): void
+    public function testExcessCorrectionExecutionRejectsChangedProposalAndRevalidatesFreshAuthority(): void
     {
-        $s=$this->excessCorrectionCase();$this->previewExcessCorrection($s,['correctedAmount'=>'500.00']);$this->assertResponseIsSuccessful();$this->recordExcessCorrection($s,$this->excessCorrectionPayload($this->body()));$this->assertResponseStatusCodeSame(409);
+        $s=$this->excessCorrectionCase();$this->previewExcessCorrection($s,['correctedAmount'=>'500.00']);$this->assertResponseIsSuccessful();$this->recordExcessCorrection($s,$this->excessCorrectionPayload($this->body(),['correctedAmount'=>'499.00']));$this->assertResponseStatusCodeSame(409);
         $this->previewExcessCorrection($s);$this->assertResponseIsSuccessful();$d=$this->excessCorrectionPayload($this->body());
         foreach(['payment.correct','report.financial_view','rental.view','customer.view','vehicle.view','pricing.view'] as $permission){$this->db()->update('agency_membership',['denied_permissions'=>json_encode([$permission])],['id'=>$s['assignment']->getId()]);$this->recordExcessCorrection($s,$d);$this->assertResponseStatusCodeSame(403);}
         $this->db()->update('agency_membership',['denied_permissions'=>'[]'],['id'=>$s['assignment']->getId()]);$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['otherAgency']->getId());$this->recordExcessCorrection($s,$d);$this->assertResponseStatusCodeSame(404);
@@ -1197,9 +1197,11 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         $this->post('/api/financial-accounts/transfers',['sourceAccountId'=>$s['cash'],'targetAccountId'=>$s['bank'],'amount'=>'100.00','requestKey'=>'movement-after-excess-preview','transferredAt'=>gmdate('Y-m-d\TH:i:s\Z'),'reason'=>'Actual separate deposit','confirmedActualTransfer'=>true]);$this->assertResponseIsSuccessful();
         $before=$this->linkedCashEvidence();$this->recordExcessCorrection($s,$d);$this->assertResponseStatusCodeSame(409);$this->assertSame($before,$this->linkedCashEvidence());
     }
-    public function testExcessCorrectionExecutionAuditFailureRollsBackProofLedgerCreditAndVersion(): void
+    public static function excessCorrectionAuditAmounts(): iterable{yield ['650.00'];yield ['500.00'];}
+    #[DataProvider('excessCorrectionAuditAmounts')]
+    public function testExcessCorrectionExecutionAuditFailureRollsBackProofLedgerCreditAndVersion(string $amount): void
     {
-        $s=$this->excessCorrectionCase();$this->previewExcessCorrection($s);$this->assertResponseIsSuccessful();$d=$this->excessCorrectionPayload($this->body());$before=$this->linkedCashEvidence();$credit=$this->db()->fetchAllAssociative('SELECT * FROM customer_credit');
+        $s=$this->excessCorrectionCase();$this->previewExcessCorrection($s,['correctedAmount'=>$amount]);$this->assertResponseIsSuccessful();$d=$this->excessCorrectionPayload($this->body());$before=$this->linkedCashEvidence();$credit=$this->db()->fetchAllAssociative('SELECT * FROM customer_credit');
         $em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());$em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $e):void{foreach($e->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $x)if($x instanceof ActivityLog&&$x->getEntityType()==='ExcessPaymentCorrection')throw new \RuntimeException('Excess correction audit unavailable');}});
         $request=Request::create('/excess','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($d));
         try{self::getContainer()->get(\App\Service\WorkspaceExcessPaymentCorrections::class)->record($user,$request,$s['r']->getId(),$s['receiptId']);$this->fail('Audit failure ignored');}catch(\RuntimeException $e){$this->assertSame('Excess correction audit unavailable',$e->getMessage());}
@@ -1284,6 +1286,63 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
     {
         $s=$this->excessCorrectionCase();$this->previewExcessCorrection($s);$this->assertResponseIsSuccessful();$this->recordExcessCorrection($s,$this->excessCorrectionPayload($this->body()));$this->assertResponseIsSuccessful();
         $this->db()->executeStatement("UPDATE customer_credit SET used_amount='1.00'");$this->httpClient->request('GET',$this->excessHistoryUrl($s));$this->assertResponseStatusCodeSame(409);
+    }
+    #[DataProvider('excessPrincipalAmounts')]
+    public function testExcessPrincipalCorrectionReopensOnlyTrueRentalDebtWithoutCashRefund(string $amount,string $debt): void
+    {
+        $s=$this->excessCorrectionCase();$payments=$this->db()->fetchAllAssociative('SELECT * FROM paiement');
+        $this->previewExcessCorrection($s,['correctedAmount'=>$amount]);$this->assertResponseIsSuccessful();$p=$this->body();$this->assertSame($debt,$p['proposedRentalDebt']);
+        $this->recordExcessCorrection($s,$this->excessCorrectionPayload($p));$this->assertResponseIsSuccessful();$correction=$this->body();
+        $this->assertSame('600.00',$correction['oldRentalAllocatedAmount']);$this->assertSame($amount,$correction['newRentalAllocatedAmount']);$this->assertSame($amount,$correction['rentalPaidAfterCorrection']);$this->assertSame($debt,$correction['rentalDebtAfterCorrection']);
+        $this->assertSame('0.00',$correction['actualCustomerRefund']);$this->assertSame($payments,$this->db()->fetchAllAssociative('SELECT * FROM paiement'));
+        $this->assertSame($amount,$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));
+        $this->httpClient->request('GET','/api/client/debtors');$this->assertResponseIsSuccessful();$this->assertSame((float)$debt,(float)$this->data()[0]['outstandingDebt']);
+        $this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/credits');$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['availableCredit']);
+        $this->httpClient->request('GET',$this->excessHistoryUrl($s));$this->assertResponseIsSuccessful();$this->assertSame($amount,$this->body()['currentRentalAllocatedAmount']);$this->assertSame($debt,$this->data()[0]['rentalDebtAfterCorrection']);
+    }
+    public static function excessPrincipalAmounts(): iterable{yield ['500.00','100.00'];yield ['100.00','500.00'];}
+    #[DataProvider('excessPrincipalReallocations')]
+    public function testExcessPrincipalCorrectionKeepsLaterPaymentWhenCorrectingOriginalReceiptAgain(string $amount,string $credit,string $balance): void
+    {
+        $s=$this->excessCorrectionCase();$this->previewExcessCorrection($s,['correctedAmount'=>'500.00']);$this->assertResponseIsSuccessful();$this->recordExcessCorrection($s,$this->excessCorrectionPayload($this->body()));$this->assertResponseIsSuccessful();
+        $this->pay($s,['expectedVersion'=>6,'requestKey'=>'true-debt-collected-after-excess-correction','amount'=>'100.00']);$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['outstandingAfterPayment']);
+        $this->previewExcessCorrection($s,['expectedVersion'=>7,'expectedCreditVersion'=>2,'correctedAmount'=>$amount]);$this->assertResponseIsSuccessful();$p=$this->body();
+        $this->assertSame('100.00',$p['otherRentalPaidAmount']);$this->assertSame('500.00',$p['originalRentalAllocatedAmount']);$this->assertSame('500.00',$p['proposedRentalAllocatedAmount']);$this->assertSame($credit,$p['proposedCreditAmount']);
+        $this->recordExcessCorrection($s,$this->excessCorrectionPayload($p));$this->assertResponseIsSuccessful();$this->assertSame('600.00',$this->body()['rentalPaidAfterCorrection']);
+        $this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->httpClient->request('GET','/api/client/debtors');$this->assertResponseIsSuccessful();$this->assertSame([],$this->data());
+        $this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/credits');$this->assertResponseIsSuccessful();$this->assertSame($credit,$this->body()['availableCredit']);
+        $this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseIsSuccessful();$this->assertSame($balance,$this->body()['recordedBalance']);
+    }
+    public static function excessPrincipalReallocations(): iterable{yield ['600.00','100.00','1700.00'];yield ['650.00','150.00','1750.00'];}
+    public function testExcessPrincipalCorrectionIncludesOtherAppliedCreditAsNoncashRentalSettlement(): void
+    {
+        $s=$this->prepareCreditUse();$s['receiptId']=(int)$this->db()->fetchOne('SELECT id FROM rental_payment_receipt WHERE reservation_id=?',[$s['r']->getId()]);
+        $target=$s;$target['r']=$s['target'];$this->pay($target,['expectedVersion'=>4,'requestKey'=>'other-receipt-excess-for-origin-debt','amount'=>'700.00','retainExcessAsCredit'=>true]);$this->assertResponseIsSuccessful();$otherCredit=(int)$this->db()->fetchOne('SELECT id FROM customer_credit WHERE source_receipt_id=?',[$this->body()['id']]);
+        $this->previewExcessCorrection($s,['correctedAmount'=>'500.00']);$this->assertResponseIsSuccessful();$this->recordExcessCorrection($s,$this->excessCorrectionPayload($this->body()));$this->assertResponseIsSuccessful();
+        $origin=$s;$origin['target']=$s['r'];$this->useCredit($origin,['expectedVersion'=>6,'creditId'=>$otherCredit,'amount'=>'50.00']);$this->assertResponseIsSuccessful();
+        $this->previewExcessCorrection($s,['expectedVersion'=>7,'expectedCreditVersion'=>2,'correctedAmount'=>'650.00']);$this->assertResponseIsSuccessful();$p=$this->body();
+        $this->assertSame('50.00',$p['otherRentalPaidAmount']);$this->assertSame('550.00',$p['proposedRentalAllocatedAmount']);$this->assertSame('100.00',$p['proposedCreditAmount']);
+        $this->recordExcessCorrection($s,$this->excessCorrectionPayload($p));$this->assertResponseIsSuccessful();$this->assertSame('600.00',$this->body()['rentalPaidAfterCorrection']);
+        $this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));$this->assertSame('50.00',$this->db()->fetchOne('SELECT used_amount FROM customer_credit WHERE id=?',[$otherCredit]));
+    }
+    public function testExcessPrincipalCorrectionCanCancelAndRefundOnlyCorrectedPrincipal(): void
+    {
+        $s=$this->excessCorrectionCase();$this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['payment.refund'])],['id'=>$s['assignment']->getId()]);$this->previewExcessCorrection($s,['correctedAmount'=>'500.00']);$this->assertResponseIsSuccessful();$this->recordExcessCorrection($s,$this->excessCorrectionPayload($this->body()));$this->assertResponseIsSuccessful();
+        $this->post('/api/reservation/'.$s['r']->getId().'/paid-cancellation-preview',['expectedVersion'=>6,'initiator'=>'customer']);$this->assertResponseIsSuccessful();$review=$this->body();$this->assertSame('500.00',$review['originalCollectedAmount']);$this->assertSame('500.00',$review['amountToRefund']);
+        $this->cancelPaid($s,$review,['expectedVersion'=>6]);$this->assertResponseIsSuccessful();$cancel=$this->body();
+        $this->post('/api/reservation/'.$s['r']->getId().'/refunds',['expectedVersion'=>7,'cancellationId'=>$cancel['id'],'requestKey'=>'refund-corrected-principal-only','accountId'=>$s['cash'],
+            'amount'=>'500.00','refundedAt'=>gmdate('Y-m-d\TH:i:s\Z'),'reason'=>'Actual corrected funds returned','confirmedActualRefund'=>true]);$this->assertResponseIsSuccessful();
+        $this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseIsSuccessful();$this->assertSame('1000.00',$this->body()['recordedBalance']);
+        $this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/credits');$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['availableCredit']);
+    }
+    public function testExcessPrincipalCorrectionReadsLegacyUnchangedPrincipalProofBeforeNewAdjustment(): void
+    {
+        $s=$this->excessCorrectionCase();$this->previewExcessCorrection($s);$this->assertResponseIsSuccessful();$this->recordExcessCorrection($s,$this->excessCorrectionPayload($this->body()));$this->assertResponseIsSuccessful();$id=$this->body()['id'];
+        $row=$this->db()->fetchAssociative('SELECT reviewed_proposal,request_snapshot FROM excess_payment_correction WHERE id=?',[$id]);$p=json_decode($row['reviewed_proposal'],true);$request=json_decode($row['request_snapshot'],true);
+        foreach(['allocationModel','agreedRentalTotal','otherRentalPaidAmount'] as $key)unset($p[$key]);$request['reviewedProposal']=$p;
+        $this->db()->update('excess_payment_correction',['reviewed_proposal'=>json_encode($p),'request_snapshot'=>json_encode($request)],['id'=>$id]);
+        $this->httpClient->request('GET',$this->excessHistoryUrl($s));$this->assertResponseIsSuccessful();$this->assertSame('600.00',$this->body()['currentRentalAllocatedAmount']);
+        $this->previewExcessCorrection($s,['expectedVersion'=>6,'expectedCreditVersion'=>2,'correctedAmount'=>'500.00']);$this->assertResponseIsSuccessful();$this->recordExcessCorrection($s,$this->excessCorrectionPayload($this->body()));$this->assertResponseIsSuccessful();$this->assertSame('100.00',$this->body()['rentalDebtAfterCorrection']);
     }
     #[DataProvider('pureCreditFeeCases')]
     public function testPureCreditFeeExecutionRecognizesFeeAndRestoresOnlyRemainderWithoutCash(string $fee,string $available,bool $multiple): void

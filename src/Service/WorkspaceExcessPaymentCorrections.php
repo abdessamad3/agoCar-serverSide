@@ -35,11 +35,11 @@ final class WorkspaceExcessPaymentCorrections
             $input=array_intersect_key($d,array_flip(['expectedVersion','expectedCreditVersion','correctedAmount']));$preview=Request::create('/excess-preview','POST',server:$request->server->all(),content:json_encode($input));
             $p=$this->previews->excessPreview($user,$preview,$id,$receiptId);
             if($this->canonical($p)!==$d['reviewedProposal'])throw new ConflictHttpException('Excess correction sources changed; review their current effects again.');
-            if($p['issues']!==[]||$p['proposedRentalAllocatedAmount']!==$p['originalRentalAllocatedAmount'])throw new ConflictHttpException('Credit shortfalls, dependent funds, counted cash or rental-principal changes require dedicated settlement review.');
+            if($p['issues']!==[])throw new ConflictHttpException('Credit shortfalls, dependent funds or counted cash require dedicated settlement review.');
             $r=$this->em->find(Reservation::class,$id);$receipt=$this->em->find(RentalPaymentReceipt::class,$receiptId);$credit=$this->em->find(CustomerCredit::class,$p['creditId']);$this->em->refresh($credit,LockMode::PESSIMISTIC_WRITE);$at=new \DateTimeImmutable('now',new \DateTimeZone('UTC'));
             $entry=FinancialAccountEntry::excessPaymentCorrection($receipt->getAccount(),$receiptId,$d['expectedVersion'],$p['accountChange'],$user->getId(),$d['reason'],$at);
             $proof=new ExcessPaymentCorrection($r,$receipt,$credit,$entry,$user->getId(),$d,$d['reviewedProposal'],$at);$this->em->persist($entry);$this->em->persist($proof);$this->em->flush();
-            $credit->recordSourceCorrection($proof);$r->setWorkspaceDraftVersion($d['expectedVersion']+1);$this->em->flush();
+            $credit->recordSourceCorrection($proof);$r->setMontantPaye($p['proposedRentalPaidAmount'])->setWorkspaceDraftVersion($d['expectedVersion']+1);$this->em->flush();
             $this->proof->reviewCredit($credit->getId(),$a,true);$this->credits->review($credit->getId(),$a,true);$this->rentalHistory->review($r,$a,true);$this->ledger->balances([$receipt->getAccount()],$a,true);
             $result=$proof->data();$this->activity->logCreate('ExcessPaymentCorrection',$proof->getId(),$result+['reviewedProposal'=>$p],$a->bureau);return $result;
         });

@@ -173,3 +173,9 @@ The counter stores successful JUnit/exit evidence and the saved Git commit.
 It cannot read subscription credits or detect a reset: close/start credit cycles
 only on user instruction; preserve cumulative and weekly history. This is a
 productivity measure, not a pause or full-regression scheduling threshold.
+
+2.86: 45 tests / 1158 assertions final and 12 tests / 336 assertions focused checks passed,
+exit 0, zero errors/failures/skips; suites overlap. Schema/lint passed. Refund
+fixture now has explicit refund authority; no production grant change. First
+eligible completed task after counter baseline 2.85; record once with its commit.
+No full restart, baseline reset or count-based pause.

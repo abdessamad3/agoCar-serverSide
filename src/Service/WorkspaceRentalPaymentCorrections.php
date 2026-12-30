@@ -50,7 +50,9 @@ final class WorkspaceRentalPaymentCorrections
             $price=$this->prices->current($r,$a,true);$confirmation=$r->getWorkspaceConfirmation();if(!$price||!$confirmation||$confirmation->data()['acceptedPriceId']!==$price->getId()||$confirmation->data()['agreedTotal']!==$r->getTotal()||$data['acceptedPriceId']!==$price->getId()||$data['confirmationId']!==$confirmation->getId())throw new ConflictHttpException('Review the original accepted and confirmed agreement.');
             $account=$receipt->getAccount();$this->em->refresh($account,LockMode::PESSIMISTIC_WRITE);$balance=$this->ledger->balances([$account],$a,true)[$account->getId()]['recordedBalance'];
             $old=WorkspacePricingMoney::cents($history['correctedReceiptAmounts'][$receiptId],false);if($old===$new)throw new ConflictHttpException('The corrected actual receipt is unchanged.');
-            $principal=WorkspacePricingMoney::cents($data['rentalAllocatedAmount'],false);$newPrincipal=min($principal,$new);$newCredit=$new-$newPrincipal;
+            $principal=WorkspacePricingMoney::cents($history['effectiveReceiptAmounts'][$receiptId],false);$total=WorkspacePricingMoney::cents($r->getTotal(),false);$otherPaid=$history['collectedCents']-$principal;
+            if($principal<=0||$otherPaid<0||$otherPaid+$principal>$total)throw new ConflictHttpException('Review the current rental allocations.');
+            $newPrincipal=min($total-$otherPaid,$new);$newCredit=$new-$newPrincipal;
             $committed=$credit['usedCents']+$credit['refundedCents'];$shortfall=max(0,$committed-$newCredit);$proposedBalance=WorkspacePricingMoney::cents($balance)+$new-$old;
             $newPaid=$history['collectedCents']+$newPrincipal-$principal;$issues=[];if($r->getDeletedAt()!==null)$issues[]='rental_archived';
             if($shortfall>0)$issues[]='credit_already_used_or_refunded';
@@ -60,7 +62,7 @@ final class WorkspaceRentalPaymentCorrections
                 if($state['status']==='approved'&&$data['ledgerEntryId']<=$state['request']['cutoffEntryId']){$issues[]='linked_cash_settlement_review_required';break;}
             return ['reservationId'=>$id,'receiptId'=>$receiptId,'creditId'=>(int)$creditId,'requestVersion'=>$r->getWorkspaceDraftVersion(),'creditVersion'=>(int)$credit['usage_version'],
                 'originalReceivedAmount'=>WorkspacePricingMoney::format($old),'correctedReceivedAmount'=>WorkspacePricingMoney::format($new),'accountChange'=>WorkspacePricingMoney::format($new-$old),
-                'originalRentalAllocatedAmount'=>$data['rentalAllocatedAmount'],'proposedRentalAllocatedAmount'=>WorkspacePricingMoney::format($newPrincipal),
+                'allocationModel'=>'current_rental_balance','agreedRentalTotal'=>$r->getTotal(),'otherRentalPaidAmount'=>WorkspacePricingMoney::format($otherPaid),'originalRentalAllocatedAmount'=>WorkspacePricingMoney::format($principal),'proposedRentalAllocatedAmount'=>WorkspacePricingMoney::format($newPrincipal),
                 'currentRentalPaidAmount'=>WorkspacePricingMoney::format($history['collectedCents']),'proposedRentalPaidAmount'=>WorkspacePricingMoney::format($newPaid),
                 'proposedRentalDebt'=>WorkspacePricingMoney::format(max(0,WorkspacePricingMoney::cents($r->getTotal(),false)-$newPaid)),
                 'originalCreditAmount'=>WorkspacePricingMoney::format($credit['effectiveAmountCents']),'proposedCreditAmount'=>WorkspacePricingMoney::format($newCredit),'creditChange'=>WorkspacePricingMoney::format($newCredit-$credit['effectiveAmountCents']),
