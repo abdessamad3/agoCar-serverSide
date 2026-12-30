@@ -110,12 +110,27 @@ final class WorkspaceVehicleBankFinancing
     }
     public function history(Utilisateur $user,Request $request,int $id): array
     {
-        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);$f=$this->source($a,$id);$raw=$request->query->all();
-        if(array_diff(array_keys($raw),['page','limit']))throw new UnprocessableEntityHttpException('Use page and limit only.');
-        $page=$raw['page']??'1';$limit=$raw['limit']??'20';if(!is_string($page)||!preg_match('/\A[1-9][0-9]{0,5}\z/',$page)||!is_string($limit)||!preg_match('/\A[1-9][0-9]?\z/',$limit)||(int)$limit>50)throw new UnprocessableEntityHttpException('Use a positive page and limit up to 50.');
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);$f=$this->source($a,$id);[$page,$limit]=$this->pagination($request->query->all());
         $versions=$this->em->createQuery('SELECT v.versionNumber FROM App\\Entity\\VehicleBankScheduleVersion v WHERE v.financing=:f ORDER BY v.versionNumber DESC')->setParameter('f',$f)->setFirstResult(((int)$page-1)*(int)$limit)->setMaxResults((int)$limit)->getScalarResult();$items=[];
         foreach($versions as $row){$data=$this->checkedVersion($f,(int)$row['versionNumber'])->data();unset($data['installments']);$items[]=$data;}
         $total=(int)$this->em->createQuery('SELECT COUNT(v.id) FROM App\\Entity\\VehicleBankScheduleVersion v WHERE v.financing=:f')->setParameter('f',$f)->getSingleScalarResult();
         return ['financingId'=>$id,'items'=>$items,'page'=>(int)$page,'limit'=>(int)$limit,'total'=>$total];
+    }
+
+    private function pagination(array $raw): array
+    {
+        if(array_diff(array_keys($raw),['page','limit']))throw new UnprocessableEntityHttpException('Use page and limit only.');
+        $page=$raw['page']??'1';$limit=$raw['limit']??'20';
+        if(!is_string($page)||!preg_match('/\A[1-9][0-9]{0,5}\z/',$page)||!is_string($limit)||!preg_match('/\A[1-9][0-9]?\z/',$limit)||(int)$limit>50)throw new UnprocessableEntityHttpException('Use a positive page and limit up to 50.');return [(int)$page,(int)$limit];
+    }
+    public function listing(Utilisateur $user,Request $request): array
+    {
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);$raw=$request->query->all();$vehicle=$raw['vehicleId']??null;unset($raw['vehicleId']);[$page,$limit]=$this->pagination($raw);
+        if($vehicle!==null&&(!is_string($vehicle)||!preg_match('/\A[1-9][0-9]{0,9}\z/',$vehicle)||(int)$vehicle>2147483647))throw new UnprocessableEntityHttpException('Use a positive vehicle ID.');
+        $q=$this->em->getRepository(VehicleBankFinancing::class)->createQueryBuilder('f')->where('f.company=:company AND f.bureau=:agency')->setParameter('company',$a->membership->getCompany())->setParameter('agency',$a->bureau);
+        if($vehicle!==null)$q->andWhere('IDENTITY(f.vehicle)=:vehicle')->setParameter('vehicle',(int)$vehicle);
+        $total=(int)(clone $q)->select('COUNT(f.id)')->getQuery()->getSingleScalarResult();$rows=$q->orderBy('f.id','DESC')->setFirstResult(($page-1)*$limit)->setMaxResults($limit)->getQuery()->getResult();$items=[];
+        foreach($rows as $f){$v=$this->checkedVersion($f,$this->latestNumber($f))->data();unset($v['installments']);$items[]=$f->data()+['schedule'=>$v,'paymentRecorded'=>false,'newCashMovement'=>'0.00'];}
+        return ['items'=>$items,'page'=>$page,'limit'=>$limit,'total'=>$total];
     }
 }

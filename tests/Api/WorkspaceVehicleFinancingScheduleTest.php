@@ -225,4 +225,35 @@ final class WorkspaceVehicleFinancingScheduleTest extends ApiTestCase
         $s=$this->scope();$id=$this->createBankFinancing($s)['id'];$d=$this->updatedBankPayload($id);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();
         require_once dirname(__DIR__,2).'/src/Migrations/Version20261230133222.php';$m=new \DoctrineMigrations\Version20261230133222($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$m->down(new \Doctrine\DBAL\Schema\Schema());
     }
+
+    public function testFinancingListShowsLatestScopedSummariesAndVehicleFiltering(): void
+    {
+        $s=$this->scope('accountant',true);$first=$this->createBankFinancing($s);$id=$first['id'];$d=$this->updatedBankPayload($id);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();
+        $create=$this->financingPayload($s);$create['requestKey']='second-bank-contract-001';$create['contractReference']='BANK-002';$this->saveFinancing($create);$this->assertResponseIsSuccessful();$second=$this->body();
+        $otherVehicle=$this->makeVoiture($this->em->find(\App\Entity\Bureau::class,$s['agency']->getId()),'BANK-SECOND-CAR');$this->em->flush();$other=$s;$other['vehicle']=$otherVehicle;$create=$this->financingPayload($other);$create['requestKey']='third-bank-contract-001';$this->saveFinancing($create);$this->assertResponseIsSuccessful();
+        $before=[];foreach(['activity_log','financial_account_entry','paiement','vehicle_bank_schedule_version'] as $t)$before[$t]=$this->db()->fetchOne('SELECT COUNT(*) FROM '.$t);
+        $this->httpClient->request('GET','/api/workspaces/vehicle-financing?vehicleId='.$s['vehicle']->getId());$this->assertResponseIsSuccessful();$this->assertSame(2,$this->body()['total']);$this->assertSame([$second['id'],$id],array_column($this->body()['items'],'id'));$this->assertSame(2,$this->body()['items'][1]['schedule']['version']);$this->assertSame('3200.00',$this->body()['items'][1]['schedule']['totalScheduledAmount']);$this->assertArrayNotHasKey('installments',$this->body()['items'][0]['schedule']);$this->assertStringContainsString('no-store',$this->httpClient->getResponse()->headers->get('Cache-Control'));
+        $this->httpClient->request('GET','/api/workspaces/vehicle-financing?limit=1&page=2');$this->assertResponseIsSuccessful();$this->assertSame(3,$this->body()['total']);$this->assertSame($second['id'],$this->body()['items'][0]['id']);
+        foreach([$s['otherVehicle'],$s['foreignVehicle']] as $vehicle){$this->httpClient->request('GET','/api/workspaces/vehicle-financing?vehicleId='.$vehicle->getId());$this->assertResponseIsSuccessful();$this->assertSame(0,$this->body()['total']);$this->assertSame([],$this->body()['items']);}
+        foreach($before as $t=>$n)$this->assertSame($n,$this->db()->fetchOne('SELECT COUNT(*) FROM '.$t));
+    }
+    public function testFinancingListRetainsOriginalAgencyAfterArchiveAndTransfer(): void
+    {
+        $s=$this->scope('accountant',true);$f=$this->createBankFinancing($s);$this->db()->executeStatement('UPDATE voiture SET bureau_id=?,deleted_at=UTC_TIMESTAMP(),immatriculation=? WHERE id=?',[$s['other']->getId(),'HIDDEN-NEW-REG',$s['vehicle']->getId()]);
+        $this->httpClient->request('GET','/api/workspaces/vehicle-financing');$this->assertResponseIsSuccessful();$this->assertSame(1,$this->body()['total']);$this->assertSame($f['id'],$this->body()['items'][0]['id']);$this->assertSame('BANK-LOCAL',$this->body()['items'][0]['schedule']['vehicleRegistration']);$this->assertStringNotContainsString('HIDDEN-NEW-REG',$this->httpClient->getResponse()->getContent());
+        $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['other']->getId());$this->httpClient->request('GET','/api/workspaces/vehicle-financing');$this->assertResponseIsSuccessful();$this->assertSame(0,$this->body()['total']);
+    }
+    public function testFinancingListRejectsUnboundedFiltersAndRevokedReadAuthority(): void
+    {
+        $s=$this->scope();$this->createBankFinancing($s);
+        foreach(['page=0','limit=51','vehicleId[]=1','vehicleId=-1','vehicleId=2147483648','companyId=1'] as $query){$this->httpClient->request('GET','/api/workspaces/vehicle-financing?'.$query);$this->assertResponseStatusCodeSame(422);}
+        $this->db()->update('agency_membership',['denied_permissions'=>json_encode(['vehicle.view'])],['id'=>$s['assignment']->getId()]);$this->httpClient->request('GET','/api/workspaces/vehicle-financing');$this->assertResponseStatusCodeSame(403);
+        $this->db()->update('agency_membership',['denied_permissions'=>'[]'],['id'=>$s['assignment']->getId()]);$this->db()->update('company_membership',['active'=>0],['id'=>$s['member']->getId()]);$this->httpClient->request('GET','/api/workspaces/vehicle-financing');$this->assertResponseStatusCodeSame(404);
+    }
+    public function testFinancingListRequiresFinancialReadOrDelegatedManagementAndRejectsCorruption(): void
+    {
+        $s=$this->scope();$f=$this->createBankFinancing($s);$this->db()->update('agency_membership',['roles'=>json_encode(['employee'])],['id'=>$s['assignment']->getId()]);$this->httpClient->request('GET','/api/workspaces/vehicle-financing');$this->assertResponseStatusCodeSame(403);
+        $this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['financing.schedule_manage'])],['id'=>$s['assignment']->getId()]);$this->httpClient->request('GET','/api/workspaces/vehicle-financing');$this->assertResponseIsSuccessful();$this->assertSame(1,$this->body()['total']);
+        $p=json_decode($this->db()->fetchOne('SELECT snapshot FROM vehicle_bank_schedule_version WHERE id=?',[$f['schedule']['id']]),true);$p['totalScheduledAmount']='0.01';$this->db()->update('vehicle_bank_schedule_version',['snapshot'=>json_encode($p)],['id'=>$f['schedule']['id']]);$this->httpClient->request('GET','/api/workspaces/vehicle-financing');$this->assertResponseStatusCodeSame(409);
+    }
 }
