@@ -27,6 +27,8 @@ class CreditFeeAllocationReview
         if(($request['customerApproved']??null)!==true||($proposal['sourceAllocationComplete']??false)!==true||($proposal['reservationId']??null)!==$r->getId()||($proposal['requestVersion']??null)!==$r->getWorkspaceDraftVersion())throw new \LogicException('A current customer-approved source proposal is required.');
         $this->reservation=$r;$this->companyId=$company;$this->bureauId=$agency;$this->clientId=$r->getClient()->getId();$this->actorUserId=$actor;$this->sourceVersion=$proposal['requestVersion'];$this->requestKey=$request['requestKey'];$this->reason=$request['reason'];$this->requestSnapshot=$request;$this->reviewedProposal=$proposal;$this->recordedAt=new \DateTimeImmutable('now',new \DateTimeZone('UTC'));
     }
+    public function requestSnapshot(): array{return $this->requestSnapshot;}
+    public function proposal(): array{return $this->reviewedProposal;}
     public function matches(int $r,array $request,array $proposal): bool{return $this->reservation->getId()===$r&&$this->requestSnapshot===$request&&$this->reviewedProposal===$proposal;}
     public function data(): array{return ['id'=>$this->id,'reservationId'=>$this->reservation->getId(),'companyId'=>$this->companyId,'agencyId'=>$this->bureauId,'clientId'=>$this->clientId,'actorUserId'=>$this->actorUserId,'sourceVersion'=>$this->sourceVersion,'customerApproved'=>$this->customerApproved,'reason'=>$this->reason,'reviewedProposal'=>$this->reviewedProposal,'recordedAt'=>$this->recordedAt->format(DATE_ATOM),'status'=>'review_recorded','executionAvailable'=>false,'newCashMovement'=>'0.00','cancellationRecorded'=>false,'creditRetentionRecorded'=>false];}
 }

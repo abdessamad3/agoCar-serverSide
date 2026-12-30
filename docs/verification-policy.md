@@ -122,3 +122,16 @@ regression remains cancelled and the previous full baseline stays 2.45.
 or full-regression restart. New schema was checked on the dedicated test DB only.
 
 2.78 passed focused checks; work batch 7/20, continue on success. No full run.
+
+## 2.79 checkpoint and current continuation rule
+
+Latest explicit user instruction supersedes all historical twenty-change and
+repaired-failure pause rules above: continue approved V3 work, fix and verify
+failures without stopping, and give concise progress. Full regression remains
+cancelled until explicitly requested. The 28 increments since 2.51 are tracking
+only; no automatic counter reset or new full baseline.
+
+2.79: 10 focused tests / 369 assertions and 22 final affected tests / 518
+assertions passed (overlapping suites), exit 0, zero errors/failures/skips.
+Dedicated-test migration/schema and final container lint passed. See
+[execution proof](phase-2-pure-credit-fee-execution.md). Continue to partial fees.

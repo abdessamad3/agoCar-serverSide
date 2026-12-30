@@ -56,6 +56,12 @@ class CustomerCredit
         $this->usedAmount=WorkspacePricingMoney::format($used-$amount);++$this->usageVersion;
     }
 
+    public function recordFeeAllocation(CreditFeeAllocationExecution $proof,array $p): void
+    {
+        $restored=WorkspacePricingMoney::cents($p['restoredAmount'],false);$retained=WorkspacePricingMoney::cents($p['retainedForFee'],false);$used=WorkspacePricingMoney::cents($this->usedAmount,false);
+        if($proof->getId()===null||$proof->getCompanyId()!==$this->companyId||$proof->getBureauId()!==$this->bureauId||$proof->getClientId()!==$this->clientId||!in_array($p,$proof->allocations(),true)||$p['creditId']!==$this->id||$p['sourceCreditVersion']!==$this->usageVersion||$p['proposedCreditVersion']!==$this->usageVersion+1||$restored+$retained!==WorkspacePricingMoney::cents($p['originalUsedAmount'],false)||$restored+$retained<=0||$restored>$used||$p['proposedAvailableCredit']!==WorkspacePricingMoney::format(WorkspacePricingMoney::cents($this->amount,false)-$used-WorkspacePricingMoney::cents($this->refundedAmount,false)+$restored))throw new \LogicException('A persisted eligible credit-fee allocation is required.');
+        $this->usedAmount=WorkspacePricingMoney::format($used-$restored);++$this->usageVersion;
+    }
     public function recordRefund(CustomerCreditRefund $proof): void
     {
         $amount=WorkspacePricingMoney::cents($proof->getAmount(),false);$refunded=WorkspacePricingMoney::cents($this->refundedAmount,false);$available=WorkspacePricingMoney::cents($this->amount,false)-WorkspacePricingMoney::cents($this->usedAmount,false)-$refunded;

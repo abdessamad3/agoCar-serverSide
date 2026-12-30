@@ -33,7 +33,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
         \App\Controller\Api\RentalPaymentController::class => ['record'],
         \App\Controller\Api\FinancialAccountController::class => ['open'],
         \App\Controller\Api\AccountTransferController::class => ['record'],
-        \App\Controller\Api\RentalCancellationController::class => ['cancel', 'preview', 'decideFee', 'paidPreview', 'feeAllocationPreview', 'recordFeeAllocationReview', 'cancelPaid'],
+        \App\Controller\Api\RentalCancellationController::class => ['cancel', 'preview', 'decideFee', 'paidPreview', 'feeAllocationPreview', 'recordFeeAllocationReview', 'executeFeeAllocation', 'cancelPaid'],
         \App\Controller\Api\RentalAgreementRevisionController::class => ['revise'],
         \App\Controller\Api\RentalConfirmationController::class => ['confirm'],
         \App\Controller\Api\RentalFollowUpController::class => ['record'],
