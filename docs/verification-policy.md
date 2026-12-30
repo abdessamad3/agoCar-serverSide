@@ -105,3 +105,6 @@ success. Full-test backlog is unchanged and full regression remains cancelled.
 
 2.76 passed focused checks; continuous work batch 5/20, no success pause. Full
 regression remains cancelled and the previous full baseline stays 2.45.
+
+2.77 passed focused checks; continuous work batch 6/20. No successful-check pause
+or full-regression restart. New schema was checked on the dedicated test DB only.

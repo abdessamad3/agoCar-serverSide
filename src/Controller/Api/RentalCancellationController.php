@@ -11,6 +11,11 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class RentalCancellationController extends AbstractController
 {
+    #[Route('/api/reservation/{id}/credit-fee-allocation-reviews',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
+    public function recordFeeAllocationReview(int $id,Request $request,\App\Service\WorkspaceCreditFeeAllocationReviews $service): JsonResponse
+    {
+        $r=$this->json($service->record($this->getUser(),$request,$id));$r->headers->set('Cache-Control','private, no-store');return $r;
+    }
     #[Route('/api/reservation/{id}/credit-fee-allocation-preview',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
     public function feeAllocationPreview(int $id,Request $request,WorkspaceRentalCancellation $service): JsonResponse
     {
