@@ -969,6 +969,81 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         $this->httpClient->request('GET','/api/reservation/'.$s['target']->getId().'/credit-fee-allocation-reviews');$this->assertResponseIsSuccessful();
         $this->assertTrue($this->data()[0]['executionRecorded']);
     }
+    private function creditFeeExecutionDetailUrl(array $s,int $executionId): string
+    {
+        return '/api/reservation/'.$s['target']->getId().'/credit-fee-allocation-executions/'.$executionId;
+    }
+    public function testCreditFeeExecutionDetailDistinguishesOriginalAllocationFromCurrentRefund(): void
+    {
+        $s=$this->mixedCreditFeeExecutionCase();$this->executePureCreditFee($s);$this->assertResponseIsSuccessful();$execution=$this->body();
+        $url=$this->creditFeeExecutionDetailUrl($s,$execution['id']);$before=$this->linkedCashEvidence();
+        $this->httpClient->request('GET',$url);$this->assertResponseIsSuccessful();$detail=$this->body();
+        $this->assertTrue($detail['readOnly']);$this->assertSame('0.00',$detail['newCashMovement']);
+        $this->assertSame($execution,$detail['recordedExecution']);$this->assertSame('170.00',$detail['recordedAllocation']['amountToRefund']);
+        $this->assertSame('170.00',$detail['currentSettlement']['amountToRefund']);$this->assertSame('50.00',$detail['currentSettlement']['recognizedCancellationFees']);
+        $this->assertSame('80.00',$detail['currentCreditBalances'][0]['availableCredit']);$this->assertSame('20.00',$detail['currentCreditBalances'][0]['usedForCancellationFees']);
+        $this->assertSame($before,$this->linkedCashEvidence());$this->assertStringContainsString('private',$this->httpClient->getResponse()->headers->get('Cache-Control'));
+        $this->assertStringContainsString('no-store',$this->httpClient->getResponse()->headers->get('Cache-Control'));
+        $this->post('/api/reservation/'.$s['target']->getId().'/refunds',['expectedVersion'=>7,'cancellationId'=>$execution['cancellationId'],'requestKey'=>'execution-detail-real-refund',
+            'accountId'=>$s['cash'],'amount'=>'170.00','refundedAt'=>gmdate('Y-m-d\TH:i:s\Z'),'reason'=>'Actual refund before reviewing history','confirmedActualRefund'=>true]);
+        $this->assertResponseIsSuccessful();$before=$this->linkedCashEvidence();$this->httpClient->request('GET',$url);$this->assertResponseIsSuccessful();$after=$this->body();
+        $this->assertSame($execution,$after['recordedExecution']);$this->assertSame($detail['recordedAllocation'],$after['recordedAllocation']);
+        $this->assertSame('0.00',$after['currentSettlement']['amountToRefund']);$this->assertTrue($after['currentSettlement']['cashRefundRecorded']);
+        $this->assertFalse($after['currentSettlement']['financialReviewRequired']);$this->assertSame(8,$after['currentSettlement']['requestVersion']);
+        $this->assertSame($before,$this->linkedCashEvidence());
+    }
+    #[DataProvider('creditOnlyFeeDecisions')]
+    public function testCreditFeeExecutionDetailShowsDecisionAndPartialCollectionWithoutEditAuthority(string $action,string $unusedIncome,string $unusedWaived): void
+    {
+        $s=$this->mixedCreditFeeExecutionCase('350.00','100.00');$this->executePureCreditFee($s);$this->assertResponseIsSuccessful();$execution=$this->body();$url=$this->creditFeeExecutionDetailUrl($s,$execution['id']);
+        $this->post('/api/reservation/'.$s['target']->getId().'/cancellation-fee-decision',['expectedVersion'=>7,'cancellationId'=>$execution['cancellationId'],
+            'action'=>$action,'reason'=>'Owner separately reviewed the difference']);$this->assertResponseIsSuccessful();$decision=$this->body();
+        if($action==='approve'){
+            $this->post('/api/reservation/'.$s['target']->getId().'/cancellation-fee-payments',['expectedVersion'=>8,'feeDecisionId'=>$decision['id'],
+                'requestKey'=>'execution-detail-fee-collection','accountId'=>$s['bank'],'amount'=>'20.00','receivedAt'=>gmdate('Y-m-d\TH:i:s\Z'),'reason'=>'Actual partial difference payment']);$this->assertResponseIsSuccessful();
+        }
+        $this->db()->update('agency_membership',['denied_permissions'=>json_encode(['payment.record','payment.credit_use','payment.credit_restore','payment.refund','rental.cancel','rental.cancel_confirmed','rental.cancellation_fee_decide'])],['id'=>$s['assignment']->getId()]);
+        $before=$this->linkedCashEvidence();$this->httpClient->request('GET',$url);$this->assertResponseIsSuccessful();$detail=$this->body();
+        $this->assertSame($execution,$detail['recordedExecution']);$this->assertSame('50.00',$detail['recordedAllocation']['feeDifferencePendingReview']);
+        $this->assertSame('0.00',$detail['currentSettlement']['feePendingReview']);$this->assertFalse($detail['currentSettlement']['financialReviewRequired']);
+        $this->assertSame($action==='approve'?'30.00':'0.00',$detail['currentSettlement']['outstandingFeeDebt']);
+        $this->assertSame($action==='approve'?'20.00':'0.00',$detail['currentSettlement']['collectedFeeAmount']);
+        $this->assertSame($action==='approve'?'350.00':'300.00',$detail['currentSettlement']['recognizedCancellationFees']);
+        $this->assertSame($before,$this->linkedCashEvidence());
+    }
+    public function testCreditFeeExecutionDetailEnforcesEachViewGrantAndOriginalAgencyScope(): void
+    {
+        $s=$this->mixedCreditFeeExecutionCase();$this->executePureCreditFee($s);$this->assertResponseIsSuccessful();$execution=$this->body();$url=$this->creditFeeExecutionDetailUrl($s,$execution['id']);
+        foreach(['report.financial_view','rental.view','customer.view','vehicle.view','pricing.view','policy.view'] as $permission){
+            $this->db()->update('agency_membership',['denied_permissions'=>json_encode([$permission])],['id'=>$s['assignment']->getId()]);
+            $this->httpClient->request('GET',$url);$this->assertResponseStatusCodeSame(403);
+        }
+        $this->db()->update('agency_membership',['denied_permissions'=>'[]'],['id'=>$s['assignment']->getId()]);
+        $this->httpClient->request('GET',$url.'?page=1');$this->assertResponseStatusCodeSame(422);
+        $this->httpClient->request('GET',$this->creditFeeExecutionDetailUrl($s,999999));$this->assertResponseStatusCodeSame(404);
+        $this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/credit-fee-allocation-executions/'.$execution['id']);$this->assertResponseStatusCodeSame(404);
+        $this->db()->executeStatement('UPDATE reservation SET deleted_at=UTC_TIMESTAMP() WHERE id=?',[$s['target']->getId()]);
+        $this->db()->update('voiture',['bureau_id'=>$s['otherAgency']->getId()],['id'=>$s['car']->getId()]);
+        $this->httpClient->request('GET',$url);$this->assertResponseIsSuccessful();$this->assertTrue($this->body()['currentSettlement']['archived']);
+        $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['otherAgency']->getId());$this->httpClient->request('GET',$url);$this->assertResponseStatusCodeSame(404);
+    }
+    #[DataProvider('creditFeeDetailCorruptions')]
+    public function testCreditFeeExecutionDetailRejectsInconsistentCurrentSettlement(string $kind): void
+    {
+        $s=$this->mixedCreditFeeExecutionCase('350.00','100.00');$this->executePureCreditFee($s);$this->assertResponseIsSuccessful();$execution=$this->body();
+        $this->post('/api/reservation/'.$s['target']->getId().'/cancellation-fee-decision',['expectedVersion'=>7,'cancellationId'=>$execution['cancellationId'],
+            'action'=>'approve','reason'=>'Approved remaining fifty']);$this->assertResponseIsSuccessful();$decision=$this->body();
+        if($kind==='decision')$this->db()->executeStatement("UPDATE rental_cancellation_fee_decision SET approved_amount='60.00' WHERE id=?",[$decision['id']]);
+        elseif($kind==='credit')$this->db()->executeStatement("UPDATE customer_credit SET used_amount='99.00' WHERE id=?",[$s['creditId']]);
+        else{
+            $this->post('/api/reservation/'.$s['target']->getId().'/cancellation-fee-payments',['expectedVersion'=>8,'feeDecisionId'=>$decision['id'],
+                'requestKey'=>'execution-detail-corrupt-collection','accountId'=>$s['cash'],'amount'=>'20.00','receivedAt'=>gmdate('Y-m-d\TH:i:s\Z'),'reason'=>'Actual collection before backing corruption']);$this->assertResponseIsSuccessful();
+            $this->db()->executeStatement("UPDATE financial_account_entry SET amount='19.00' WHERE kind='cancellation_fee_payment'");
+        }
+        $before=$this->linkedCashEvidence();$this->httpClient->request('GET',$this->creditFeeExecutionDetailUrl($s,$execution['id']));$this->assertResponseStatusCodeSame(409);
+        $this->assertSame($before,$this->linkedCashEvidence());
+    }
+    public static function creditFeeDetailCorruptions(): iterable{foreach(['decision','credit','collection'] as $kind)yield [$kind];}
     #[DataProvider('pureCreditFeeCases')]
     public function testPureCreditFeeExecutionRecognizesFeeAndRestoresOnlyRemainderWithoutCash(string $fee,string $available,bool $multiple): void
     {

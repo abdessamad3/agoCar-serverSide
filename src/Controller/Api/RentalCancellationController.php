@@ -11,6 +11,11 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class RentalCancellationController extends AbstractController
 {
+    #[Route('/api/reservation/{id}/credit-fee-allocation-executions/{executionId}',requirements:['id'=>'[1-9][0-9]{0,9}','executionId'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
+    public function feeAllocationExecution(int $id,int $executionId,Request $request,\App\Service\WorkspaceCreditFeeExecutions $service): JsonResponse
+    {
+        $r=$this->json($service->show($this->getUser(),$request,$id,$executionId));$r->headers->set('Cache-Control','private, no-store');return $r;
+    }
     #[Route('/api/reservation/{id}/credit-fee-allocation-executions',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
     public function executeFeeAllocation(int $id,Request $request,\App\Service\WorkspaceCreditFeeExecutions $service): JsonResponse
     {

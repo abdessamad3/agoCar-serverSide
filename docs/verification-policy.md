@@ -144,3 +144,6 @@ No full run. Continue to mixed cash/credit; no count-based pause or baseline res
 skips; schema and container lint passed. The new ledger-corruption test fixture
 was corrected after an initial SQL column error and the case now passes. Continue
 without a repaired-failure pause. Full regression remains cancelled, baseline 2.45.
+
+2.82: 13 tests / 403 assertions passed, exit 0, zero errors/failures/skips; schema/lint passed.
+Continue approved work; no full run, baseline reset or twenty-change pause.
