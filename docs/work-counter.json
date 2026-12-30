@@ -228,6 +228,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "2.97",
+      "title": "سجل أداءات التمويل وتفاصيلها مع فصل التاريخ عن الباقي الحالي",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T14:05:55+00:00",
+      "commit": "b37e460ee0c07d6ab07560b79b9fb76d8ea423dc",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-payment-history-final.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-payment-history-final.exit",
+          "tests": 7,
+          "assertions": 114,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
