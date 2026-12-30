@@ -462,6 +462,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.09",
+      "title": "معاينة الاحتفاظ بالنسخ مع حماية آخر نسخة والملفات المشتركة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T19:00:10+00:00",
+      "commit": "3fd2a3b437fe464a41d9a7ba0a81e085fa206e19",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/backup-retention-preview-final.xml",
+          "exitFile": "/workspace/phase-2-logs/backup-retention-preview-final.exit",
+          "tests": 55,
+          "assertions": 117,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
