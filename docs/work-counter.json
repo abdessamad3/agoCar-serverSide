@@ -246,6 +246,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "2.98",
+      "title": "تأكيد إغلاق الكريدي من البنك بلا أداء جديد وحفظ التاريخ",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T14:12:08+00:00",
+      "commit": "dbf29531a6f3f192c45a0c3c72745b2b3ae7f853",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-closure-final.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-closure-final.exit",
+          "tests": 29,
+          "assertions": 199,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
