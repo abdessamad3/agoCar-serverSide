@@ -336,6 +336,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.02",
+      "title": "حدود الرفع القابلة للتعديل وصور10MB ووثائقPDF20MB",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T17:58:29+00:00",
+      "commit": "1d6bd4b05c95b8cad0dfb94b10572f63e889d21b",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/upload-limits-final-fixed.xml",
+          "exitFile": "/workspace/phase-2-logs/upload-limits-final-fixed.exit",
+          "tests": 83,
+          "assertions": 490,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
