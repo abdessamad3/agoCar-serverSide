@@ -570,6 +570,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.15",
+      "title": "سجل ملكية وحجم وبصمة ملفات الرفع الخاصة الجديدة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T19:24:28+00:00",
+      "commit": "79c77c4241bde54030242b7764171aa47f07f038",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/private-file-registry.xml",
+          "exitFile": "/workspace/phase-2-logs/private-file-registry.exit",
+          "tests": 94,
+          "assertions": 537,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/private-file-registry-rollback-final.xml",
+          "exitFile": "/workspace/phase-2-logs/private-file-registry-rollback-final.exit",
+          "tests": 3,
+          "assertions": 18,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
