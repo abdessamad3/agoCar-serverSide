@@ -705,6 +705,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.21",
+      "title": "احتساب الملفات الخاصة المسجلة فعلياً مع حفظ ملكية الشركة بلا تكرار",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T23:24:29+00:00",
+      "commit": "959899dbde7f191c6fa6869081555e63ce7eb0cd",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/registered-native-file-usage.xml",
+          "exitFile": "/workspace/phase-2-logs/registered-native-file-usage.exit",
+          "tests": 57,
+          "assertions": 343,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
