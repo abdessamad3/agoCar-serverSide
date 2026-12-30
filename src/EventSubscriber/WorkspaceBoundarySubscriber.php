@@ -53,7 +53,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
         \App\Controller\Api\ErrorLogController::class => ['reportClientError'],
     ];
     private const READ_DIRECTORIES = [
-        \App\Controller\Api\CompanyStorageUsageController::class => ['own', 'platform'],
+        \App\Controller\Api\CompanyStorageUsageController::class => ['own', 'platform', 'registryAudit'],
         \App\Controller\Api\PlatformStorageController::class => ['usage', 'alerts'],
         \App\Controller\Api\UploadLimitsController::class => ['platformRead', 'companyRead', 'settings'],
         \App\Controller\Api\VehicleBankDocumentController::class => ['listing', 'download'],

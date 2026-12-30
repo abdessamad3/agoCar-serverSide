@@ -2,10 +2,8 @@
 declare(strict_types=1);
 namespace App\Service;
 use App\Entity\{Company,Utilisateur};
-use App\Security\Workspace\WorkspaceRequestContext;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,NotFoundHttpException};
 final class CompanyFileUsage
 {
     private const QUERIES=[
@@ -29,15 +27,9 @@ final class CompanyFileUsage
         'expense_attachments'=>'SELECT d.id,d.stored_name,d.size AS expected_size,b.company_id AS source_company,e.bureau_id AS source_agency,d.company_id AS declared_company,d.bureau_id AS declared_agency,(e.deleted_at IS NOT NULL) AS archived FROM expense_attachment d LEFT JOIN depense e ON e.id=d.expense_id LEFT JOIN bureau b ON b.id=e.bureau_id WHERE d.company_id=?',
         'bank_documents'=>'SELECT d.id,d.stored_name,d.size AS expected_size,f.company_id AS source_company,f.bureau_id AS source_agency,d.company_id AS declared_company,d.bureau_id AS declared_agency,0 AS archived FROM vehicle_bank_document d LEFT JOIN vehicle_bank_financing f ON f.id=d.financing_id WHERE d.company_id=?',
     ];
-    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private PrivateStoredFileMeter $meter,private LegacyRegisteredFileMeter $legacy){}
-    public function own(Utilisateur $u,Request $r): array
-    {
-        $a=$this->context->selectedAgency($u,$r);if(!$a->allows('storage.company_usage_view'))throw new AccessDeniedHttpException('Company storage usage authority is required.');return $this->measure($a->membership->getCompany());
-    }
-    public function platform(Utilisateur $u,int $id): array
-    {
-        $row=$this->em->getConnection()->fetchAssociative('SELECT actif,roles FROM utilisateur WHERE id=?',[$u->getId()]);$roles=$row?json_decode($row['roles'],true):null;if(!$row||!(bool)$row['actif']||!is_array($roles)||!in_array('ROLE_PLATFORM_ADMIN',$roles,true))throw new AccessDeniedHttpException('Platform administration permission is required.');$company=$this->em->find(Company::class,$id);if(!$company)throw new NotFoundHttpException('Company not found.');return $this->measure($company);
-    }
+    public function __construct(private EntityManagerInterface $em,private StorageUsageAccess $access,private PrivateStoredFileMeter $meter,private LegacyRegisteredFileMeter $legacy){}
+    public function own(Utilisateur $u,Request $r): array{return $this->measure($this->access->own($u,$r));}
+    public function platform(Utilisateur $u,int $id): array{return $this->measure($this->access->platform($u,$id));}
     private function stats(string $category): array
     {
         return ['category'=>$category,'referenceCount'=>0,'archivedReferenceCount'=>0,'uniqueFiles'=>0,'usedBytes'=>0,'missingReferences'=>0,'unsafeReferences'=>0,'unreadableReferences'=>0,'scopeMismatchReferences'=>0,'sizeMismatchReferences'=>0,'emptyReferences'=>0,'configurationIssues'=>($this->legacy->supports($category)?$this->legacy->configured($category):$this->meter->configured($category))?0:1];

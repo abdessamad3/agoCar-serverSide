@@ -15,4 +15,8 @@ final class CompanyStorageUsageController extends AbstractController
     #[Route('/api/platform/companies/{companyId}/storage-usage',requirements:['companyId'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
     #[IsGranted('ROLE_PLATFORM_ADMIN')]
     public function platform(int $companyId,Request $r,CompanyFileUsage $s): JsonResponse{if($r->query->all()!==[])throw new UnprocessableEntityHttpException('No storage paths or agency filters may be supplied.');return $this->response($s->platform($this->getUser(),$companyId));}
+    #[Route('/api/platform/companies/{companyId}/storage-registry-audit',requirements:['companyId'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
+    #[IsGranted('ROLE_PLATFORM_ADMIN')]
+    public function registryAudit(int $companyId,Request $r,\App\Service\PrivateFileRegistryAudit $s): JsonResponse{return $this->response($s->platform($this->getUser(),$companyId,$r));}
+
 }
