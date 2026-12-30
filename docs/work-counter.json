@@ -516,6 +516,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.12",
+      "title": "حساب ملفات الصيانة ولوائح الصور والفحص التقني",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T19:10:50+00:00",
+      "commit": "744821b7c59d5d7462a40ce36499918afa166350",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/legacy-maintenance-file-usage-final.xml",
+          "exitFile": "/workspace/phase-2-logs/legacy-maintenance-file-usage-final.exit",
+          "tests": 25,
+          "assertions": 118,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
