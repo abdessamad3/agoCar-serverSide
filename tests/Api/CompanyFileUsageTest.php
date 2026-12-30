@@ -155,4 +155,27 @@ final class CompanyFileUsageTest extends ApiTestCase
         $this->db()->update('reparation',['file_paths'=>'{}'],['id'=>$repair->getId()]);$r=$this->report();$this->assertSame(1,$r['totals']['unsafeReferences']);$this->assertFalse($r['completeForRegisteredScope']);
     }
 
+    private function legacyLoan(array $scope,bool $foreign=false): \App\Entity\VehicleCredit
+    {
+        $vehicle=$this->makeVoiture($foreign?$scope['foreign']:$scope['second'],'LEGACY-CREDIT-'.bin2hex(random_bytes(4)));
+        $loan=(new \App\Entity\VehicleCredit())->setVoiture($vehicle)->setVehiclePrice('1000.00')->setFinancedAmount('1000.00')->setDurationMonths(1)->setMonthlyInstallment('1000.00')->setTotalCost('1000.00')->setStartDate(new \DateTimeImmutable('2026-01-01'))->setEndDate(new \DateTimeImmutable('2026-02-01'))->setRemainingBalance('1000.00');$this->em->persist($loan);$this->em->flush();return $loan;
+    }
+    public function testLegacyCreditDocumentsAndReceiptBytesIncludeArchivedVehiclesWithoutFinancialWrites(): void
+    {
+        $s=$this->scope();$loan=$this->legacyLoan($s);$loan->getVoiture()->setDeletedAt(new \DateTimeImmutable());
+        $path='/uploads/credit-documents/'.$this->legacyFile('credit-documents','legacy-contract');
+        for($i=0;$i<2;++$i){$doc=(new \App\Entity\VehicleCreditDocument())->setVehicleCredit($loan)->setFilePath($path)->setFileName('PRIVATE CONTRACT')->setDocumentType('financing_contract');$this->em->persist($doc);}
+        $payment=(new \App\Entity\VehicleCreditPayment())->setVehicleCredit($loan)->setAmount('100.00')->setPaymentDate(new \DateTimeImmutable('2026-01-01'));$this->em->persist($payment);
+        $receipt=(new \App\Entity\PaymentAttachment())->setPayment($payment)->setFileName('PRIVATE RECEIPT')->setFilePath('/uploads/credit-payments/'.$this->legacyFile('credit-payments','legacy-receipt'));$this->em->persist($receipt);$this->em->flush();
+        $r=$this->report();$this->assertSame(8,$r['totals']['referenceCount']);$this->assertSame(6,$r['totals']['uniqueFiles']);$this->assertSame(4*strlen(self::PDF)+strlen('legacy-contractlegacy-receipt'),$r['totals']['usedBytes']);$this->assertSame(4,$r['totals']['archivedReferenceCount']);$this->assertTrue($r['completeForRegisteredScope']);
+        $this->assertSame('1000.00',$this->db()->fetchOne('SELECT remaining_balance FROM vehicle_credit WHERE id=?',[$loan->getId()]));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));$this->assertStringNotContainsString('PRIVATE',json_encode($r));
+    }
+    public function testForeignLegacyCreditFilesAreExcludedAndMissingOwnCreditEvidenceIsPartial(): void
+    {
+        $s=$this->scope();$own=$this->legacyLoan($s);$foreign=$this->legacyLoan($s,true);
+        $foreignDoc=(new \App\Entity\VehicleCreditDocument())->setVehicleCredit($foreign)->setFilePath('/uploads/credit-documents/'.$this->legacyFile('credit-documents','FOREIGN-CREDIT'))->setDocumentType('other');$this->em->persist($foreignDoc);
+        $missing=(new \App\Entity\VehicleCreditDocument())->setVehicleCredit($own)->setFilePath('/uploads/credit-documents/not-existing-'.bin2hex(random_bytes(10)).'.pdf')->setDocumentType('other');$this->em->persist($missing);$this->em->flush();
+        $r=$this->report();$this->assertSame(6,$r['totals']['referenceCount']);$this->assertSame(1,$r['totals']['missingReferences']);$this->assertFalse($r['completeForRegisteredScope']);$this->assertSame(4*strlen(self::PDF),$r['totals']['usedBytes']);
+    }
+
 }
