@@ -45,6 +45,7 @@ final class WorkspaceCancellationFeeReport
         $paid="JSON_UNQUOTE(JSON_EXTRACT(c.assessment,'$.paidSettlement'))='true'";
         $fee="CAST(JSON_UNQUOTE(JSON_EXTRACT(c.assessment,'$.calculatedFee')) AS DECIMAL(10,2))";
         $retained="CAST(JSON_UNQUOTE(JSON_EXTRACT(c.assessment,'$.reviewedSettlement.retainedFromAdvance')) AS DECIMAL(10,2))";
+        $retainedCredit="COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(c.assessment,'$.reviewedSettlement.retainedFromCredit')) AS DECIMAL(10,2)),0)";
         $collected="CAST(JSON_UNQUOTE(JSON_EXTRACT(c.assessment,'$.reviewedSettlement.originalCollectedAmount')) AS DECIMAL(10,2))";
         $pending="CASE WHEN $paid THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(c.assessment,'$.reviewedSettlement.feeDifferencePendingReview')) AS DECIMAL(10,2)) ELSE $fee END";
         $base=" FROM rental_cancellation c JOIN reservation r ON r.id=c.reservation_id JOIN client cl ON cl.id=r.client_id JOIN voiture v ON v.id=r.voiture_id JOIN bureau vb ON vb.id=v.bureau_id
@@ -54,7 +55,7 @@ final class WorkspaceCancellationFeeReport
             AND c.original_status='confirmed' AND r.reservation_status='annulee' AND r.total=0
             AND CAST(JSON_UNQUOTE(JSON_EXTRACT(p.snapshot,'$.request.clientId')) AS UNSIGNED)=r.client_id AND CAST(JSON_UNQUOTE(JSON_EXTRACT(p.snapshot,'$.request.vehicleId')) AS UNSIGNED)=r.voiture_id";
         $events="SELECT CONCAT('retained:',c.id) AS event_id,'retained_advance' AS kind,c.cancelled_at AS recognized_at,c.id AS cancellation_id,NULL AS decision_id,r.id AS reservation_id,r.client_id,r.voiture_id AS vehicle_id,$retained AS income,CAST(0 AS DECIMAL(10,2)) AS waived
-            $base AND $paid AND $retained>0 AND $retained=LEAST($fee,$collected)
+            $base AND $paid AND $retained>0 AND $retained=LEAST($fee-$retainedCredit,$collected)
             UNION ALL
             SELECT CONCAT('decision:',d.id),CASE WHEN d.action='approve' THEN 'fee_approved' ELSE 'fee_waived' END,d.decided_at,c.id,d.id,r.id,r.client_id,r.voiture_id,
                 CASE WHEN d.action='approve' THEN d.approved_amount ELSE 0 END,CASE WHEN d.action='waive' THEN d.assessed_amount ELSE 0 END
@@ -63,7 +64,7 @@ final class WorkspaceCancellationFeeReport
         $events.=" UNION ALL SELECT CONCAT('credit:',g.id),'retained_credit',c.cancelled_at,c.id,NULL,r.id,r.client_id,r.voiture_id,CAST(JSON_UNQUOTE(JSON_EXTRACT(g.reviewed_settlement,'$.retainedFromCredit')) AS DECIMAL(10,2)),CAST(0 AS DECIMAL(10,2)) FROM credit_fee_allocation_execution g JOIN rental_cancellation c ON c.id=g.cancellation_id JOIN reservation r ON r.id=g.reservation_id WHERE g.company_id=:company AND g.bureau_id=:agency";
         $sql=' FROM ('.$events.') events'.$filter;$page=max(1,$request->query->getInt('page',1));$limit=min(100,max(1,$request->query->getInt('limit',20)));
         return $this->em->getConnection()->transactional(function($db)use($sql,$params,$page,$limit,$calendar,$exportAll,$a,$from,$to):array{
-            $executions=$db->fetchFirstColumn("SELECT g.id FROM credit_fee_allocation_execution g WHERE g.company_id=:company AND g.bureau_id=:agency UNION SELECT g.id FROM rental_cancellation c LEFT JOIN credit_fee_allocation_execution g ON g.cancellation_id=c.id WHERE c.company_id=:company AND c.bureau_id=:agency AND JSON_UNQUOTE(JSON_EXTRACT(c.assessment,'$.reviewedSettlement.feeFunding')) IN ('reviewed_credit_only','reviewed_credit_partial')",array_intersect_key($params,array_flip(['company','agency'])));
+            $executions=$db->fetchFirstColumn("SELECT g.id FROM credit_fee_allocation_execution g WHERE g.company_id=:company AND g.bureau_id=:agency UNION SELECT g.id FROM rental_cancellation c LEFT JOIN credit_fee_allocation_execution g ON g.cancellation_id=c.id WHERE c.company_id=:company AND c.bureau_id=:agency AND JSON_UNQUOTE(JSON_EXTRACT(c.assessment,'$.reviewedSettlement.feeFunding')) IN ('reviewed_credit_only','reviewed_credit_partial','reviewed_credit_mixed')",array_intersect_key($params,array_flip(['company','agency'])));
             foreach($executions as $executionId){if(!$executionId)throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('Credit fee execution evidence is missing.');try{$this->creditFees->review((int)$executionId,$a);}catch(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException){throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('Credit fee execution scope requires reconciliation.');}}
             $summary=$db->fetchAssociative("SELECT COUNT(*) AS total,CAST(COALESCE(SUM(income),0) AS DECIMAL(30,2)) AS income,
                 CAST(COALESCE(SUM(CASE WHEN kind='retained_advance' THEN income ELSE 0 END),0) AS DECIMAL(30,2)) AS retained,

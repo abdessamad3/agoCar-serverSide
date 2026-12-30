@@ -69,7 +69,7 @@ final class WorkspaceCancellationFeeDecision
             if ($proof) $this->em->refresh($proof, LockMode::PESSIMISTIC_WRITE);
             if (!$proof || $proof->getId() !== $data['cancellationId'] || !$proof->matchesScope($current->membership->getCompany()->getId(), $current->bureau->getId())) throw new ConflictHttpException('Review the current scoped cancellation.');
             $creditRetained=0;
-            if(($proof->reviewedSettlement()['feeFunding']??null)==='reviewed_credit_partial'){
+            if(($proof->reviewedSettlement()['feeFunding']??null)!==null&&in_array($proof->reviewedSettlement()['feeFunding'],['reviewed_credit_partial','reviewed_credit_mixed'],true)){
                 $executionId=$this->em->getConnection()->fetchOne('SELECT id FROM credit_fee_allocation_execution WHERE cancellation_id=? AND company_id=? AND bureau_id=? FOR UPDATE',[$proof->getId(),$current->membership->getCompany()->getId(),$current->bureau->getId()]);
                 if(!$executionId)throw new ConflictHttpException('The original credit fee execution must be reconciled.');
                 $group=$this->creditFees->review((int)$executionId,$current,true);

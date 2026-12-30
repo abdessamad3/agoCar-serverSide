@@ -6,20 +6,22 @@
 - Full regression remains STOPPED BY USER. Do not restart without a new explicit
   request. Focused and affected-path checks remain required per functional change.
 - Backend /workspace/agoCar-serverSide, branch codex/phase-2-company-access.
-- Current increment 2.80; backup/backend-2.80 (verify remote SHA).
-- New behavior: approved partial credit allocations, restored remainder and an
-  independent approve/waive decision on the uncovered fee; actual later collection
-  revalidates original proof/balances and never recognizes income twice.
-- Verification: initial 22 tests / 745 assertions; final 19 tests / 546 assertions,
-  exit 0, zero errors/failures/skips (overlapping). Test-only schema and final lint
-  passed. No new full baseline or schema migration.
+- Current increment 2.81; backup/backend-2.81 (verify remote SHA).
+- New behavior: execute mixed credit/real-collection fee allocations with separate
+  retained-credit/retained-cash income, restored remainder, actual cash/bank refund
+  and independently decided remaining fee. Shared cash-history validation avoids
+  credit proof recursion and preserves corrected/voided and archived histories.
+- Verification: 32 tests / 1111 assertions passed, exit 0, zero errors/failures/
+  skips. Test-only schema and container lint passed. A new test's invalid column
+  reference was corrected and its case passes. No full run or new migration.
 - Last successful full: 2.45 / 7e09aad, 1628 tests / 10480 assertions. Full run
   after 2.71 was explicitly terminated (exit 137, last displayed 61/2035,
   no complete JUnit). Not an OOM or a completed regression.
-- Nine later increments after the old 2.71 boundary, 29 since the 2.51 restart:
+- Ten later increments after the old 2.71 boundary, 30 since the 2.51 restart:
   tracking only, no automatic pause, counter reset or full-test restart.
-- Next: mixed real collections/retained credit with complete refund proofs.
-- Detail: [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
+- Next: readable executed-allocation history and its current settlement state,
+  then remaining dependent financial correction flows.
+- Detail: [2.81](phase-2-mixed-credit-fee-execution.md), [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
   [2.78](phase-2-credit-fee-review-history.md),
   [verification policy](verification-policy.md).
 - Larger scope: /workspace/phase-2-status.md and /workspace/v3-remaining-work.md.

@@ -139,3 +139,8 @@ Dedicated-test migration/schema and final container lint passed. See
 2.80: 22 tests / 745 assertions initial and 19 tests / 546 assertions final affected checks
 passed, exit 0, zero errors/failures/skips, schema/lint passed. Suites overlap.
 No full run. Continue to mixed cash/credit; no count-based pause or baseline reset.
+
+2.81: 32 tests / 1111 assertions affected checks passed, exit 0, zero errors/failures/
+skips; schema and container lint passed. The new ledger-corruption test fixture
+was corrected after an initial SQL column error and the case now passes. Continue
+without a repaired-failure pause. Full regression remains cancelled, baseline 2.45.

@@ -28,7 +28,7 @@ final class WorkspaceCancellationFeePayments
             if(!$r)throw new NotFoundHttpException('Approved fee source not found.');
             if($lock){$this->em->refresh($r,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($r->getWorkspaceCancellation(),LockMode::PESSIMISTIC_WRITE);$this->em->refresh($r->getWorkspaceCancellation()->getFeeDecision(),LockMode::PESSIMISTIC_WRITE);}
             if(!$r->getWorkspaceCancellation()->getFeeDecision()->matchesSource($r))throw new NotFoundHttpException('Approved fee source not found.');
-            if(($r->getWorkspaceCancellation()->reviewedSettlement()['feeFunding']??null)==='reviewed_credit_partial'){
+            if(($r->getWorkspaceCancellation()->reviewedSettlement()['feeFunding']??null)!==null&&in_array($r->getWorkspaceCancellation()->reviewedSettlement()['feeFunding'],['reviewed_credit_partial','reviewed_credit_mixed'],true)){
                 $executionId=$this->em->getConnection()->fetchOne('SELECT id FROM credit_fee_allocation_execution WHERE cancellation_id=? AND company_id=? AND bureau_id=?'.($lock?' FOR UPDATE':''),[$r->getWorkspaceCancellation()->getId(),$a->membership->getCompany()->getId(),$a->bureau->getId()]);
                 if(!$executionId)throw new ConflictHttpException('The original credit fee execution must be reconciled before collection.');
                 $this->creditFees->review((int)$executionId,$a,$lock);$this->history->review($r,$a,$lock);

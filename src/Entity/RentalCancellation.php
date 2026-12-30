@@ -61,7 +61,7 @@ class RentalCancellation
         $decided=$this->feeDecision && $this->feeDecision->matchesScope($this->companyId,$this->bureauId) && $this->feeDecision->matchesSource($this->reservation) && $this->feeDecision->getAssessedAmount()===$pending;
         $approved=$decided?$this->feeDecision->getApprovedAmount():'0.00';
         $retained=$this->isPaidSettlement()?$this->reviewedSettlement()['retainedFromAdvance']:'0.00';
-        $retainedCredit=$this->reviewedSettlement()['feeFunding']??null;$retainedCredit=in_array($retainedCredit,['reviewed_credit_only','reviewed_credit_partial'],true)?($this->reviewedSettlement()['retainedFromCredit']??'0.00'):'0.00';
+        $retainedCredit=$this->reviewedSettlement()['feeFunding']??null;$retainedCredit=in_array($retainedCredit,['reviewed_credit_only','reviewed_credit_partial','reviewed_credit_mixed'],true)?($this->reviewedSettlement()['retainedFromCredit']??'0.00'):'0.00';
         $refundDue=$this->isPaidSettlement()?$this->reviewedSettlement()['amountToRefund']:'0.00';
         $reviewRequired=(!$decided && $pending!=='0.00') || (!$refunded && $refundDue!=='0.00');
         return ['id' => $this->id, 'reservationId' => $this->reservation->getId(), 'status' => 'cancelled', 'actorUserId' => $this->actorUserId,
