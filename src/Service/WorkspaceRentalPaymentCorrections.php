@@ -87,6 +87,28 @@ final class WorkspaceRentalPaymentCorrections
             $at=new \DateTimeImmutable('now',new \DateTimeZone('UTC'));$entry=FinancialAccountEntry::paymentCorrection($account,$receiptId,$d['expectedVersion'],WorkspacePricingMoney::format($delta),$user->getId(),$d['reason'],$at);$proof=new RentalPaymentCorrection($r,$receipt,$entry,$user->getId(),$d,WorkspacePricingMoney::format($old),WorkspacePricingMoney::format($paid),$at);$this->em->persist($entry);$this->em->persist($proof);$this->em->flush();$receipt->recordCorrection($proof);$r->setMontantPaye(WorkspacePricingMoney::format($paid))->setWorkspaceDraftVersion($d['expectedVersion']+1);$this->em->flush();$this->activity->logCreate('RentalPaymentCorrection',$proof->getId(),$proof->data(),$current->bureau);return $proof->data();
         });
     }
+    public function exportHistory(Utilisateur $user,Request $request,int $id,int $receiptId): array
+    {
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);
+        if(!$a->allows('report.financial_view')||!$a->allows('list.export'))throw new AccessDeniedHttpException('Financial viewing and export authority are required.');
+        if($request->query->all()!==[])throw new UnprocessableEntityHttpException('This export contains the complete receipt correction history; omit pagination and unsupported filters.');
+        return $this->em->getConnection()->transactional(function()use($a,$user,$request,$id,$receiptId):array{
+            [$r,$receipt]=$this->source($a,$id,$receiptId,false);$history=$this->history->review($r,$a,false);
+            $all=Request::create('/correction-history','GET',['page'=>1,'limit'=>ScopedTableDocument::MAX_ROWS],server:$request->server->all());$result=$this->listing($user,$all,$id,$receiptId);
+            if($result['meta']['total']>ScopedTableDocument::MAX_ROWS)throw new HttpException(413,'This history is too long for direct export.');
+            $rows=[];$details=[];foreach($result['data'] as $x){
+                $rows[]=[$x['id'],$x['recordedAt'],($x['operation']??null)==='void'?'Annulation de saisie':'Correction',$x['oldAmount'],$x['newAmount'],$x['adjustmentAmount'],$x['oldCreditAmount']??'—',$x['newCreditAmount']??'—',$x['actorUserId']];
+                $details[]=['Correction #'.$x['id'],$x['reason']];
+            }
+            $void=$receipt->getVoid()?->data()??($history['excessVoids'][$receiptId]??null);
+            if($receipt->getVoid())$details[]=['Annulation de saisie',$void['recordedAt'].' — Utilisateur '.$void['actorUserId'].' — '.$void['reason']];
+            $filters=['Réservation'=>'#'.$id,'Paiement'=>'#'.$receiptId,'État du paiement'=>$void?'Annulé':'Actif','Affectation actuelle au loyer (MAD)'=>$result['currentAmount']];
+            if(isset($result['sourceCredit']))$filters['Crédit actuellement disponible (MAD)']=$result['sourceCredit']['availableAmount'];
+            return ['title'=>'Historique des corrections — Réservation #'.$id,'sheet'=>'Corrections','context'=>['company'=>$a->membership->getCompany()->getNom(),'agency'=>$a->bureau->getNom(),'generatedAt'=>(new \DateTimeImmutable('now',new \DateTimeZone('UTC')))->format(DATE_ATOM)],
+                'filters'=>$filters,'headers'=>['ID','Date (UTC)','Action','Avant (MAD)','Après (MAD)','Écart (MAD)','Crédit avant (MAD)','Crédit après (MAD)','Utilisateur'],
+                'rows'=>$rows,'moneyColumns'=>[3,4,5,6,7],'details'=>$details];
+        });
+    }
     private function excessHistory(Reservation $r,RentalPaymentReceipt $receipt,WorkspaceAccess $a,array $history,Request $request): array
     {
         $creditId=$this->em->getConnection()->fetchOne('SELECT id FROM customer_credit WHERE source_receipt_id=? AND company_id=? AND bureau_id=?',[$receipt->getId(),$a->membership->getCompany()->getId(),$a->bureau->getId()]);

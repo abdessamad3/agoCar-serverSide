@@ -12,25 +12,23 @@
   Weekly totals use Africa/Casablanca ISO weeks. Cannot observe subscription credit
   balance: only close/reset cycles when the user reports it. No pause threshold.
 - Backend /workspace/agoCar-serverSide, branch codex/phase-2-company-access.
-- Current increment 2.87; backup/backend-2.87 (verify remote SHA).
-- New behavior: separately authorized excess receipt void, zero effective money/
-  source credit, immutable original payment and derived current void status. Other
-  settlements preserved, no fake refund, no source reuse; history distinguishes
-  original event debt from live debt after later actual collection.
-- Verification: 24 tests / 524 assertions connected and 5 tests / 119 assertions final
-  live-history checks passed, exit 0, zero errors/failures/skips (overlap). Initial
-  9 tests / 250 assertions overlap. Schema/lint pass; permission key fixed to existing
-  payment.cancel. No full run or new schema.
+- Current increment 2.88; backup/backend-2.88 (verify remote SHA).
+- New behavior: permitted complete payment correction history PDF/Excel XML export,
+  current void context, separate financial/export grants, literal/escaped content,
+  original-agency archive/transfer scope and no financial/audit writes or bank totals.
+  Direct cap 100; larger queued exports/XLSX remain pending.
+- Verification: 9 tests / 164 assertions passed, exit 0, zero errors/failures/skips;
+  dedicated-test schema and container lint passed. No full run/new schema.
 - Last successful full: 2.45 / 7e09aad, 1628 tests / 10480 assertions. Full run
   after 2.71 was explicitly terminated (exit 137, last displayed 61/2035,
   no complete JUnit). Not an OOM or a completed regression.
-- Sixteen later increments after the old 2.71 boundary, 36 since the 2.51 restart:
+- Seventeen later increments after the old 2.71 boundary, 37 since the 2.51 restart:
   tracking only, no automatic pause, counter reset or full-test restart.
 - Next: complete remaining guarded dependent financial paths, starting from the
   agreed V3 inventory. Operational and counted-cash dependencies need dedicated
   proof flows; preserve their guards. Productivity counter is independent of
   historical regression counts; do not run full tests or stop automatically.
-- Detail: [2.87](phase-2-excess-receipt-void.md), [2.86](phase-2-excess-principal-correction.md), [2.85](phase-2-excess-payment-correction-history.md), [2.84](phase-2-excess-payment-correction-execution.md), [2.83](phase-2-excess-payment-correction-preview.md), [2.82](phase-2-credit-fee-execution-detail.md), [2.81](phase-2-mixed-credit-fee-execution.md), [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
+- Detail: [2.88](phase-2-payment-correction-history-export.md), [2.87](phase-2-excess-receipt-void.md), [2.86](phase-2-excess-principal-correction.md), [2.85](phase-2-excess-payment-correction-history.md), [2.84](phase-2-excess-payment-correction-execution.md), [2.83](phase-2-excess-payment-correction-preview.md), [2.82](phase-2-credit-fee-execution-detail.md), [2.81](phase-2-mixed-credit-fee-execution.md), [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
   [2.78](phase-2-credit-fee-review-history.md),
   [verification policy](verification-policy.md).
 - Larger scope: /workspace/phase-2-status.md and /workspace/v3-remaining-work.md.

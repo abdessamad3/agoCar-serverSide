@@ -21,6 +21,12 @@ final class RentalPaymentCorrectionController extends AbstractController
     public function excessPreview(int $id,int $receiptId,Request $request,WorkspaceRentalPaymentCorrections $service): JsonResponse {return $this->response($service->excessPreview($this->getUser(),$request,$id,$receiptId));}
     #[Route('',methods:['POST'])]
     public function record(int $id,int $receiptId,Request $request,WorkspaceRentalPaymentCorrections $service): JsonResponse {return $this->response($service->record($this->getUser(),$request,$id,$receiptId));}
+    #[Route('/export/{format}',requirements:['format'=>'pdf|excel'],methods:['GET'])]
+    public function exportHistory(int $id,int $receiptId,string $format,Request $request,WorkspaceRentalPaymentCorrections $service,\App\Service\ScopedTableDocument $document): \Symfony\Component\HttpFoundation\Response
+    {
+        $report=$service->exportHistory($this->getUser(),$request,$id,$receiptId);$extension=$format==='excel'?'xml':'pdf';
+        return new \Symfony\Component\HttpFoundation\Response($document->render($report,$format),200,['Content-Type'=>$format==='excel'?'application/vnd.ms-excel; charset=UTF-8':'application/pdf','Content-Disposition'=>'attachment; filename="payment-'.$receiptId.'-corrections.'.$extension.'"','Cache-Control'=>'private, no-store','Vary'=>'Authorization, X-Company-ID, X-Agency-ID','X-Content-Type-Options'=>'nosniff']);
+    }
     #[Route('',methods:['GET'])]
     public function listing(int $id,int $receiptId,Request $request,WorkspaceRentalPaymentCorrections $service): JsonResponse {return $this->response($service->listing($this->getUser(),$request,$id,$receiptId));}
 }

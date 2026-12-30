@@ -1396,6 +1396,41 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         $this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/payments');$this->assertResponseIsSuccessful();$this->assertSame(2,$this->body()['meta']['total']);
         $this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseIsSuccessful();$this->assertSame('1100.00',$this->body()['recordedBalance']);
     }
+    public function testCorrectionHistoryExportContainsCompleteExcessAndVoidHistoryWithoutWrites(): void
+    {
+        $s=$this->excessCorrectionCase();$this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['payment.cancel','list.export'])],['id'=>$s['assignment']->getId()]);
+        $this->previewExcessCorrection($s);$this->assertResponseIsSuccessful();$this->recordExcessCorrection($s,$this->excessCorrectionPayload($this->body(),['reason'=>'=2+2 <script>history text</script>']));$this->assertResponseIsSuccessful();
+        $this->previewExcessVoid($s,['expectedVersion'=>6,'expectedCreditVersion'=>2]);$this->assertResponseIsSuccessful();$this->voidExcess($s,$this->excessCorrectionPayload($this->body()));$this->assertResponseIsSuccessful();
+        $before=$this->linkedCashEvidence();$groups=$this->db()->fetchAllAssociative('SELECT * FROM excess_payment_correction');
+        $this->httpClient->request('GET',$this->excessHistoryUrl($s).'/export/excel');$this->assertResponseIsSuccessful();$bytes=$this->httpClient->getResponse()->getContent();
+        $xml=new \DOMDocument();$this->assertTrue($xml->loadXML($bytes));$xp=new \DOMXPath($xml);$xp->registerNamespace('ss','urn:schemas-microsoft-com:office:spreadsheet');
+        $this->assertStringContainsString('Annulation de saisie',$bytes);$this->assertStringContainsString('&lt;script&gt;history text&lt;/script&gt;',$bytes);$this->assertStringNotContainsString('ss:Formula',$bytes);
+        $this->assertSame(1,$xp->query('//ss:Data[@ss:Type="Number" and text()="-50.00"]')->length);$this->assertSame(1,$xp->query('//ss:Data[@ss:Type="Number" and text()="-650.00"]')->length);
+        $this->assertStringNotContainsString('accountBalance',$bytes);$this->assertStringContainsString('private',$this->httpClient->getResponse()->headers->get('Cache-Control'));$this->assertStringContainsString('no-store',$this->httpClient->getResponse()->headers->get('Cache-Control'));
+        $this->httpClient->request('GET',$this->excessHistoryUrl($s).'/export/pdf');$this->assertResponseIsSuccessful();$this->assertStringStartsWith('%PDF-',$this->httpClient->getResponse()->getContent());
+        $this->assertSame($before,$this->linkedCashEvidence());$this->assertSame($groups,$this->db()->fetchAllAssociative('SELECT * FROM excess_payment_correction'));
+    }
+    public function testCorrectionHistoryExportIncludesOrdinaryCorrectionAndCurrentVoidContext(): void
+    {
+        $s=$this->preparePaymentVoid();$this->correctPayment($s);$this->assertResponseIsSuccessful();$this->voidPayment($s,['expectedVersion'=>6]);$this->assertResponseIsSuccessful();
+        $this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['list.export'])],['id'=>$s['assignment']->getId()]);$before=$this->linkedCashEvidence();
+        $this->httpClient->request('GET',$this->excessHistoryUrl($s).'/export/excel');$this->assertResponseIsSuccessful();$bytes=$this->httpClient->getResponse()->getContent();
+        $this->assertStringContainsString('Annulation de saisie',$bytes);$this->assertStringContainsString('Annulé',$bytes);$this->assertStringContainsString('200.00',$bytes);$this->assertStringContainsString('300.00',$bytes);$this->assertSame($before,$this->linkedCashEvidence());
+    }
+    public function testCorrectionHistoryExportRequiresFinancialViewAndExportSeparately(): void
+    {
+        $s=$this->excessCorrectionCase();$this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['list.export'])],['id'=>$s['assignment']->getId()]);
+        foreach(['list.export','report.financial_view'] as $permission){$this->db()->update('agency_membership',['denied_permissions'=>json_encode([$permission])],['id'=>$s['assignment']->getId()]);$this->httpClient->request('GET',$this->excessHistoryUrl($s).'/export/excel');$this->assertResponseStatusCodeSame(403);}
+        $this->db()->update('agency_membership',['denied_permissions'=>'[]'],['id'=>$s['assignment']->getId()]);$this->httpClient->request('GET',$this->excessHistoryUrl($s).'/export/excel?page=1');$this->assertResponseStatusCodeSame(422);
+        $this->httpClient->request('GET','/api/reservation/'.$s['fr']->getId().'/payments/'.$s['receiptId'].'/corrections/export/excel');$this->assertResponseStatusCodeSame(404);
+    }
+    public function testCorrectionHistoryExportKeepsHistoricalAgencyAndRejectsCorruptCredit(): void
+    {
+        $s=$this->excessCorrectionCase();$this->previewExcessCorrection($s);$this->assertResponseIsSuccessful();$this->recordExcessCorrection($s,$this->excessCorrectionPayload($this->body()));$this->assertResponseIsSuccessful();
+        $this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['list.export'])],['id'=>$s['assignment']->getId()]);$this->db()->executeStatement('UPDATE reservation SET deleted_at=UTC_TIMESTAMP() WHERE id=?',[$s['r']->getId()]);$this->db()->update('voiture',['bureau_id'=>$s['otherAgency']->getId()],['id'=>$s['car']->getId()]);
+        $this->httpClient->request('GET',$this->excessHistoryUrl($s).'/export/excel');$this->assertResponseIsSuccessful();
+        $this->db()->executeStatement("UPDATE customer_credit SET used_amount='1.00'");$this->httpClient->request('GET',$this->excessHistoryUrl($s).'/export/excel');$this->assertResponseStatusCodeSame(409);
+    }
     #[DataProvider('pureCreditFeeCases')]
     public function testPureCreditFeeExecutionRecognizesFeeAndRestoresOnlyRemainderWithoutCash(string $fee,string $available,bool $multiple): void
     {
