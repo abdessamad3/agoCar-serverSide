@@ -13,22 +13,23 @@
   Weekly totals use Africa/Casablanca ISO weeks. Cannot observe subscription credit
   balance: only close/reset cycles when the user reports it. No pause threshold.
 - Backend /workspace/agoCar-serverSide, branch codex/phase-2-company-access.
-- Current increment 3.01; backup/backend-3.01 (verify remote SHA).
-- New behavior: private backend bank documents target financing/schedule/payment/
-  closure, with independent admin-granted upload/view rights, scoped downloads,
-  file integrity/size/MIME checks, exact retries and cleanup after rollback.
-- Verification: 26 tests / 215 assertions affected checks, exit 0, zero errors/
-  failures/skips; schema and container lint passed. No financial side effects,
-  public file URL, production migration or full regression.
+- Current increment 3.02; backup/backend-3.02 (verify remote SHA).
+- New behavior: approved image10MB/PDF20MB defaults and admin-configurable global/
+  company limits govern private customer/expense/bank uploads. Fresh policy locks,
+  transport ceilings and retained old reads/exact retries protect limit changes.
+- Verification: 83 tests / 490 assertions affected-module checks, exit 0, zero
+  errors/failures/skips; schema, container lint and Compose validation passed.
+  A detached test-fixture reference was corrected; expected public-URL404 logs
+  are security assertions. No production migration/restart or full regression.
 - Last successful full: 2.45 / 7e09aad, 1628 tests / 10480 assertions. Full run
   after 2.71 was explicitly terminated (exit 137, last displayed 61/2035,
   no complete JUnit). Not an OOM or a completed regression.
-- Thirty later increments after the old 2.71 boundary, 50 since 2.51:
+- Thirty-one later increments after the old 2.71 boundary, 51 since 2.51:
   historical tracking only; no pause, counter reset or full-test restart.
-- Next: backend storage usage/80-percent notification and file-backup integration,
-  then the remaining approved V3/frontend work. Existing bank financing backend
-  increments do not establish product/market readiness.
-- Detail: [3.01](phase-3-private-bank-documents.md), [3.00](phase-3-bank-installment-payments.md), [2.99](phase-2-bank-zero-restatement.md), [2.98](phase-2-bank-confirmed-closure.md), [2.97](phase-2-bank-payment-history.md), [2.96](phase-2-bank-early-payment-execution.md), [2.95](phase-2-bank-early-payment-preview.md), [2.94](phase-2-bank-funding-basis.md), [2.93](phase-2-bank-financing-list.md), [2.92](phase-2-bank-schedule-versioning.md), [2.91](phase-2-bank-financing-registration.md), [2.90](phase-2-json-snapshot-idempotency.md), [2.89](phase-2-bank-installment-schedule-preview.md), [2.88](phase-2-payment-correction-history-export.md), [2.87](phase-2-excess-receipt-void.md), [2.86](phase-2-excess-principal-correction.md), [2.85](phase-2-excess-payment-correction-history.md), [2.84](phase-2-excess-payment-correction-execution.md), [2.83](phase-2-excess-payment-correction-preview.md), [2.82](phase-2-credit-fee-execution-detail.md), [2.81](phase-2-mixed-credit-fee-execution.md), [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
+- Next: backend storage capacity/80-percent monitoring, company quotas and private
+  file backup; plan-specific upload inheritance and HEIC/display renditions remain
+  with the broader approved V3/frontend work. No market-readiness claim.
+- Detail: [3.02](phase-3-configurable-upload-limits.md), [3.01](phase-3-private-bank-documents.md), [3.00](phase-3-bank-installment-payments.md), [2.99](phase-2-bank-zero-restatement.md), [2.98](phase-2-bank-confirmed-closure.md), [2.97](phase-2-bank-payment-history.md), [2.96](phase-2-bank-early-payment-execution.md), [2.95](phase-2-bank-early-payment-preview.md), [2.94](phase-2-bank-funding-basis.md), [2.93](phase-2-bank-financing-list.md), [2.92](phase-2-bank-schedule-versioning.md), [2.91](phase-2-bank-financing-registration.md), [2.90](phase-2-json-snapshot-idempotency.md), [2.89](phase-2-bank-installment-schedule-preview.md), [2.88](phase-2-payment-correction-history-export.md), [2.87](phase-2-excess-receipt-void.md), [2.86](phase-2-excess-principal-correction.md), [2.85](phase-2-excess-payment-correction-history.md), [2.84](phase-2-excess-payment-correction-execution.md), [2.83](phase-2-excess-payment-correction-preview.md), [2.82](phase-2-credit-fee-execution-detail.md), [2.81](phase-2-mixed-credit-fee-execution.md), [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
   [2.78](phase-2-credit-fee-review-history.md),
   [verification policy](verification-policy.md).
 - Larger scope: /workspace/phase-2-status.md and /workspace/v3-remaining-work.md.

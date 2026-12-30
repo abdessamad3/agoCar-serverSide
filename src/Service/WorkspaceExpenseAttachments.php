@@ -12,7 +12,7 @@ use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,BadRequest
 final class WorkspaceExpenseAttachments
 {
     private const MIMES=['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp','application/pdf'=>'pdf'];
-    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private PrivateExpenseAttachmentStorage $storage,private ActivityLogService $activity){}
+    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private PrivateExpenseAttachmentStorage $storage,private ActivityLogService $activity,private UploadLimits $limits){}
     private function authorize(WorkspaceAccess $a,bool $write): void
     {
         if(!$a->allows('report.financial_view')||!$a->allows($write?'expense.attachment_upload':'expense.attachment_view'))throw new AccessDeniedHttpException('Expense attachment permission is required.');
@@ -47,9 +47,9 @@ final class WorkspaceExpenseAttachments
     {
         $a=$this->context->selectedAgency($user,$r);$this->authorize($a,true);$this->source($a,$id,false);
         if(array_diff(array_keys($r->request->all()),['requestKey','reason'])||array_diff(array_keys($r->files->all()),['file']))throw new UnprocessableEntityHttpException('Unsupported attachment fields.');
-        if((int)$r->headers->get('Content-Length','0')>12*1024*1024)throw new HttpException(413,'Upload request is too large.');$file=$r->files->get('file');
-        if($file instanceof UploadedFile&&in_array($file->getError(),[UPLOAD_ERR_INI_SIZE,UPLOAD_ERR_FORM_SIZE],true))throw new HttpException(413,'Maximum file size is 10 MB.');
-        if(!$file instanceof UploadedFile||!$file->isValid())throw new BadRequestHttpException('A valid upload is required.');$size=$file->getSize();if($size>10*1024*1024)throw new HttpException(413,'Maximum file size is 10 MB.');if($size===0)throw new BadRequestHttpException('Empty uploads are not allowed.');$mime=$file->getMimeType();$extension=self::MIMES[$mime]??null;if(!$extension)throw new HttpException(415,'Use JPG, PNG, WEBP or PDF.');
+        if((int)$r->headers->get('Content-Length','0')>$this->limits->requestMaximum())throw new HttpException(413,'Upload request is too large.');$file=$r->files->get('file');
+        if($file instanceof UploadedFile&&in_array($file->getError(),[UPLOAD_ERR_INI_SIZE,UPLOAD_ERR_FORM_SIZE],true))throw new HttpException(413,'The file exceeds the deployment upload limit.');
+        if(!$file instanceof UploadedFile||!$file->isValid())throw new BadRequestHttpException('A valid upload is required.');$size=$file->getSize();if($size>$this->limits->transportMaximum())throw new HttpException(413,'The file exceeds the deployment upload limit.');if($size===0)throw new BadRequestHttpException('Empty uploads are not allowed.');$mime=$file->getMimeType();$extension=self::MIMES[$mime]??null;if(!$extension)throw new HttpException(415,'Use JPG, PNG, WEBP or PDF.');
         $input=$r->request->all();$key=$input['requestKey']??null;$reason=$input['reason']??null;if(!is_string($key)||!preg_match('/\A[A-Za-z0-9_-]{8,80}\z/',$key)||($reason!==null&&$reason!==''&&(!is_string($reason)||trim($reason)===''||mb_strlen($reason)>1000)))throw new UnprocessableEntityHttpException('Use a valid request key and optional attachment note.');
         $d=['requestKey'=>$key,'reason'=>$reason===null||$reason===''?null:trim($reason),'originalName'=>PrivateExpenseAttachmentStorage::safeOriginalName($file->getClientOriginalName()),'mime'=>$mime,'size'=>$size,'digest'=>hash_file('sha256',$file->getPathname())];$name=null;
         try{return $this->em->wrapInTransaction(function()use($user,$a,$id,$d,$file,$extension,&$name):array{
@@ -57,7 +57,7 @@ final class WorkspaceExpenseAttachments
             $doc=$this->em->getRepository(ExpenseAttachment::class)->createQueryBuilder('d')->where('d.bureauId=:agency AND d.requestKey=:key')->setParameter('agency',$current->bureau->getId())->setParameter('key',$d['requestKey'])->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
             if($doc){$this->em->refresh($doc,LockMode::PESSIMISTIC_WRITE);if($doc->data()['companyId']!==$current->membership->getCompany()->getId()||!$doc->matches($id,$d))throw new ConflictHttpException('This key identifies another attachment.');return $doc->data();}
             if($expense->getDeletedAt()!==null)throw new ConflictHttpException('Archived expenses cannot receive new attachments.');
-            $name=$this->storage->put($file,$extension);$doc=new ExpenseAttachment($expense,$current->membership->getCompany()->getId(),$user->getId(),$d,$name);$this->em->persist($doc);$this->em->flush();$this->activity->logCreate('ExpenseAttachment',$doc->getId(),$doc->data(),$current->bureau);return $doc->data();
+            $this->limits->assertAllowed($current->membership->getCompany(),$d['mime'],$d['size']);$name=$this->storage->put($file,$extension);$doc=new ExpenseAttachment($expense,$current->membership->getCompany()->getId(),$user->getId(),$d,$name);$this->em->persist($doc);$this->em->flush();$this->activity->logCreate('ExpenseAttachment',$doc->getId(),$doc->data(),$current->bureau);return $doc->data();
         });}catch(\Throwable $e){if($name!==null)$this->storage->discard($name);throw $e;}
     }
 }

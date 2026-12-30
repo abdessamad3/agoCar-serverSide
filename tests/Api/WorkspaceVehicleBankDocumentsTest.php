@@ -72,7 +72,7 @@ final class WorkspaceVehicleBankDocumentsTest extends ApiTestCase
     #[DataProvider('invalidBankFiles')]
     public function testBankDocumentRejectsInvalidMimeEmptyAndOversizedFiles(string $kind,int $status): void
     {
-        $s=$this->scope();$content=match($kind){'empty'=>'','svg'=>'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>','text'=>'bank report text','large'=>str_repeat('x',10*1024*1024+1)};$this->upload($s,[],$this->file($content,'disguised.pdf'));$this->assertResponseStatusCodeSame($status);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_document'));$this->assertSame([],$this->files());
+        $s=$this->scope();$content=match($kind){'empty'=>'','svg'=>'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>','text'=>'bank report text','large'=>self::PDF.str_repeat('x',20*1024*1024)};$this->upload($s,[],$this->file($content,'disguised.pdf'));$this->assertResponseStatusCodeSame($status);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_document'));$this->assertSame([],$this->files());
     }
     public static function invalidBankFiles(): iterable{yield ['empty',400];yield ['svg',415];yield ['text',415];yield ['large',413];}
     public function testBankDocumentFilenameAndPaginationNeverExposeStoredPaths(): void
@@ -93,5 +93,14 @@ final class WorkspaceVehicleBankDocumentsTest extends ApiTestCase
     public function testBankDocumentAttributionMigrationCannotDiscardSavedFiles(): void
     {
         $s=$this->scope();$this->upload($s);$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261230173116.php';$migration=new \DoctrineMigrations\Version20261230173116($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$migration->down(new \Doctrine\DBAL\Schema\Schema());
+    }
+
+    public function testApprovedPdfLimitAcceptsElevenMbWhileImagesKeepTenMbDefault(): void
+    {
+        $s=$this->scope();$content=self::PDF.str_repeat('x',11*1048576);$this->upload($s,[],$this->file($content,'large-bank-table.pdf'));$this->assertResponseIsSuccessful();$doc=$this->body();$this->assertSame(strlen($content),$doc['size']);$this->assertSame('application/pdf',$doc['mime']);$png=base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF9sAAAAASUVORK5CYII=');$this->upload($s,['requestKey'=>'oversize-bank-image'],$this->file($png.str_repeat('x',11*1048576),'large-image.png'));$this->assertResponseStatusCodeSame(413);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_document'));$this->assertCount(1,$this->files());
+    }
+    public function testLowerCompanyUploadLimitPreservesOldReadAndExactRetryButStopsNewFile(): void
+    {
+        $s=$this->scope();$this->upload($s);$this->assertResponseIsSuccessful();$doc=$this->body();$this->em=self::getContainer()->get('doctrine')->getManager();$foreign=$this->em->find(\App\Entity\Bureau::class,$s['foreign']->getId());$admin=$this->makeUser('bank-upload-limit-platform@test.local',['ROLE_PLATFORM_ADMIN'],$foreign);$this->em->flush();$this->authenticate($this->token($admin));$this->httpClient->request('PUT','/api/platform/companies/'.$s['company']->getId().'/upload-limits',server:['CONTENT_TYPE'=>'application/json'],content:json_encode(['expectedVersion'=>0,'maxImageBytes'=>null,'maxPdfBytes'=>strlen(self::PDF)-1,'reason'=>'Company-specific lower upload maximum']));$this->assertResponseIsSuccessful();$this->authenticate($this->token($s['user']));$this->httpClient->request('GET',$doc['url']);$this->assertResponseIsSuccessful();$this->upload($s);$this->assertResponseIsSuccessful();$this->assertSame($doc,$this->body());$this->upload($s,['requestKey'=>'new-file-after-lower-limit']);$this->assertResponseStatusCodeSame(413);$this->assertCount(1,$this->files());$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_document'));
     }
 }

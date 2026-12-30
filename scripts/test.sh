@@ -9,4 +9,4 @@ php scripts/check-private-customer-documents.php
 php bin/console lexik:jwt:generate-keypair --skip-if-exists --no-interaction
 php bin/console doctrine:migrations:migrate --no-interaction
 php bin/console doctrine:schema:validate
-php -d upload_max_filesize=10M -d post_max_size=12M vendor/bin/phpunit "$@"
+php -d upload_max_filesize=64M -d post_max_size=68M vendor/bin/phpunit "$@"

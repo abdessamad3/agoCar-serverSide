@@ -26,7 +26,7 @@ final class WorkspaceCustomerDocuments
     private const MIMES = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'application/pdf' => 'pdf'];
     public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context,
         private WorkspaceAccessResolver $resolver, private PrivateCustomerDocumentStorage $storage,
-        private ActivityLogService $activity) {}
+        private ActivityLogService $activity, private UploadLimits $limits) {}
 
     public static function metadata(ClientDocument $doc): array
     {
@@ -53,13 +53,13 @@ final class WorkspaceCustomerDocuments
         if (array_diff(array_keys($request->request->all()), ['documentType']) || array_diff(array_keys($request->files->all()), ['file'])) {
             throw new BadRequestHttpException('Unsupported document fields.');
         }
-        if ((int) $request->headers->get('Content-Length', '0') > 12 * 1024 * 1024) throw new HttpException(413, 'Upload request is too large.');
+        if ((int) $request->headers->get('Content-Length', '0') > $this->limits->requestMaximum()) throw new HttpException(413, 'Upload request is too large.');
         $file = $request->files->get('file');
         if ($file instanceof UploadedFile && in_array($file->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
-            throw new HttpException(413, 'Maximum file size is 10 MB.');
+            throw new HttpException(413, 'The file exceeds the deployment upload limit.');
         }
         if (!$file instanceof UploadedFile || !$file->isValid()) throw new BadRequestHttpException('A valid upload is required.');
-        if ($file->getSize() > 10 * 1024 * 1024) throw new HttpException(413, 'Maximum file size is 10 MB.');
+        if ($file->getSize() > $this->limits->transportMaximum()) throw new HttpException(413, 'The file exceeds the deployment upload limit.');
         if ($file->getSize() === 0) throw new BadRequestHttpException('Empty uploads are not allowed.');
         $extension = self::MIMES[$file->getMimeType()] ?? null;
         if (!$extension) throw new HttpException(415, 'Use JPG, PNG, WEBP or PDF.');
@@ -69,6 +69,7 @@ final class WorkspaceCustomerDocuments
         try {
             return $this->em->wrapInTransaction(function () use ($user, $access, $client, $file, $extension, $type, &$name): array {
                 $this->recheck($user, $access, $client, 'customer.document_upload');
+                $this->limits->assertAllowed($access->membership->getCompany(), $file->getMimeType(), $file->getSize());
                 $name = $this->storage->put($file, $extension);
                 if ($type !== 'autre') {
                     foreach ($this->em->getRepository(ClientDocument::class)->findBy(['client' => $client, 'documentType' => $type]) as $old) {

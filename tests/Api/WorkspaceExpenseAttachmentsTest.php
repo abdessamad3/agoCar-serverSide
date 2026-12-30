@@ -60,7 +60,7 @@ final class WorkspaceExpenseAttachmentsTest extends ApiTestCase
     public function testStrictAttachmentFieldsAndContentTypes(array $extra,string $content,string $name,int $status,bool $oversized=false): void
     {
         // Keep large file bytes out of PHPUnit's retained/exported data-provider metadata.
-        if($oversized)$content.=str_repeat('x',10*1024*1024);
+        if($oversized)$content.=str_repeat('x',20*1024*1024);
         $s=$this->scope();$this->upload($s,$extra,$this->file($content,$name));$this->assertResponseStatusCodeSame($status);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM expense_attachment'));$this->assertSame([],$this->files());
     }
     public static function badInputs(): iterable
@@ -126,4 +126,9 @@ final class WorkspaceExpenseAttachmentsTest extends ApiTestCase
     }
     public static function committedChanges(): iterable{foreach(['retry','revocation','scope','archive'] as $kind)yield [$kind];}
 
+
+    public function testApprovedTwentyMbPdfDefaultAcceptsInvoiceAboveTenMb(): void
+    {
+        $s=$this->scope();$content=self::PDF.str_repeat('x',11*1048576);$this->upload($s,[],$this->file($content,'large-invoice.pdf'));$this->assertResponseIsSuccessful();$this->assertSame(strlen($content),$this->body()['size']);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM expense_attachment'));$this->assertCount(1,$this->files());
+    }
 }

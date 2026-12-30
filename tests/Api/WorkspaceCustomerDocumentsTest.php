@@ -177,7 +177,7 @@ final class WorkspaceCustomerDocumentsTest extends ApiTestCase
     {
         $s = $this->scope(); $old = $this->document($s['client'], 'cin');
         foreach ([['', 'empty.pdf', 400], ['<?php echo 1;', 'photo.jpg', 415], ['<svg></svg>', 'picture.svg', 415],
-            [str_repeat('x', 10 * 1024 * 1024 + 1), 'large.pdf', 413]] as [$content, $name, $status]) {
+            ["%PDF-1.4\n".str_repeat('x', 20 * 1024 * 1024), 'large.pdf', 413]] as [$content, $name, $status]) {
             $this->upload($s['client']->getId(), 'cin', $this->file($content, $name)); $this->assertResponseStatusCodeSame($status);
         }
         $this->upload($s['client']->getId(), 'invalid'); $this->assertResponseStatusCodeSame(400);
@@ -257,5 +257,10 @@ final class WorkspaceCustomerDocumentsTest extends ApiTestCase
     {
         $s = $this->scope(); $doc = $this->document($s['client']);
         $this->httpClient->request('GET', '/uploads/client-documents/'.$doc->getDocumentName()); $this->assertResponseStatusCodeSame(404);
+    }
+
+    public function testApprovedTwentyMbPdfDefaultAcceptsIdentityDocumentAboveTenMb(): void
+    {
+        $s=$this->scope();$content="%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n".str_repeat('x',11*1048576);$this->upload($s['client']->getId(),'cin',$this->file($content,'large-identity-document.pdf'));$this->assertResponseIsSuccessful();$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM client_document'));$this->assertCount(1,glob($this->directory().'/*'));
     }
 }

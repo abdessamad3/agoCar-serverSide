@@ -4,6 +4,7 @@
 # Put parameters here that don't need to change on each machine where the app is deployed
 # https://symfony.com/doc/current/best_practices.html#use-parameters-for-application-configuration
 parameters:
+    upload_transport_ceiling_default: 67108864
     bank_document_storage_default: '%kernel.project_dir%/var/private/bank-documents'
     bank_document_storage: '%env(default:bank_document_storage_default:BANK_DOCUMENT_STORAGE)%'
     expense_attachment_storage_default: '%kernel.project_dir%/var/private/expense-attachments'
@@ -69,3 +70,7 @@ services:
         arguments:
             $directory: '%bank_document_storage%'
             $publicDirectory: '%kernel.project_dir%/public'
+
+    App\Service\UploadLimits:
+        arguments:
+            $maximumFileBytes: '%env(int:default:upload_transport_ceiling_default:UPLOAD_TRANSPORT_CEILING_BYTES)%'
