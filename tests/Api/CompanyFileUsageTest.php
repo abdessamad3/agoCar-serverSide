@@ -275,4 +275,89 @@ final class CompanyFileUsageTest extends ApiTestCase
         $this->httpClient->request('GET',$url.'?category=customer_documents',server:['CONTENT_TYPE'=>'application/json'],content:'{"register":true}');$this->assertResponseStatusCodeSame(422);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));
     }
 
+    private function backfillPayload(array $s,string $category='customer_documents',string $key='reviewed-file-import'): array
+    {
+        $this->authenticate($this->token($s['admin']));$preview=$this->backfillPreview($s,$category);$item=$preview['items'][0];
+        return ['category'=>$category,'sourceId'=>$item['sourceId'],'reviewFingerprint'=>$item['reviewFingerprint'],'acceptCurrentAttribution'=>$category==='customer_documents','requestKey'=>$key,'reason'=>'Reviewed existing file attribution','confirmedReviewed'=>true];
+    }
+    private function commitBackfill(array $s,array $payload): void
+    {
+        $this->httpClient->request('POST','/api/platform/companies/'.$s['company']->getId().'/storage-registry-backfill',server:['CONTENT_TYPE'=>'application/json'],content:json_encode($payload));
+    }
+    public function testBackfillExecutionRequiresExplicitCurrentCustomerAttributionAndKeepsOriginFlag(): void
+    {
+        $s=$this->scope();$payload=$this->backfillPayload($s);$invalid=$payload;$invalid['acceptCurrentAttribution']=false;$this->commitBackfill($s,$invalid);$this->assertResponseStatusCodeSame(422);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));
+        $path=dirname(__DIR__,2).'/var/test-customer-documents/'.$s['doc']->getDocumentName();$before=file_get_contents($path);$this->commitBackfill($s,$payload);$this->assertResponseIsSuccessful();$r=json_decode($this->httpClient->getResponse()->getContent(),true);
+        $this->assertSame('backfill_current_registration',$r['origin']);$this->assertFalse($r['originalOwnershipRecorded']);$this->assertFalse($r['physicalFileChanged']);$this->assertFalse($r['historicalOwnershipReconstructed']);$this->assertSame(strlen(self::PDF),$r['registeredBytes']);$this->assertSame($before,file_get_contents($path));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM private_file_backfill'));$this->assertSame(1,(int)$this->db()->fetchOne("SELECT COUNT(*) FROM activity_log WHERE entity_type='PrivateFileBackfill'"));
+        $this->assertStringNotContainsString($s['doc']->getDocumentName(),json_encode($r));$this->assertStringNotContainsString(hash('sha256',self::PDF),json_encode($r));
+        $this->httpClient->request('GET','/api/platform/companies/'.$s['company']->getId().'/storage-usage');$this->assertResponseIsSuccessful();$usage=json_decode($this->httpClient->getResponse()->getContent(),true);$this->assertSame(1,$usage['registry']['currentAttributionRecords']);$this->assertSame(0,$usage['registry']['originalScopeRecords']);
+    }
+    public function testBackfillExecutionSavedBankAndExpenseScopeDoesNotCreatePaymentsOrFiles(): void
+    {
+        $s=$this->scope();foreach(['expense_attachments','bank_documents'] as $category){$payload=$this->backfillPayload($s,$category,'saved-'.$category);$this->commitBackfill($s,$payload);$this->assertResponseIsSuccessful();$r=json_decode($this->httpClient->getResponse()->getContent(),true);$this->assertSame('backfill_saved_document_scope',$r['origin']);$this->assertTrue($r['originalOwnershipRecorded']);$this->assertSame(strlen(self::PDF),$r['registeredBytes']);}
+        $this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));$this->assertFileExists(dirname(__DIR__,2).'/var/test-bank-documents/'.$s['bankName']);
+    }
+    public function testBackfillExecutionRetryReturnsImmutableResultEvenAfterCurrentFileDisappears(): void
+    {
+        $s=$this->scope();$payload=$this->backfillPayload($s);$this->commitBackfill($s,$payload);$this->assertResponseIsSuccessful();$first=json_decode($this->httpClient->getResponse()->getContent(),true);$stored=json_decode($this->db()->fetchOne('SELECT reviewed_request FROM private_file_backfill WHERE id=?',[$first['id']]),true);$this->db()->update('private_file_backfill',['reviewed_request'=>json_encode(array_reverse($stored,true))],['id'=>$first['id']]);unlink(dirname(__DIR__,2).'/var/test-customer-documents/'.$s['doc']->getDocumentName());$this->commitBackfill($s,$payload);$this->assertResponseIsSuccessful();$this->assertSame($first,json_decode($this->httpClient->getResponse()->getContent(),true));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));$this->assertSame(1,(int)$this->db()->fetchOne("SELECT COUNT(*) FROM activity_log WHERE entity_type='PrivateFileBackfill'"));
+        $changed=$payload;$changed['reason']='Changed reason';$this->commitBackfill($s,$changed);$this->assertResponseStatusCodeSame(409);
+    }
+    public function testBackfillExecutionStaleContentAndNewKeyCannotAllocateSameFileTwice(): void
+    {
+        $s=$this->scope();$payload=$this->backfillPayload($s);$path=dirname(__DIR__,2).'/var/test-customer-documents/'.$s['doc']->getDocumentName();file_put_contents($path,self::PDF.'changed');$this->commitBackfill($s,$payload);$this->assertResponseStatusCodeSame(409);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));file_put_contents($path,self::PDF);
+        $this->commitBackfill($s,$payload);$this->assertResponseIsSuccessful();$payload['requestKey']='second-key-same-file';$this->commitBackfill($s,$payload);$this->assertResponseStatusCodeSame(409);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM private_file_backfill'));
+    }
+    public function testBackfillExecutionChangedSourceScopeIsRejectedBeforeAllocation(): void
+    {
+        $s=$this->scope();$payload=$this->backfillPayload($s,'bank_documents');$this->db()->update('vehicle_bank_document',['bureau_id'=>$s['second']->getId()],['id'=>$s['bank']->getId()]);$this->commitBackfill($s,$payload);$this->assertResponseStatusCodeSame(409);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM private_file_backfill'));
+    }
+    public function testBackfillExecutionAuditFailureRollsBackMetadataWithoutTouchingOriginalFile(): void
+    {
+        $s=$this->scope();$payload=$this->backfillPayload($s);$em=self::getContainer()->get('doctrine')->getManager();$admin=$em->find(\App\Entity\Utilisateur::class,$s['admin']->getId());
+        $em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $event):void{foreach($event->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $entity)if($entity instanceof \App\Entity\ActivityLog&&$entity->getEntityType()==='PrivateFileBackfill')throw new \RuntimeException('Backfill audit unavailable');}});
+        $request=\Symfony\Component\HttpFoundation\Request::create('/backfill','POST',content:json_encode($payload));try{self::getContainer()->get(\App\Service\PrivateFileRegistryBackfill::class)->platform($admin,$s['company']->getId(),$request);$this->fail('Audit failure ignored');}catch(\RuntimeException $e){$this->assertSame('Backfill audit unavailable',$e->getMessage());}
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM private_file_backfill'));$this->assertSame(self::PDF,file_get_contents(dirname(__DIR__,2).'/var/test-customer-documents/'.$s['doc']->getDocumentName()));
+    }
+    public function testBackfillExecutionOwnerRevokedRoleAndForgedInputsCannotWrite(): void
+    {
+        $s=$this->scope();$payload=$this->backfillPayload($s);$this->authenticate($this->token($s['owner']));$this->commitBackfill($s,$payload);$this->assertResponseStatusCodeSame(403);$this->authenticate($this->token($s['admin']));
+        foreach([['confirmedReviewed'=>false],['sourceId'=>(string)$payload['sourceId']],['reviewFingerprint'=>'invalid'],['reason'=>''],['origin'=>'upload'],['acceptCurrentAttribution'=>'yes']] as $change){$this->commitBackfill($s,array_replace($payload,$change));$this->assertResponseStatusCodeSame(422);}
+        $this->db()->update('utilisateur',['roles'=>'["ROLE_USER"]'],['id'=>$s['admin']->getId()]);$this->commitBackfill($s,$payload);$this->assertResponseStatusCodeSame(403);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM private_file_backfill'));
+    }
+    public function testBackfillExecutionIgnoresNewUploadSizeLimitForExistingVerifiedBytes(): void
+    {
+        $s=$this->scope();$payload=$this->backfillPayload($s,'bank_documents');$this->db()->update('upload_limit_policy',['max_pdf_bytes'=>1,'version'=>1],['scope_key'=>'platform']);$this->commitBackfill($s,$payload);$this->assertResponseIsSuccessful();$this->assertSame(strlen(self::PDF),(int)$this->db()->fetchOne('SELECT byte_size FROM stored_private_file'));
+    }
+    public function testBackfillExecutionMigrationCannotDiscardProvenanceOrExecutions(): void
+    {
+        $s=$this->scope();$payload=$this->backfillPayload($s);$this->commitBackfill($s,$payload);$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261230224304.php';$migration=new \DoctrineMigrations\Version20261230224304($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$migration->down(new \Doctrine\DBAL\Schema\Schema());
+    }
+
+    private function oldSnapshotBackfillCall(array $s,array $payload,callable $external): array
+    {
+        $em=self::getContainer()->get('doctrine')->getManager();$first=$em->getConnection();$user=$em->find(\App\Entity\Utilisateur::class,$s['admin']->getId());$second=\Doctrine\DBAL\DriverManager::getConnection($first->getParams());
+        \App\Tests\Support\TestDatabaseGuard::assertSafe($second,'test');$first->beginTransaction();$first->fetchOne('SELECT COUNT(*) FROM private_file_backfill');
+        try{$external($second);$request=\Symfony\Component\HttpFoundation\Request::create('/backfill','POST',content:json_encode($payload));return self::getContainer()->get(\App\Service\PrivateFileRegistryBackfill::class)->platform($user,$s['company']->getId(),$request);}
+        finally{while($first->isTransactionActive())$first->rollBack();$second->close();}
+    }
+    public function testBackfillExecutionCurrentRegistryEvidenceOverridesAnOlderTransactionSnapshot(): void
+    {
+        $s=$this->scope();$payload=$this->backfillPayload($s);
+        try{$this->oldSnapshotBackfillCall($s,$payload,function($db)use($s){$db->insert('stored_private_file',['company_id'=>$s['company']->getId(),'bureau_id'=>$s['agency']->getId(),'category'=>'customer_documents','stored_name'=>$s['doc']->getDocumentName(),'byte_size'=>strlen(self::PDF),'digest'=>hash('sha256',self::PDF),'mime'=>'application/pdf','origin'=>'upload','actor_user_id'=>$s['owner']->getId(),'recorded_at'=>gmdate('Y-m-d H:i:s')]);});$this->fail('Stale snapshot allocated an existing key');}catch(\Symfony\Component\HttpKernel\Exception\ConflictHttpException){$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM private_file_backfill'));}
+    }
+    public function testBackfillExecutionCurrentCommittedRetryLoadsFileEvidenceBeyondOldSnapshot(): void
+    {
+        $s=$this->scope();$payload=$this->backfillPayload($s);$savedId=null;$fileId=null;
+        $result=$this->oldSnapshotBackfillCall($s,$payload,function($db)use($s,$payload,&$savedId,&$fileId){$db->transactional(function()use($db,$s,$payload,&$savedId,&$fileId){
+            $evidence=['companyId'=>$s['company']->getId(),'agencyId'=>$s['agency']->getId(),'category'=>'customer_documents','storedName'=>$s['doc']->getDocumentName(),'bytes'=>strlen(self::PDF),'digest'=>hash('sha256',self::PDF),'mime'=>'application/pdf','origin'=>'backfill_current_registration','actorUserId'=>$s['admin']->getId()];
+            $db->insert('stored_private_file',['company_id'=>$evidence['companyId'],'bureau_id'=>$evidence['agencyId'],'category'=>$evidence['category'],'stored_name'=>$evidence['storedName'],'byte_size'=>$evidence['bytes'],'digest'=>$evidence['digest'],'mime'=>$evidence['mime'],'origin'=>$evidence['origin'],'actor_user_id'=>$evidence['actorUserId'],'recorded_at'=>gmdate('Y-m-d H:i:s')]);$fileId=(int)$db->lastInsertId();
+            $db->insert('private_file_backfill',['company_id'=>$evidence['companyId'],'file_id'=>$fileId,'request_key'=>$payload['requestKey'],'reviewed_request'=>json_encode(array_reverse($payload,true)),'file_evidence'=>json_encode(array_reverse($evidence,true)),'actor_user_id'=>$evidence['actorUserId'],'recorded_at'=>gmdate('Y-m-d H:i:s')]);$savedId=(int)$db->lastInsertId();
+        });});$this->assertSame($savedId,$result['id']);$this->assertSame($fileId,$result['registryFileId']);$this->assertFalse($result['originalOwnershipRecorded']);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM private_file_backfill'));$this->assertSame(0,(int)$this->db()->fetchOne("SELECT COUNT(*) FROM activity_log WHERE entity_type='PrivateFileBackfill'"));
+    }
+    public function testBackfillExecutionCurrentRevocationOverridesAnOlderRoleSnapshot(): void
+    {
+        $s=$this->scope();$payload=$this->backfillPayload($s);
+        try{$this->oldSnapshotBackfillCall($s,$payload,fn($db)=>$db->update('utilisateur',['roles'=>'["ROLE_USER"]'],['id'=>$s['admin']->getId()]));$this->fail('Stale platform role wrote evidence');}catch(\Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException){$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM private_file_backfill'));}
+    }
+
 }

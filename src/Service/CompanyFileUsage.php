@@ -54,10 +54,10 @@ final class CompanyFileUsage
     /** Recorded ownership is distinct from live filesystem/reference inventory. */
     private function registrySummary(int $companyId): array
     {
-        $rows=$this->em->getConnection()->fetchAllAssociative('SELECT category,COUNT(*) AS files,SUM(CASE WHEN byte_size>0 THEN byte_size ELSE 0 END) AS bytes,SUM(CASE WHEN byte_size<=0 THEN 1 ELSE 0 END) AS invalid_sizes FROM stored_private_file WHERE company_id=? GROUP BY category ORDER BY category',[$companyId]);
-        $categories=[];$files=0;$bytes=0;$invalid=0;
-        foreach($rows as $row){$categories[]=['category'=>$row['category'],'files'=>(int)$row['files'],'recordedBytes'=>(int)$row['bytes']];$files+=(int)$row['files'];$bytes+=(int)$row['bytes'];$invalid+=(int)$row['invalid_sizes'];}
-        return ['measurement'=>'recorded_private_upload_bytes','scope'=>'original_company_all_agencies','files'=>$files,'recordedBytes'=>$bytes,'categories'=>$categories,'invalidSizeRecords'=>$invalid,
+        $rows=$this->em->getConnection()->fetchAllAssociative('SELECT category,COUNT(*) AS files,SUM(CASE WHEN byte_size>0 THEN byte_size ELSE 0 END) AS bytes,SUM(CASE WHEN byte_size<=0 THEN 1 ELSE 0 END) AS invalid_sizes,SUM(CASE WHEN origin=\'backfill_current_registration\' THEN 1 ELSE 0 END) AS reviewed_current FROM stored_private_file WHERE company_id=? GROUP BY category ORDER BY category',[$companyId]);
+        $categories=[];$files=0;$bytes=0;$invalid=0;$reviewedCurrent=0;
+        foreach($rows as $row){$categories[]=['category'=>$row['category'],'files'=>(int)$row['files'],'recordedBytes'=>(int)$row['bytes']];$files+=(int)$row['files'];$bytes+=(int)$row['bytes'];$invalid+=(int)$row['invalid_sizes'];$reviewedCurrent+=(int)$row['reviewed_current'];}
+        return ['measurement'=>'recorded_private_upload_bytes','scope'=>'recorded_company_all_agencies','files'=>$files,'recordedBytes'=>$bytes,'categories'=>$categories,'invalidSizeRecords'=>$invalid,'currentAttributionRecords'=>$reviewedCurrent,'originalScopeRecords'=>$files-$reviewedCurrent,
             'coversAllExistingFiles'=>false,'backfillComplete'=>false,'nativeFileChecksPerformed'=>false,'quotaEnforced'=>false,'addedToFilesystemTotal'=>false];
     }
     private function measure(Company $company): array

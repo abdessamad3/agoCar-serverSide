@@ -23,4 +23,8 @@ final class CompanyStorageUsageController extends AbstractController
     #[IsGranted('ROLE_PLATFORM_ADMIN')]
     public function registryPreview(int $companyId,Request $r,\App\Service\PrivateFileRegistryBackfillPreview $s): JsonResponse{return $this->response($s->platform($this->getUser(),$companyId,$r));}
 
+    #[Route('/api/platform/companies/{companyId}/storage-registry-backfill',requirements:['companyId'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
+    #[IsGranted('ROLE_PLATFORM_ADMIN')]
+    public function registryBackfill(int $companyId,Request $r,\App\Service\PrivateFileRegistryBackfill $s): JsonResponse{return $this->response($s->platform($this->getUser(),$companyId,$r));}
+
 }
