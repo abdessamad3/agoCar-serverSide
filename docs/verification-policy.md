@@ -102,3 +102,6 @@ at the boundary: the user explicitly stopped them. No full baseline reset.
 
 2.75 passed focused checks; continuous work batch now 4/20. No final pause on
 success. Full-test backlog is unchanged and full regression remains cancelled.
+
+2.76 passed focused checks; continuous work batch 5/20, no success pause. Full
+regression remains cancelled and the previous full baseline stays 2.45.
