@@ -633,6 +633,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.18",
+      "title": "معاينة تسجيل الملفات القديمة بلا اختراع الملكية التاريخية",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T22:39:56+00:00",
+      "commit": "fce136f2e61a7a36037e9eddcbe52bb7e0a9583d",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/private-registry-backfill-preview.xml",
+          "exitFile": "/workspace/phase-2-logs/private-registry-backfill-preview.exit",
+          "tests": 8,
+          "assertions": 75,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/private-backfill-scope-recheck.xml",
+          "exitFile": "/workspace/phase-2-logs/private-backfill-scope-recheck.exit",
+          "tests": 1,
+          "assertions": 9,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
