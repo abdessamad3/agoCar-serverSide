@@ -1,9 +1,11 @@
 # Backend verification cadence — user instruction
 
-LIVE USER INSTRUCTION (supersedes pauses and the 20-change stop rule): continue
+LIVE USER INSTRUCTION (reaffirmed explicitly; see ../AGENTS.md): continue
 authorized V3 work until complete. Do not stop at 20 or after correcting a failed
 test. Fix failures, verify affected paths, give concise updates and continue.
-Pause only for genuinely required user information/decision or a hard blocker.
+Only user stop/completion ends normal work. Routine increment completion and
+progress reports are not stopping points; continue in the same active task.
+Explain genuinely required user information/decision or an unavoidable blocker.
 Full regression remains explicitly cancelled until newly requested; no automatic
 full run, no successful-full-baseline or counter reset.
 

@@ -1,5 +1,6 @@
 # Current checkpoint — read this before the long history
 
+- Persistent working rules: AGENTS.md; routine reports must not end active work.
 - LIVE USER INSTRUCTION: continue authorized V3 work until complete. Do not stop
   at 20 changes or after fixing a failed test. Fix, verify, report concise progress
   and continue. Only genuine missing decisions or hard blockers justify pausing.
