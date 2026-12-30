@@ -99,11 +99,16 @@ class FinancialAccountEntry
         $entry=new self($account,$actor);$entry->entryKey='transfer:'.hash('sha256',$data['requestKey']).':fee';$entry->kind='transfer_bank_fee';$entry->amount=\App\Service\WorkspacePricingMoney::format(-$fee);
         $entry->occurredAt=$data['transferredAt'];$entry->recordedAt=$recordedAt;$entry->reason=$data['reason'];return $entry;
     }
+    public static function excessPaymentCorrection(FinancialAccount $account,int $receiptId,int $version,string $delta,int $actor,string $reason,\DateTimeImmutable $at): self
+    {
+        if(\App\Service\WorkspacePricingMoney::cents($delta)===0)throw new \LogicException('A nonzero actual receipt correction is required.');
+        $e=new self($account,$actor);$e->kind='rental_excess_correction';$e->entryKey='excess-correction:'.$receiptId.':'.$version;$e->amount=$delta;$e->reason=$reason;$e->occurredAt=$at;$e->recordedAt=$at;return $e;
+    }
     public function data(): array
     {
         return ['id' => $this->id, 'accountId' => $this->account->getId(), 'kind' => $this->kind, 'amount' => $this->amount,
             'occurredAt' => $this->occurredAt->format(DATE_ATOM), 'recordedAt' => $this->recordedAt->format(DATE_ATOM),
             'actorUserId' => $this->actorUserId, 'agencyId' => $this->bureauId, 'reason' => $this->reason,
-            'cashSettlementRecorded'=>$this->kind==='cash_settlement', 'paymentAmountCorrectionRecorded' => $this->kind === 'payment_correction', 'paymentCorrectionRecorded' => $this->kind === 'payment_void', 'affectsRentalRevenue' => false, 'customerPaymentRecorded' => $this->kind === 'rental_payment', 'customerRefundRecorded' => $this->kind === 'rental_refund', 'customerCreditRefundRecorded' => $this->kind === 'customer_credit_refund', 'cancellationFeePaymentRecorded' => $this->kind === 'cancellation_fee_payment'];
+            'cashSettlementRecorded'=>$this->kind==='cash_settlement', 'paymentAmountCorrectionRecorded' => in_array($this->kind,['payment_correction','rental_excess_correction'],true), 'paymentCorrectionRecorded' => $this->kind === 'payment_void', 'affectsRentalRevenue' => false, 'customerPaymentRecorded' => $this->kind === 'rental_payment', 'customerRefundRecorded' => $this->kind === 'rental_refund', 'customerCreditRefundRecorded' => $this->kind === 'customer_credit_refund', 'cancellationFeePaymentRecorded' => $this->kind === 'cancellation_fee_payment'];
     }
 }

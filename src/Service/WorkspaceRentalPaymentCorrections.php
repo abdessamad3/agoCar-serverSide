@@ -49,7 +49,7 @@ final class WorkspaceRentalPaymentCorrections
             $history=$this->history->review($r,$a);if($history['refundedCents']!==0)throw new ConflictHttpException('Dependent rental refunds require a dedicated settlement review.');
             $price=$this->prices->current($r,$a,true);$confirmation=$r->getWorkspaceConfirmation();if(!$price||!$confirmation||$confirmation->data()['acceptedPriceId']!==$price->getId()||$confirmation->data()['agreedTotal']!==$r->getTotal()||$data['acceptedPriceId']!==$price->getId()||$data['confirmationId']!==$confirmation->getId())throw new ConflictHttpException('Review the original accepted and confirmed agreement.');
             $account=$receipt->getAccount();$this->em->refresh($account,LockMode::PESSIMISTIC_WRITE);$balance=$this->ledger->balances([$account],$a,true)[$account->getId()]['recordedBalance'];
-            $old=WorkspacePricingMoney::cents($data['amount'],false);if($old===$new)throw new ConflictHttpException('The corrected actual receipt is unchanged.');
+            $old=WorkspacePricingMoney::cents($history['correctedReceiptAmounts'][$receiptId],false);if($old===$new)throw new ConflictHttpException('The corrected actual receipt is unchanged.');
             $principal=WorkspacePricingMoney::cents($data['rentalAllocatedAmount'],false);$newPrincipal=min($principal,$new);$newCredit=$new-$newPrincipal;
             $committed=$credit['usedCents']+$credit['refundedCents'];$shortfall=max(0,$committed-$newCredit);$proposedBalance=WorkspacePricingMoney::cents($balance)+$new-$old;
             $newPaid=$history['collectedCents']+$newPrincipal-$principal;$issues=[];if($r->getDeletedAt()!==null)$issues[]='rental_archived';
@@ -59,15 +59,15 @@ final class WorkspaceRentalPaymentCorrections
             if($account->getKind()==='cash')foreach($this->cashSettlements->inspect($account,$a,true)['byId'] as $state)
                 if($state['status']==='approved'&&$data['ledgerEntryId']<=$state['request']['cutoffEntryId']){$issues[]='linked_cash_settlement_review_required';break;}
             return ['reservationId'=>$id,'receiptId'=>$receiptId,'creditId'=>(int)$creditId,'requestVersion'=>$r->getWorkspaceDraftVersion(),'creditVersion'=>(int)$credit['usage_version'],
-                'originalReceivedAmount'=>$data['amount'],'correctedReceivedAmount'=>WorkspacePricingMoney::format($new),'accountChange'=>WorkspacePricingMoney::format($new-$old),
+                'originalReceivedAmount'=>WorkspacePricingMoney::format($old),'correctedReceivedAmount'=>WorkspacePricingMoney::format($new),'accountChange'=>WorkspacePricingMoney::format($new-$old),
                 'originalRentalAllocatedAmount'=>$data['rentalAllocatedAmount'],'proposedRentalAllocatedAmount'=>WorkspacePricingMoney::format($newPrincipal),
                 'currentRentalPaidAmount'=>WorkspacePricingMoney::format($history['collectedCents']),'proposedRentalPaidAmount'=>WorkspacePricingMoney::format($newPaid),
                 'proposedRentalDebt'=>WorkspacePricingMoney::format(max(0,WorkspacePricingMoney::cents($r->getTotal(),false)-$newPaid)),
-                'originalCreditAmount'=>$credit['amount'],'proposedCreditAmount'=>WorkspacePricingMoney::format($newCredit),'creditChange'=>WorkspacePricingMoney::format($newCredit-WorkspacePricingMoney::cents($credit['amount'],false)),
+                'originalCreditAmount'=>WorkspacePricingMoney::format($credit['effectiveAmountCents']),'proposedCreditAmount'=>WorkspacePricingMoney::format($newCredit),'creditChange'=>WorkspacePricingMoney::format($newCredit-$credit['effectiveAmountCents']),
                 'creditAlreadyUsed'=>WorkspacePricingMoney::format($credit['usedCents']),'creditAlreadyRefunded'=>WorkspacePricingMoney::format($credit['refundedCents']),
                 'currentAvailableCredit'=>WorkspacePricingMoney::format($credit['availableCents']),'proposedAvailableCredit'=>$shortfall>0?null:WorkspacePricingMoney::format($newCredit-$committed),'creditShortfall'=>WorkspacePricingMoney::format($shortfall),
-                'accountBalance'=>$balance,'proposedAccountBalance'=>$proposedBalance>WorkspacePricingMoney::MAX?null:WorkspacePricingMoney::format($proposedBalance),
-                'issues'=>$issues,'advisoryOnly'=>true,'executionAvailable'=>false,'creditChangeReviewRequired'=>$newCredit!==WorkspacePricingMoney::cents($credit['amount'],false),
+                'accountBalance'=>$account->getSharedBank()?null:$balance,'proposedAccountBalance'=>$account->getSharedBank()||$proposedBalance>WorkspacePricingMoney::MAX?null:WorkspacePricingMoney::format($proposedBalance),...($account->getSharedBank()?['accountBalanceVisible'=>false]:[]),
+                'issues'=>$issues,'advisoryOnly'=>true,'executionAvailable'=>false,'creditChangeReviewRequired'=>$newCredit!==$credit['effectiveAmountCents'],
                 'correctionRecorded'=>false,'creditChanged'=>false,'newCashMovement'=>'0.00','currency'=>'MAD'];
         });
     }

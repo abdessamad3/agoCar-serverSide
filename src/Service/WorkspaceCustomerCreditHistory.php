@@ -10,14 +10,15 @@ use Symfony\Component\HttpKernel\Exception\{ConflictHttpException, NotFoundHttpE
 /** Current financial backing and use reconciliation; callers authorize the context. */
 final class WorkspaceCustomerCreditHistory
 {
-    public function __construct(private EntityManagerInterface $em,private CustomerCreditBacking $backing,private CreditFeeAllocationProof $feeProof) {}
+    public function __construct(private EntityManagerInterface $em,private CustomerCreditBacking $backing,private CreditFeeAllocationProof $feeProof,private ExcessPaymentCorrectionProof $sourceCorrections) {}
     public function review(int $id, WorkspaceAccess $a, bool $lock = false): array
     {
         $db=$this->em->getConnection();
         if($lock&&!$db->isTransactionActive())throw new \LogicException('Credit review requires a transaction.');
         $row=$this->backing->review($id,$a,$lock);$original=WorkspacePricingMoney::cents($row['amount'],false);
         $uses=$db->fetchAllAssociative('SELECT u.*,r.client_id AS target_client,r.voiture_id AS target_vehicle,r.bureau_id AS target_agency,f.reservation_id AS confirmed_rental,f.company_id AS confirmed_company,f.bureau_id AS confirmed_agency,f.accepted_price_id AS confirmed_price FROM customer_credit_use u LEFT JOIN reservation r ON r.id=u.reservation_id LEFT JOIN rental_confirmation f ON f.id=u.confirmation_id WHERE u.credit_id=? ORDER BY u.credit_version'.($lock?' FOR UPDATE':''),[$id]);
-        $events=[];$useById=[];
+        $correctedSource=$this->sourceCorrections->reviewCredit($id,$a,$lock);$initial=$original;
+        $events=[];$useById=[];foreach($correctedSource['corrections'] as $x)$events[]=['kind'=>'source_correct','row'=>$x+['amount'=>'0.00','credit_version'=>$x['credit_version']]];
         foreach($uses as $use){
             if((int)$use['company_id']!==(int)$row['company_id']||(int)$use['bureau_id']!==(int)$row['bureau_id']||(int)$use['client_id']!==(int)$row['client_id']||(int)$use['target_client']!==(int)$use['client_id']||(int)$use['target_vehicle']!==(int)$use['vehicle_id']||($use['target_agency']!==null&&(int)$use['target_agency']!==(int)$use['bureau_id'])
                 ||(int)$use['confirmed_rental']!==(int)$use['reservation_id']||(int)$use['confirmed_company']!==(int)$use['company_id']||(int)$use['confirmed_agency']!==(int)$use['bureau_id']||(int)$use['confirmed_price']!==(int)$use['accepted_price_id']||!(bool)$use['customer_approved'])throw new ConflictHttpException('Customer credit use history requires reconciliation.');
@@ -46,8 +47,12 @@ final class WorkspaceCustomerCreditHistory
         }
         usort($events,static fn(array $a,array $b)=>(int)$a['row']['credit_version']<=>(int)$b['row']['credit_version']);$used=0;$refunded=0;$version=1;$seen=[];$restored=[];$allocated=[];$feeConsumed=0;$allocationDetails=[];
         foreach($events as $event){$item=$event['row'];$amount=WorkspacePricingMoney::cents($item['amount'],false);
-            if((int)$item['credit_version']!==$version||($event['kind']!=='fee_allocate'&&$amount<=0))throw new ConflictHttpException('Credit event version requires reconciliation.');
-            if($event['kind']==='use'){
+            if((int)$item['credit_version']!==$version||(!in_array($event['kind'],['fee_allocate','source_correct'],true)&&$amount<=0))throw new ConflictHttpException('Credit event version requires reconciliation.');
+            if($event['kind']==='source_correct'){
+                $capacity=WorkspacePricingMoney::cents($item['new_credit_amount'],false);
+                if($item['old_credit_amount']!==WorkspacePricingMoney::format($original)||$capacity<$used+$refunded||$item['available_after_correction']!==WorkspacePricingMoney::format($capacity-$used-$refunded))throw new ConflictHttpException('Credit source correction event requires reconciliation.');
+                $original=$capacity;
+            }elseif($event['kind']==='use'){
                 if($amount>$original-$used-$refunded||$item['available_after_use']!==WorkspacePricingMoney::format($original-$used-$refunded-$amount))throw new ConflictHttpException('Customer credit use history requires reconciliation.');$used+=$amount;$seen[(int)$item['id']]=true;
             }elseif($event['kind']==='restore'){
                 $useId=(int)$item['credit_use_id'];if(!isset($seen[$useId])||isset($restored[$useId])||isset($allocated[$useId])||$amount>$used||$item['available_after_restoration']!==WorkspacePricingMoney::format($original-$used-$refunded+$amount))throw new ConflictHttpException('Customer credit restoration balance requires reconciliation.');$used-=$amount;$restored[$useId]=true;
@@ -57,8 +62,8 @@ final class WorkspaceCustomerCreditHistory
                 if($amount>$original-$used-$refunded||$item['available_after_refund']!==WorkspacePricingMoney::format($original-$used-$refunded-$amount))throw new ConflictHttpException('Customer credit refund balance requires reconciliation.');$refunded+=$amount;
             }++$version;
         }
-        if($row['refunded_amount']!==WorkspacePricingMoney::format($refunded)||$row['used_amount']!==WorkspacePricingMoney::format($used)||(int)$row['usage_version']!==$version)throw new ConflictHttpException('Customer credit balance does not match retained uses/restorations.');
-        $latest=max(array_merge([$row['recorded_at']],array_column($uses,'recorded_at'),array_column($restorations,'recorded_at'),array_column($refunds,'recorded_at'),array_column($feeGroups,'recorded_at')));
-        return $row+['latestRecordedAt'=>$latest,'usedCents'=>$used,'refundedCents'=>$refunded,'availableCents'=>$original-$used-$refunded,'restoredUseIds'=>$restored,'feeAllocatedUseIds'=>$allocated,'feeConsumedCents'=>$feeConsumed,'feeAllocationsByUse'=>$allocationDetails];
+        if($row['amount_adjustment']!==WorkspacePricingMoney::format($original-$initial)||$row['refunded_amount']!==WorkspacePricingMoney::format($refunded)||$row['used_amount']!==WorkspacePricingMoney::format($used)||(int)$row['usage_version']!==$version)throw new ConflictHttpException('Customer credit balance does not match retained uses/restorations.');
+        $latest=max(array_merge([$row['recorded_at']],array_column($uses,'recorded_at'),array_column($restorations,'recorded_at'),array_column($refunds,'recorded_at'),array_column($feeGroups,'recorded_at'),array_column($correctedSource['corrections'],'recorded_at')));
+        return $row+['effectiveAmountCents'=>$original,'sourceCorrections'=>$correctedSource['corrections'],'latestRecordedAt'=>$latest,'usedCents'=>$used,'refundedCents'=>$refunded,'availableCents'=>$original-$used-$refunded,'restoredUseIds'=>$restored,'feeAllocatedUseIds'=>$allocated,'feeConsumedCents'=>$feeConsumed,'feeAllocationsByUse'=>$allocationDetails];
     }
 }

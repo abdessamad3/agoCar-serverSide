@@ -11,7 +11,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 /** Internal integrity check. Callers authorize and lock the account before writes. */
 final class FinancialAccountLedger
 {
-    public function __construct(private EntityManagerInterface $em, private WorkspaceAccountTransferHistory $transfers, private FinancialAccountStateHistory $states, private WorkspaceExpenseEvidence $expenses, private FinancialOpeningHistory $openingHistory, private SharedBankStateHistory $sharedStates, private SharedBankOpeningHistory $sharedOpenings,private CashSettlementHistory $cashSettlements) {}
+    public function __construct(private EntityManagerInterface $em, private WorkspaceAccountTransferHistory $transfers, private FinancialAccountStateHistory $states, private WorkspaceExpenseEvidence $expenses, private FinancialOpeningHistory $openingHistory, private SharedBankStateHistory $sharedStates, private SharedBankOpeningHistory $sharedOpenings,private CashSettlementHistory $cashSettlements,private ExcessPaymentCorrectionProof $excessCorrections) {}
     public function balances(array $accounts, WorkspaceAccess $access, bool $lock=false): array
     {
         $result=$this->localBalances($accounts,$access,$lock);
@@ -78,11 +78,13 @@ final class FinancialAccountLedger
         $this->expenses->reviewAccounts($ids,$access,$lock);
         $correctedOpenings = $this->openingHistory->review($accounts, $lock);
         $this->cashSettlements->reviewAccounts(array_values(array_filter($accounts,fn(FinancialAccount $a)=>$a->getKind()==='cash')),$access,$lock);
+        $this->excessCorrections->reviewAccounts($ids,$access,$lock);
         $sql="SELECT e.account_id, SUM(e.amount) AS balance, COUNT(*) AS entries,
             SUM(CASE WHEN e.kind='opening_balance' AND e.entry_key='opening' THEN 1 ELSE 0 END) AS openings,
             SUM(CASE WHEN e.kind='opening_balance' AND e.entry_key='opening' THEN e.amount ELSE 0 END) AS opening_amount,
             SUM(CASE WHEN e.company_id<>a.company_id OR e.bureau_id<>a.bureau_id THEN 1
                 WHEN cl.id IS NOT NULL AND (e.kind<>'cash_settlement_reversal' OR a.kind<>'cash' OR a.shared_bank_id IS NOT NULL) THEN 1
+                WHEN e.kind='rental_excess_correction' AND exc.id IS NOT NULL AND exc.account_id=a.id AND exc.company_id=a.company_id AND exc.bureau_id=a.bureau_id AND exc.adjustment_amount=e.amount THEN 0
                 WHEN e.kind='opening_balance' AND e.entry_key='opening' AND rp.id IS NULL AND rf.id IS NULL AND fp.id IS NULL AND cf.id IS NULL AND rv.id IS NULL AND cx.id IS NULL AND e.occurred_at=a.opened_at THEN 0
                 WHEN e.kind IN ('account_transfer_out','account_transfer_in','transfer_bank_fee') AND atf.id IS NOT NULL THEN 0
                 WHEN e.kind='expense_payment' AND exp.id IS NOT NULL THEN 0
@@ -134,6 +136,7 @@ final class FinancialAccountLedger
                     AND ((cx.previous_correction_id IS NULL AND cx.old_amount=crp.amount) OR (prev.id IS NOT NULL AND prev.receipt_id=crp.id AND prev.new_amount=cx.old_amount AND prev.source_version<cx.source_version AND prev.company_id=a.company_id AND prev.bureau_id=a.bureau_id AND prev.account_id=a.id))
                     THEN 0 ELSE 1 END) AS invalid
             FROM financial_account_entry e JOIN financial_account a ON a.id=e.account_id
+            LEFT JOIN excess_payment_correction exc ON exc.ledger_entry_id=e.id
             LEFT JOIN cash_settlement_correction cl ON cl.entry_id=e.id
             LEFT JOIN cash_settlement_decision csd ON csd.entry_id=e.id LEFT JOIN cash_settlement_request csr ON csr.id=csd.request_id
             LEFT JOIN financial_opening_correction oc ON oc.entry_id=e.id

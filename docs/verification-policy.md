@@ -151,3 +151,8 @@ Continue approved work; no full run, baseline reset or twenty-change pause.
 2.83: 12 tests / 269 assertions passed, exit 0, zero errors/failures/skips; schema/lint pass.
 Approved-cash test fixture corrected to owner authority, target-vehicle transfer
 checks strengthened. Continue approved work, no full restart or new baseline.
+
+2.84: 47 tests / 1256 assertions final plus 1 tests / 27 assertions additional checks passed,
+exit 0, zero errors/failures/skips; dedicated-test migration/schema and lint pass.
+Initial focused suite overlaps. Continue; full regression stays cancelled, no
+count-based or repaired-failure pause and no full baseline reset.

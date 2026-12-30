@@ -51,14 +51,14 @@ final class WorkspaceCustomerCredits
                 $allocated = WorkspacePricingMoney::cents($row['allocated_amount'], false);
                 if ($amount <= 0 || $allocated <= 0 || $amount !== WorkspacePricingMoney::cents($row['received'], false) - $allocated || $total > PHP_INT_MAX - $amount) throw new ConflictHttpException('Customer credit allocation requires reconciliation.');
                 $balance=$this->history->review((int)$row['id'],$access);
-                $row['fee_consumed_cents']=$balance['feeConsumedCents']??0;$row['available_amount']=WorkspacePricingMoney::format($balance['availableCents']);$row['used_amount']=$balance['used_amount'];$row['refunded_amount']=$balance['refunded_amount'];$row['usage_version']=(int)$balance['usage_version'];
+                $row['effective_amount']=WorkspacePricingMoney::format($balance['effectiveAmountCents']);$row['fee_consumed_cents']=$balance['feeConsumedCents']??0;$row['available_amount']=WorkspacePricingMoney::format($balance['availableCents']);$row['used_amount']=$balance['used_amount'];$row['refunded_amount']=$balance['refunded_amount'];$row['usage_version']=(int)$balance['usage_version'];
                 $total += $balance['availableCents'];
                 if ($count >= ($page - 1) * $limit && count($items) < $limit) $items[] = $row;
                 ++$count;
             }
             return ['clientId' => $clientId, 'availableCredit' => WorkspacePricingMoney::format($total), 'currency' => 'MAD',
                 'data' => array_map(static fn(array $row) => ['id' => (int)$row['id'], 'sourceReceiptId' => (int)$row['source_receipt_id'],
-                    'reservationId' => (int)$row['reservation_id'], 'amount' => $row['amount'], 'availableAmount' => $row['available_amount'], 'usedAmount' => $row['used_amount'], 'refundedAmount' => $row['refunded_amount'], 'creditVersion' => $row['usage_version'],
+                    'reservationId' => (int)$row['reservation_id'], 'amount' => $row['effective_amount'],...($row['effective_amount']!==$row['amount']?['originalAmount'=>$row['amount']]:[]), 'availableAmount' => $row['available_amount'], 'usedAmount' => $row['used_amount'], 'refundedAmount' => $row['refunded_amount'], 'creditVersion' => $row['usage_version'],
                     'recordedAt' => (new \DateTimeImmutable($row['recorded_at'], new \DateTimeZone('UTC')))->format(DATE_ATOM), 'expiresAt' => null,
                     'newCashMovement' => '0.00', 'newRentalIncome' => '0.00']+(($row['fee_consumed_cents']??0)>0?['usedForCancellationFees'=>WorkspacePricingMoney::format($row['fee_consumed_cents']),'usedForRentals'=>WorkspacePricingMoney::format(WorkspacePricingMoney::cents($row['used_amount'],false)-$row['fee_consumed_cents'])]:[]), $items),
                 'meta' => ['total' => $count, 'page' => $page, 'limit' => $limit]];

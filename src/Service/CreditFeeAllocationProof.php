@@ -8,7 +8,7 @@ use Symfony\Component\HttpKernel\Exception\{ConflictHttpException,NotFoundHttpEx
 /** Original immutable consent/cancellation/use backing; current balances are reconstructed separately. */
 final class CreditFeeAllocationProof
 {
-    public function __construct(private EntityManagerInterface $em,private CustomerCreditBacking $backing,private RentalCancellationFees $fees,private WorkspaceRentalCashHistory $cashHistory){}
+    public function __construct(private EntityManagerInterface $em,private CustomerCreditBacking $backing,private RentalCancellationFees $fees,private WorkspaceRentalCashHistory $cashHistory,private ExcessPaymentCorrectionProof $sourceCorrections){}
     private function canonical(array $v): array{foreach($v as &$x)if(is_array($x))$x=$this->canonical($x);unset($x);if(!array_is_list($v))ksort($v);return $v;}
     public function review(int $id,WorkspaceAccess $a,bool $lock=false): array
     {
@@ -40,7 +40,7 @@ final class CreditFeeAllocationProof
         foreach($plan as $p){$u=$by[$p['creditUseId']??0]??null;if(!$u||!(bool)$u['customer_approved']||(int)$u['accepted_price_id']!==(int)$g['accepted_price_id']||(int)$u['confirmation_id']!==(int)$g['confirmation_id']||isset($seen[$p['creditUseId']])||(int)$u['credit_id']!==($p['creditId']??null)||(int)$u['company_id']!==(int)$g['company_id']||(int)$u['bureau_id']!==(int)$g['bureau_id']||(int)$u['client_id']!==(int)$g['client_id']||($p['originalUsedAmount']??null)!==$u['amount']||!is_int($p['sourceCreditVersion']??null)||($p['proposedCreditVersion']??null)!==$p['sourceCreditVersion']+1)throw new ConflictHttpException('Credit fee source identities require reconciliation.');
             foreach(['retainedForFee','restoredAmount','proposedAvailableCredit'] as $key)if(!is_string($p[$key]??null)||!preg_match('/\A[0-9]{1,8}\.[0-9]{2}\z/',$p[$key]))throw new ConflictHttpException('Credit fee source money requires reconciliation.');
             $original=WorkspacePricingMoney::cents($u['amount'],false);$take=WorkspacePricingMoney::cents($p['retainedForFee'],false);$return=WorkspacePricingMoney::cents($p['restoredAmount'],false);if($original<=0||$take+$return!==$original||$used>WorkspacePricingMoney::MAX-$original)throw new ConflictHttpException('Credit fee source totals require reconciliation.');$used+=$original;$retained+=$take;$restored+=$return;$seen[$p['creditUseId']]=true;
-            if(!isset($credits[$p['creditId']])){$backed=$this->backing->review($p['creditId'],$a,$lock);if((int)$backed['client_id']!==(int)$g['client_id'])throw new ConflictHttpException('Credit fee source customer requires reconciliation.');$credits[$p['creditId']]=true;}
+            if(!isset($credits[$p['creditId']])){$backed=$this->backing->review($p['creditId'],$a,$lock);$this->sourceCorrections->reviewCredit($p['creditId'],$a,$lock);if((int)$backed['client_id']!==(int)$g['client_id'])throw new ConflictHttpException('Credit fee source customer requires reconciliation.');$credits[$p['creditId']]=true;}
         }
         if(count($seen)!==count($uses)||WorkspacePricingMoney::format($used)!==$s['originalAppliedCredit']||WorkspacePricingMoney::format($retained)!==$s['retainedFromCredit']||WorkspacePricingMoney::format($restored)!==$s['creditRestorationAmount'])throw new ConflictHttpException('Credit fee group totals require reconciliation.');
         return $g+['settlement'=>$s,'allocations'=>$plan];
