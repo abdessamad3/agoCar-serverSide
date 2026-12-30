@@ -534,6 +534,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.13",
+      "title": "حساب وثائق الكريدي القديمة ووصولات الأداء",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T19:13:19+00:00",
+      "commit": "1c27ea4641416422cf0c9152afddb4168d16d5ef",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/legacy-credit-file-usage.xml",
+          "exitFile": "/workspace/phase-2-logs/legacy-credit-file-usage.exit",
+          "tests": 27,
+          "assertions": 132,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
