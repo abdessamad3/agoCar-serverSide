@@ -33,6 +33,24 @@ final class PrivateBackupSnapshotVerifier
         foreach (explode('/', $path) as $part) if ($part === '' || $part === '.' || $part === '..') return false;
         return true;
     }
+    /** Complete local manifest set under one shared lock; a bad entry aborts it. */
+    public function catalog(): array
+    {
+        $root = $this->root(); $this->regular($root.'/.lock');
+        $lock = @fopen($root.'/.lock', 'rb'); if ($lock === false) throw new \RuntimeException('Cannot read backup lock.');
+        try {
+            if (!flock($lock, LOCK_SH | LOCK_NB)) throw new \RuntimeException('Backup store is busy.');
+            $reports = [];
+            foreach (new \DirectoryIterator($root.'/snapshots') as $entry) {
+                if ($entry->isDot()) continue;
+                if (!preg_match('/\A([A-Za-z0-9][A-Za-z0-9_-]{0,79})\.json\z/', $entry->getFilename(), $match)) throw new \RuntimeException('Unexpected backup catalog entry; review required.');
+                $reports[] = $this->verify($match[1]);
+            }
+            usort($reports, static fn(array $a, array $b): int => $a['snapshotId'] <=> $b['snapshotId']);
+            return $reports;
+        } finally { flock($lock, LOCK_UN); fclose($lock); }
+    }
+
     public function verify(string $snapshotId): array
     {
         if (!preg_match('/\A[A-Za-z0-9][A-Za-z0-9_-]{0,79}\z/', $snapshotId)) throw new \InvalidArgumentException('Invalid backup snapshot ID.');
@@ -46,13 +64,14 @@ final class PrivateBackupSnapshotVerifier
             try { $manifest = json_decode($json, true, 512, JSON_THROW_ON_ERROR); }
             catch (\JsonException $e) { throw new \RuntimeException('Invalid backup manifest JSON.', 0, $e); }
             $keys = ['format','snapshotId','createdAt','scope','databaseConsistencyValidated','files','newBlobCount','newBlobBytes'];
-            if (!is_array($manifest) || array_diff(array_keys($manifest), $keys) || array_diff($keys, array_keys($manifest))
+            if (!is_array($manifest) || array_diff(array_keys($manifest), [...$keys, 'retentionFrequency']) || array_diff($keys, array_keys($manifest))
                 || $manifest['format'] !== 1 || $manifest['snapshotId'] !== $snapshotId
                 || $manifest['scope'] !== 'configured_sources_and_prepared_database_dump'
                 || $manifest['databaseConsistencyValidated'] !== false || !is_string($manifest['createdAt'])
                 || !is_array($manifest['files']) || !array_is_list($manifest['files']) || $manifest['files'] === []
                 || !is_int($manifest['newBlobCount']) || $manifest['newBlobCount'] < 0
                 || !is_int($manifest['newBlobBytes']) || $manifest['newBlobBytes'] < 0) throw new \RuntimeException('Invalid backup manifest structure.');
+            if (($manifest['retentionFrequency'] ?? null) !== null && !in_array($manifest['retentionFrequency'], ['daily','weekly','monthly'], true)) throw new \RuntimeException('Invalid backup retention frequency.');
             $created = \DateTimeImmutable::createFromFormat(DATE_ATOM, $manifest['createdAt']);
             if (!$created || $created->format(DATE_ATOM) !== $manifest['createdAt']) throw new \RuntimeException('Invalid backup manifest date.');
             $seen = []; $blobs = []; $databaseCount = 0; $bytes = 0;

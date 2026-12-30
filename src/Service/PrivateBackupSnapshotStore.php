@@ -100,9 +100,10 @@ final class PrivateBackupSnapshotStore
     }
 
     /** Operator supplies a separately prepared DB dump; this does not validate SQL consistency. */
-    public function create(string $snapshotId, string $databaseDump, \DateTimeImmutable $createdAt): array
+    public function create(string $snapshotId, string $databaseDump, \DateTimeImmutable $createdAt, ?string $retentionFrequency = null): array
     {
         if (!preg_match('/\A[A-Za-z0-9][A-Za-z0-9_-]{0,79}\z/', $snapshotId)) throw new \InvalidArgumentException('Invalid backup snapshot ID.');
+        if ($retentionFrequency !== null && !in_array($retentionFrequency, ['daily', 'weekly', 'monthly'], true)) throw new \InvalidArgumentException('Invalid backup retention frequency.');
         [$root, $sources] = $this->roots();
         $dumpDirectory = $this->directory(dirname($databaseDump), false); $dump = $dumpDirectory.'/'.basename($databaseDump);
         if (!str_starts_with($databaseDump, '/') || $this->inside($dump, $root) || !is_file($dump) || is_link($dump) || filesize($dump) === 0) throw new \RuntimeException('An external non-empty prepared database dump is required.');
@@ -133,7 +134,7 @@ final class PrivateBackupSnapshotStore
             }
             usort($files, static fn(array $a, array $b): int => [$a['source'], $a['path']] <=> [$b['source'], $b['path']]);
             $manifest = ['format' => 1, 'snapshotId' => $snapshotId, 'createdAt' => $createdAt->setTimezone(new \DateTimeZone('UTC'))->format(DATE_ATOM),
-                'scope' => 'configured_sources_and_prepared_database_dump', 'databaseConsistencyValidated' => false,
+                'scope' => 'configured_sources_and_prepared_database_dump', 'databaseConsistencyValidated' => false, 'retentionFrequency' => $retentionFrequency,
                 'files' => $files, 'newBlobCount' => $newBlobs, 'newBlobBytes' => $newBytes];
             $temporary = tempnam($root.'/staging', 'manifest-');
             $json = json_encode($manifest, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
