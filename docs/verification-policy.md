@@ -1,5 +1,12 @@
 # Backend verification cadence — user instruction
 
+LIVE USER INSTRUCTION (supersedes pauses and the 20-change stop rule): continue
+authorized V3 work until complete. Do not stop at 20 or after correcting a failed
+test. Fix failures, verify affected paths, give concise updates and continue.
+Pause only for genuinely required user information/decision or a hard blocker.
+Full regression remains explicitly cancelled until newly requested; no automatic
+full run, no successful-full-baseline or counter reset.
+
 LATEST USER OVERRIDE after 2.78: complete the current fix with its tests, then
 stop to discuss plans. Current fix is complete (5 / 137, exit 0; schema/lint pass).
 No next fix or test run is authorized by the older continuous-work instruction.
