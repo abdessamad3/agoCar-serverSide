@@ -318,6 +318,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.01",
+      "title": "وثائق البنك الخاصة بالصلاحيات وحماية الرفع والتحميل",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T17:38:27+00:00",
+      "commit": "a8315aa02c748d76cc1667cb42e805a77796f999",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-documents-final.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-documents-final.exit",
+          "tests": 26,
+          "assertions": 215,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
