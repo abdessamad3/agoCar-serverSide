@@ -22,6 +22,7 @@ final class WorkspaceVehicleBankFinancing
     private function checkedVersion(VehicleBankFinancing $f,int $version): VehicleBankScheduleVersion
     {
         $v=$this->em->getRepository(VehicleBankScheduleVersion::class)->findOneBy(['financing'=>$f,'versionNumber'=>$version]);if(!$v||!$v->matchesSource($f,$version))throw new ConflictHttpException('The recorded bank schedule is missing or mismatched.');if($version===1&&($v->data()['actorUserId']!==$f->data()['actorUserId']||$v->data()['reason']!==$f->data()['reason']||$v->data()['recordedAt']!==$f->data()['recordedAt']))throw new ConflictHttpException('Initial bank schedule attribution requires reconciliation.');$p=$v->snapshot();
+        if($version>1){$initial=$this->checkedVersion($f,1)->snapshot();if(($p['financingId']??null)!==$f->getId()||($p['sourceScheduleVersion']??null)!==$version-1||($p['vehicleRegistration']??null)!==($initial['vehicleRegistration']??null))throw new ConflictHttpException('Bank schedule version attribution requires reconciliation.');}
         if(($p['companyId']??null)!==$f->getCompanyId()||($p['agencyId']??null)!==$f->getAgencyId()||($p['vehicleId']??null)!==$f->getVehicleId()||!is_array($p['installments']??null)||!array_is_list($p['installments']))throw new ConflictHttpException('Bank schedule scope requires reconciliation.');
         $rows=[];foreach($p['installments'] as $i=>$row){if(!is_array($row)||($row['sequence']??null)!==$i+1||!isset($row['dueDate'],$row['amount']))throw new ConflictHttpException('Recorded bank rows require reconciliation.');$rows[]=['dueDate'=>$row['dueDate'],'amount'=>$row['amount']];}
         try{$draft=$this->schedules->preview(['rows'=>$rows]);}catch(UnprocessableEntityHttpException){throw new ConflictHttpException('Recorded bank rows require reconciliation.');}if(($p['installmentCount']??null)!==$draft['installmentCount']||($p['totalScheduledAmount']??null)!==$draft['totalScheduledAmount']||($p['currency']??null)!=='MAD')throw new ConflictHttpException('Recorded bank totals require reconciliation.');
@@ -49,6 +50,72 @@ final class WorkspaceVehicleBankFinancing
     }
     public function show(Utilisateur $user,Request $request,int $id): array
     {
-        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);return $this->em->getConnection()->transactional(function()use($a,$id):array{$f=$this->source($a,$id);$v=$this->checkedVersion($f,1);return $f->data()+['schedule'=>$v->data(),'paymentRecorded'=>false,'newCashMovement'=>'0.00'];});
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);return $this->em->getConnection()->transactional(function()use($a,$id):array{$f=$this->source($a,$id);$v=$this->checkedVersion($f,$this->latestNumber($f));return $f->data()+['schedule'=>$v->data(),'paymentRecorded'=>false,'newCashMovement'=>'0.00'];});
+    }
+
+    private function latestNumber(VehicleBankFinancing $f): int
+    {
+        $n=(int)$this->em->createQuery('SELECT MAX(v.versionNumber) FROM App\\Entity\\VehicleBankScheduleVersion v WHERE v.financing=:f')->setParameter('f',$f)->getSingleScalarResult();
+        if($n<1)throw new ConflictHttpException('Bank schedule history is missing.');return $n;
+    }
+    private function updateInput(Request $request,bool $saving): array
+    {
+        try{$d=json_decode($request->getContent(),true,512,JSON_THROW_ON_ERROR);}catch(\JsonException){throw new BadRequestHttpException('Invalid JSON.');}
+        $allowed=$saving?['expectedVersion','scheduleInput','reviewedSchedule','requestKey','reason']:['expectedVersion','scheduleInput'];
+        if(!is_array($d)||!str_starts_with(ltrim($request->getContent()),'{')||array_diff(array_keys($d),$allowed)||!is_int($d['expectedVersion']??null)||$d['expectedVersion']<1||$d['expectedVersion']>=2147483647||!is_array($d['scheduleInput']??null))throw new UnprocessableEntityHttpException('Use the current version and bank schedule input.');
+        $draft=$this->schedules->preview($d['scheduleInput']);
+        if(WorkspacePricingMoney::cents($draft['totalScheduledAmount'],false)<=0)throw new UnprocessableEntityHttpException('Bank-confirmed closure uses its separate workflow.');
+        if($saving&&(!is_string($d['requestKey']??null)||!preg_match('/\A[A-Za-z0-9_-]{8,80}\z/',$d['requestKey'])||!is_string($d['reason']??null)||trim($d['reason'])===''||mb_strlen($d['reason'])>1000||!is_array($d['reviewedSchedule']??null)||array_is_list($d['reviewedSchedule'])||strlen(json_encode($d['reviewedSchedule']))>250000))throw new UnprocessableEntityHttpException('A bounded reviewed schedule, request key and reason are required.');
+        if($saving){$d['reason']=trim($d['reason']);if(!JsonSnapshotEquality::same($draft,array_intersect_key($d['reviewedSchedule'],$draft))||($d['reviewedSchedule']['sourceScheduleVersion']??null)!==$d['expectedVersion'])throw new ConflictHttpException('Review the exact version and bank rows before saving.');}
+        return [$d,$draft];
+    }
+    private function updateProposal(VehicleBankFinancing $f,int $version,array $draft): array
+    {
+        $this->checkedVersion($f,$version);$initial=$this->checkedVersion($f,1)->snapshot();
+        return ['financingId'=>$f->getId(),'sourceScheduleVersion'=>$version,'vehicleId'=>$f->getVehicleId(),'vehicleRegistration'=>$initial['vehicleRegistration'],'companyId'=>$f->getCompanyId(),'agencyId'=>$f->getAgencyId()]+$draft;
+    }
+    /** Serializes updates and rechecks revoked assignments before reading/retrying a proposal. */
+    private function lockedUpdate(Utilisateur $user,Request $request,int $id,callable $work): array
+    {
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,true);$company=$a->membership->getCompany()->getId();$agency=$a->bureau->getId();
+        return $this->em->wrapInTransaction(function()use($a,$user,$company,$agency,$id,$work):array{
+            $this->em->refresh($user,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->bureau,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($a->membership,LockMode::PESSIMISTIC_WRITE);
+            $assignment=$this->em->getRepository(AgencyMembership::class)->findOneBy(['membership'=>$a->membership,'bureau'=>$a->bureau]);if($assignment)$this->em->refresh($assignment,LockMode::PESSIMISTIC_WRITE);
+            $a=$this->resolver->resolve($user,$company,$agency);$this->authorize($a,true);return $work($this->source($a,$id,true),$a);
+        });
+    }
+    public function previewUpdate(Utilisateur $user,Request $request,int $id): array
+    {
+        [$d,$draft]=$this->updateInput($request,false);
+        return $this->lockedUpdate($user,$request,$id,function(VehicleBankFinancing $f)use($d,$draft):array{
+            $current=$this->latestNumber($f);if($d['expectedVersion']!==$current)throw new ConflictHttpException('The bank schedule changed; reload and review again.');return $this->updateProposal($f,$current,$draft);
+        });
+    }
+    public function updateSchedule(Utilisateur $user,Request $request,int $id): array
+    {
+        [$d,$draft]=$this->updateInput($request,true);
+        return $this->lockedUpdate($user,$request,$id,function(VehicleBankFinancing $f,WorkspaceAccess $a)use($user,$d,$draft):array{
+            $old=$this->em->getRepository(VehicleBankScheduleVersion::class)->findOneBy(['financing'=>$f,'requestKey'=>$d['requestKey']]);
+            if($old){$number=$old->data()['version'];$old=$this->checkedVersion($f,$number);if(!$old->matchesUpdate($d['requestKey'],$d['reason'],$d['reviewedSchedule']))throw new ConflictHttpException('This key identifies a different bank table update.');return $f->data()+['schedule'=>$old->data(),'paymentRecorded'=>false,'newCashMovement'=>'0.00'];}
+            $current=$this->latestNumber($f);if($d['expectedVersion']!==$current)throw new ConflictHttpException('The bank schedule changed; reload and review again.');
+            $p=$this->updateProposal($f,$current,$draft);if(!JsonSnapshotEquality::same($p,$d['reviewedSchedule']))throw new ConflictHttpException('The reviewed bank table does not match this financing.');
+            $v=new VehicleBankScheduleVersion($f,$current+1,$user->getId(),$p,$d['reason'],new \DateTimeImmutable('now',new \DateTimeZone('UTC')),$d['requestKey']);$this->em->persist($v);$this->em->flush();$this->checkedVersion($f,$current+1);
+            $result=$f->data()+['schedule'=>$v->data(),'paymentRecorded'=>false,'newCashMovement'=>'0.00'];$this->activity->logCreate('VehicleBankScheduleVersion',$v->getId(),$result,$a->bureau);return $result;
+        });
+    }
+    public function version(Utilisateur $user,Request $request,int $id,int $version): array
+    {
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);$f=$this->source($a,$id);
+        if(!$this->em->getRepository(VehicleBankScheduleVersion::class)->findOneBy(['financing'=>$f,'versionNumber'=>$version]))throw new NotFoundHttpException('Bank schedule version not found.');return $f->data()+['schedule'=>$this->checkedVersion($f,$version)->data()];
+    }
+    public function history(Utilisateur $user,Request $request,int $id): array
+    {
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);$f=$this->source($a,$id);$raw=$request->query->all();
+        if(array_diff(array_keys($raw),['page','limit']))throw new UnprocessableEntityHttpException('Use page and limit only.');
+        $page=$raw['page']??'1';$limit=$raw['limit']??'20';if(!is_string($page)||!preg_match('/\A[1-9][0-9]{0,5}\z/',$page)||!is_string($limit)||!preg_match('/\A[1-9][0-9]?\z/',$limit)||(int)$limit>50)throw new UnprocessableEntityHttpException('Use a positive page and limit up to 50.');
+        $versions=$this->em->createQuery('SELECT v.versionNumber FROM App\\Entity\\VehicleBankScheduleVersion v WHERE v.financing=:f ORDER BY v.versionNumber DESC')->setParameter('f',$f)->setFirstResult(((int)$page-1)*(int)$limit)->setMaxResults((int)$limit)->getScalarResult();$items=[];
+        foreach($versions as $row){$data=$this->checkedVersion($f,(int)$row['versionNumber'])->data();unset($data['installments']);$items[]=$data;}
+        $total=(int)$this->em->createQuery('SELECT COUNT(v.id) FROM App\\Entity\\VehicleBankScheduleVersion v WHERE v.financing=:f')->setParameter('f',$f)->getSingleScalarResult();
+        return ['financingId'=>$id,'items'=>$items,'page'=>(int)$page,'limit'=>(int)$limit,'total'=>$total];
     }
 }

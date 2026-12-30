@@ -139,4 +139,90 @@ final class WorkspaceVehicleFinancingScheduleTest extends ApiTestCase
         $this->saveFinancing($d);$this->assertResponseIsSuccessful();$this->assertSame($id,$this->body()['id']);$this->assertSame('29800.00',$this->body()['schedule']['totalScheduledAmount']);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_financing'));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_schedule_version'));
     }
 
+
+    private function createBankFinancing(array $s): array
+    {
+        $d=$this->financingPayload($s);$this->saveFinancing($d);$this->assertResponseIsSuccessful();return $this->body();
+    }
+    private function updatedBankPayload(int $id,int $version=1,string $key='bank-update-request-001',string $amount='1500.00'): array
+    {
+        $input=['rows'=>[['dueDate'=>'2027-04-15','amount'=>$amount],['dueDate'=>'2027-05-15','amount'=>'1700.00']]];
+        $d=['expectedVersion'=>$version,'scheduleInput'=>$input];$this->bankUpdateRequest($id,'/schedule-preview',$d);$this->assertResponseIsSuccessful();
+        return $d+['reviewedSchedule'=>$this->body(),'requestKey'=>$key,'reason'=>'Bank supplied revised remaining obligations'];
+    }
+    private function bankUpdateRequest(int $id,string $suffix,array $data): void
+    {
+        $this->httpClient->request('POST','/api/workspaces/vehicle-financing/'.$id.$suffix,server:['CONTENT_TYPE'=>'application/json'],content:json_encode((object)$data));
+    }
+    public function testBankScheduleUpdatePreservesHistoryAndNeverRecordsCash(): void
+    {
+        $s=$this->scope();$f=$this->createBankFinancing($s);$id=$f['id'];$before=[];foreach(['financial_account_entry','paiement','vehicle_credit_payment'] as $t)$before[$t]=$this->db()->fetchOne('SELECT COUNT(*) FROM '.$t);
+        $d=$this->updatedBankPayload($id);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();$second=$this->body();$this->assertSame(2,$second['schedule']['version']);$this->assertSame('3200.00',$second['schedule']['totalScheduledAmount']);$this->assertFalse($second['paymentRecorded']);$this->assertSame('0.00',$second['newCashMovement']);
+        $this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();$this->assertSame($second,$this->body());
+        $this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id);$this->assertResponseIsSuccessful();$this->assertSame($second['schedule'],$this->body()['schedule']);
+        $this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id.'/schedule-history/1');$this->assertResponseIsSuccessful();$this->assertSame($f['schedule'],$this->body()['schedule']);
+        $this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id.'/schedule-history?limit=1');$this->assertResponseIsSuccessful();$this->assertSame(2,$this->body()['total']);$this->assertSame(2,$this->body()['items'][0]['version']);$this->assertArrayNotHasKey('installments',$this->body()['items'][0]);
+        $this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id.'/schedule-history?page=2&limit=1');$this->assertResponseIsSuccessful();$this->assertSame(1,$this->body()['items'][0]['version']);
+        $this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_schedule_version'));$this->assertSame(1,(int)$this->db()->fetchOne("SELECT COUNT(*) FROM activity_log WHERE entity_type='VehicleBankScheduleVersion'"));foreach($before as $t=>$n)$this->assertSame($n,$this->db()->fetchOne('SELECT COUNT(*) FROM '.$t));
+    }
+    public function testBankScheduleStaleReviewCannotOverwriteNewerVersionButOldRetryStillWorks(): void
+    {
+        $s=$this->scope();$id=$this->createBankFinancing($s)['id'];$d=$this->updatedBankPayload($id);$stale=$d;$stale['requestKey']='another-stale-request';
+        $this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();$v2=$this->body();$this->bankUpdateRequest($id,'/schedule',$stale);$this->assertResponseStatusCodeSame(409);
+        $next=$this->updatedBankPayload($id,2,'third-bank-update-001','1400.00');$this->bankUpdateRequest($id,'/schedule',$next);$this->assertResponseIsSuccessful();$this->assertSame(3,$this->body()['schedule']['version']);
+        $this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();$this->assertSame($v2,$this->body());$bad=$d;$bad['reason']='Different reason';$this->bankUpdateRequest($id,'/schedule',$bad);$this->assertResponseStatusCodeSame(409);
+        $bad=$d;$bad['scheduleInput']['rows'][0]['amount']='1.00';$this->bankUpdateRequest($id,'/schedule',$bad);$this->assertResponseStatusCodeSame(409);$this->assertSame(3,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_schedule_version'));
+        $this->bankUpdateRequest($id,'/schedule-preview',['expectedVersion'=>1,'scheduleInput'=>$d['scheduleInput']]);$this->assertResponseStatusCodeSame(409);
+    }
+    public function testBankScheduleUpdateUsesOriginalScopeAfterVehicleTransferAndArchive(): void
+    {
+        $s=$this->scope('accountant',true);$id=$this->createBankFinancing($s)['id'];$this->db()->executeStatement('UPDATE voiture SET bureau_id=?,immatriculation=?,deleted_at=UTC_TIMESTAMP() WHERE id=?',[$s['other']->getId(),'NEW-AGENCY-PRIVATE',$s['vehicle']->getId()]);
+        $d=$this->updatedBankPayload($id);$this->assertSame('BANK-LOCAL',$d['reviewedSchedule']['vehicleRegistration']);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();$this->assertSame('BANK-LOCAL',$this->body()['schedule']['vehicleRegistration']);$this->assertSame($s['agency']->getId(),$this->body()['agencyId']);
+        $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['other']->getId());foreach(['/schedule-history','/schedule-history/1'] as $url){$this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id.$url);$this->assertResponseStatusCodeSame(404);}
+        $this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseStatusCodeSame(404);$this->bankUpdateRequest($id,'/schedule-preview',['expectedVersion'=>2,'scheduleInput'=>$d['scheduleInput']]);$this->assertResponseStatusCodeSame(404);
+    }
+    public function testBankScheduleUpdateFreshPermissionsAndExplicitDenialApplyToRetries(): void
+    {
+        $s=$this->scope('manager');$this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['financing.schedule_manage'])],['id'=>$s['assignment']->getId()]);$this->em->clear();$id=$this->createBankFinancing($s)['id'];$d=$this->updatedBankPayload($id);
+        $this->db()->update('agency_membership',['denied_permissions'=>json_encode(['financing.schedule_manage'])],['id'=>$s['assignment']->getId()]);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseStatusCodeSame(403);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_schedule_version'));
+        $this->db()->update('agency_membership',['denied_permissions'=>'[]'],['id'=>$s['assignment']->getId()]);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();
+        $this->db()->update('agency_membership',['allowed_permissions'=>'[]'],['id'=>$s['assignment']->getId()]);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseStatusCodeSame(403);$this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id.'/schedule-history');$this->assertResponseIsSuccessful();
+        $this->db()->update('agency_membership',['denied_permissions'=>json_encode(['vehicle.view'])],['id'=>$s['assignment']->getId()]);$this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id.'/schedule-history/1');$this->assertResponseStatusCodeSame(403);
+    }
+    public function testBankScheduleUpdateAuditFailureRollsBackVersionAndRetryKey(): void
+    {
+        $s=$this->scope();$id=$this->createBankFinancing($s)['id'];$d=$this->updatedBankPayload($id);$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(\App\Entity\Utilisateur::class,$s['user']->getId());
+        $em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $e):void{foreach($e->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $x)if($x instanceof \App\Entity\ActivityLog&&$x->getEntityType()==='VehicleBankScheduleVersion')throw new \RuntimeException('Schedule audit unavailable');}});
+        $request=\Symfony\Component\HttpFoundation\Request::create('/update','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($d));
+        try{self::getContainer()->get(\App\Service\WorkspaceVehicleBankFinancing::class)->updateSchedule($user,$request,$id);$this->fail('Audit failure ignored');}catch(\RuntimeException $e){$this->assertSame('Schedule audit unavailable',$e->getMessage());}
+        $this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_schedule_version'));$this->assertSame(0,(int)$this->db()->fetchOne("SELECT COUNT(*) FROM activity_log WHERE entity_type='VehicleBankScheduleVersion'"));
+    }
+    public function testBankHistoryRejectsCorruptVersionMissingDetailAndUnboundedPagination(): void
+    {
+        $s=$this->scope();$id=$this->createBankFinancing($s)['id'];$d=$this->updatedBankPayload($id);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();$v=$this->body()['schedule']['id'];
+        foreach(['limit=51','page=0','page[]=1','unknown=1'] as $query){$this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id.'/schedule-history?'.$query);$this->assertResponseStatusCodeSame(422);}
+        $this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id.'/schedule-history/99');$this->assertResponseStatusCodeSame(404);
+        $p=json_decode($this->db()->fetchOne('SELECT snapshot FROM vehicle_bank_schedule_version WHERE id=?',[$v]),true);$p['sourceScheduleVersion']=7;$this->db()->update('vehicle_bank_schedule_version',['snapshot'=>json_encode($p)],['id'=>$v]);
+        foreach(['','/schedule-history','/schedule-history/2'] as $tail){$this->httpClient->request('GET','/api/workspaces/vehicle-financing/'.$id.$tail);$this->assertResponseStatusCodeSame(409);}
+        $this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseStatusCodeSame(409);
+    }
+    public function testBankScheduleUpdateCannotTurnZeroIntoImplicitClosureOrBypassReview(): void
+    {
+        $s=$this->scope();$id=$this->createBankFinancing($s)['id'];$d=$this->updatedBankPayload($id);$bad=$d;$bad['reviewedSchedule']['financingId']=$id+1;$this->bankUpdateRequest($id,'/schedule',$bad);$this->assertResponseStatusCodeSame(409);
+        $this->bankUpdateRequest($id,'/schedule-preview',['expectedVersion'=>1,'scheduleInput'=>['rows'=>[['dueDate'=>'2027-01-01','amount'=>'0.00']]]]);$this->assertResponseStatusCodeSame(422);
+        $bad=$d;unset($bad['reason']);$this->bankUpdateRequest($id,'/schedule',$bad);$this->assertResponseStatusCodeSame(422);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_schedule_version'));
+    }
+
+    public function testBankScheduleUpdateRetryIgnoresJsonMapOrderingAndKeepsInitialCreateRetry(): void
+    {
+        $s=$this->scope();$initial=$this->financingPayload($s);$this->saveFinancing($initial);$this->assertResponseIsSuccessful();$original=$this->body();$id=$original['id'];$d=$this->updatedBankPayload($id);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();$accepted=$this->body();$vid=$accepted['schedule']['id'];
+        $p=json_decode($this->db()->fetchOne('SELECT snapshot FROM vehicle_bank_schedule_version WHERE id=?',[$vid]),true);$this->db()->update('vehicle_bank_schedule_version',['snapshot'=>json_encode(array_reverse($p,true))],['id'=>$vid]);
+        $d['reviewedSchedule']=array_reverse($d['reviewedSchedule'],true);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();$this->assertSame($accepted['schedule']['id'],$this->body()['schedule']['id']);
+        $this->saveFinancing($initial);$this->assertResponseIsSuccessful();$this->assertSame($original,$this->body());$this->assertSame(2,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_schedule_version'));
+    }
+    public function testBankUpdateMigrationCannotDiscardAcceptedRetryKeys(): void
+    {
+        $s=$this->scope();$id=$this->createBankFinancing($s)['id'];$d=$this->updatedBankPayload($id);$this->bankUpdateRequest($id,'/schedule',$d);$this->assertResponseIsSuccessful();
+        require_once dirname(__DIR__,2).'/src/Migrations/Version20261230133222.php';$m=new \DoctrineMigrations\Version20261230133222($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$m->down(new \Doctrine\DBAL\Schema\Schema());
+    }
 }

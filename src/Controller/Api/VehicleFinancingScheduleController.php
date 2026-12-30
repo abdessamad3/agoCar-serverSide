@@ -18,6 +18,26 @@ final class VehicleFinancingScheduleController extends AbstractController
     {
         $response=$this->json($service->show($this->getUser(),$request,$id));$response->headers->set('Cache-Control','private, no-store');return $response;
     }
+    #[Route('/api/workspaces/vehicle-financing/{id}/schedule-preview',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
+    public function previewUpdate(int $id,Request $request,\App\Service\WorkspaceVehicleBankFinancing $service): JsonResponse
+    {
+        $response=$this->json($service->previewUpdate($this->getUser(),$request,$id));$response->headers->set('Cache-Control','private, no-store');return $response;
+    }
+    #[Route('/api/workspaces/vehicle-financing/{id}/schedule',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
+    public function updateSchedule(int $id,Request $request,\App\Service\WorkspaceVehicleBankFinancing $service): JsonResponse
+    {
+        $response=$this->json($service->updateSchedule($this->getUser(),$request,$id));$response->headers->set('Cache-Control','private, no-store');return $response;
+    }
+    #[Route('/api/workspaces/vehicle-financing/{id}/schedule-history',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
+    public function history(int $id,Request $request,\App\Service\WorkspaceVehicleBankFinancing $service): JsonResponse
+    {
+        $response=$this->json($service->history($this->getUser(),$request,$id));$response->headers->set('Cache-Control','private, no-store');return $response;
+    }
+    #[Route('/api/workspaces/vehicle-financing/{id}/schedule-history/{version}',requirements:['id'=>'[1-9][0-9]{0,9}', 'version'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
+    public function version(int $id,Request $request,\App\Service\WorkspaceVehicleBankFinancing $service,int $version): JsonResponse
+    {
+        $response=$this->json($service->version($this->getUser(),$request,$id, $version));$response->headers->set('Cache-Control','private, no-store');return $response;
+    }
     #[Route('/api/workspaces/vehicle-financing/schedule-preview',methods:['POST'])]
     public function preview(Request $request,WorkspaceVehicleFinancingSchedule $service): JsonResponse
     {
