@@ -2,3 +2,7 @@ parameters:
     bank_document_storage: '%kernel.project_dir%/var/test-bank-documents'
     customer_document_storage: '%kernel.project_dir%/var/test-customer-documents'
     expense_attachment_storage: '%kernel.project_dir%/var/test-expense-attachments'
+
+services:
+    App\Service\NativeStorageCapacityReader:
+        public: true

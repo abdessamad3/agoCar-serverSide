@@ -74,3 +74,13 @@ services:
     App\Service\UploadLimits:
         arguments:
             $maximumFileBytes: '%env(int:default:upload_transport_ceiling_default:UPLOAD_TRANSPORT_CEILING_BYTES)%'
+
+    App\Service\StorageCapacityReaderInterface: '@App\Service\NativeStorageCapacityReader'
+
+    App\Service\BackendStorageProbe:
+        arguments:
+            $directories:
+                customer_documents: '%customer_document_storage%'
+                expense_attachments: '%expense_attachment_storage%'
+                bank_documents: '%bank_document_storage%'
+            $publicDirectory: '%kernel.project_dir%/public'
