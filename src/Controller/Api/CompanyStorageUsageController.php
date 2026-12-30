@@ -1,0 +1,18 @@
+<?php
+declare(strict_types=1);
+namespace App\Controller\Api;
+use App\Service\CompanyFileUsage;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\{JsonResponse,Request};
+use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
+final class CompanyStorageUsageController extends AbstractController
+{
+    private function response(array $d): JsonResponse{$r=$this->json($d);$r->headers->set('Cache-Control','private, no-store');return $r;}
+    #[Route('/api/workspaces/storage-usage',methods:['GET'])]
+    public function own(Request $r,CompanyFileUsage $s): JsonResponse{if($r->query->all()!==[])throw new UnprocessableEntityHttpException('Company storage usage uses the selected workspace.');return $this->response($s->own($this->getUser(),$r));}
+    #[Route('/api/platform/companies/{companyId}/storage-usage',requirements:['companyId'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
+    #[IsGranted('ROLE_PLATFORM_ADMIN')]
+    public function platform(int $companyId,Request $r,CompanyFileUsage $s): JsonResponse{if($r->query->all()!==[])throw new UnprocessableEntityHttpException('No storage paths or agency filters may be supplied.');return $this->response($s->platform($this->getUser(),$companyId));}
+}

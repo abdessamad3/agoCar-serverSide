@@ -84,3 +84,11 @@ services:
                 expense_attachments: '%expense_attachment_storage%'
                 bank_documents: '%bank_document_storage%'
             $publicDirectory: '%kernel.project_dir%/public'
+
+    App\Service\PrivateStoredFileMeter:
+        arguments:
+            $directories:
+                customer_documents: '%customer_document_storage%'
+                expense_attachments: '%expense_attachment_storage%'
+                bank_documents: '%bank_document_storage%'
+            $publicDirectory: '%kernel.project_dir%/public'

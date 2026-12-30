@@ -1,0 +1,73 @@
+<?php
+declare(strict_types=1);
+namespace App\Tests\Api;
+use App\Entity\{ClientDocument,Depense,ExpenseAttachment,VehicleBankFinancing,VehicleBankDocument};
+use App\Enum\StatusEnum;
+use App\Service\{PrivateCustomerDocumentStorage,PrivateExpenseAttachmentStorage,PrivateBankDocumentStorage};
+use App\Tests\Support\WorkspaceFixtures;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
+final class CompanyFileUsageTest extends ApiTestCase
+{
+    use WorkspaceFixtures;
+    private const PDF="%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n";
+    private array $paths=[];
+    protected function tearDown(): void{foreach(array_unique($this->paths) as $path)if(is_file($path)||is_link($path))unlink($path);parent::tearDown();}
+    private function file(): UploadedFile{$p=tempnam(dirname(__DIR__,2).'/var','usage-file-');$this->paths[]=$p;file_put_contents($p,self::PDF);return new UploadedFile($p,'PRIVATE-FILENAME.pdf','application/pdf',null,true);}
+    private function store(string $kind): string
+    {
+        $class=match($kind){'customer'=>PrivateCustomerDocumentStorage::class,'expense'=>PrivateExpenseAttachmentStorage::class,'bank'=>PrivateBankDocumentStorage::class};$dir=match($kind){'customer'=>'test-customer-documents','expense'=>'test-expense-attachments','bank'=>'test-bank-documents'};$name=self::getContainer()->get($class)->put($this->file(),'pdf');$this->paths[]=dirname(__DIR__,2).'/var/'.$dir.'/'.$name;return $name;
+    }
+    private function scope(): array
+    {
+        $company=$this->company('File usage');$agency=$this->agency($company,'Local');$second=$this->agency($company,'Second');$foreign=$this->agency($this->company('Foreign'),'Foreign');$owner=$this->makeUser('usage-owner@test.local',['ROLE_USER'],$foreign);$member=$this->member($company,$owner,true);$assignment=$this->assign($member,$agency,['manager']);$manager=$this->makeUser('usage-manager@test.local',['ROLE_USER'],$agency);$managerMember=$this->member($company,$manager);$managerAssignment=$this->assign($managerMember,$agency,['manager']);$admin=$this->makeUser('usage-platform@test.local',['ROLE_PLATFORM_ADMIN'],$foreign);
+        $client=$this->makeClientEntity('PRIVATE CLIENT');$client->setBureau($agency);$name=$this->store('customer');$doc=(new ClientDocument())->setClient($client)->setDocumentName($name)->setOriginalName('PRIVATE-FILENAME.pdf')->setUploadedAt(new \DateTimeImmutable());$archived=(new ClientDocument())->setClient($client)->setDocumentName($name)->setOriginalName('PRIVATE-FILENAME.pdf')->setUploadedAt(new \DateTimeImmutable())->setDeletedAt(new \DateTimeImmutable());$this->em->persist($doc);$this->em->persist($archived);
+        $otherClient=$this->makeClientEntity('SECOND PRIVATE CLIENT');$otherClient->setBureau($second);$secondName=$this->store('customer');$otherDoc=(new ClientDocument())->setClient($otherClient)->setDocumentName($secondName)->setUploadedAt(new \DateTimeImmutable());$this->em->persist($otherDoc);$foreignClient=$this->makeClientEntity('FOREIGN PRIVATE CLIENT');$foreignClient->setBureau($foreign);$foreignDoc=(new ClientDocument())->setClient($foreignClient)->setDocumentName($this->store('customer'))->setUploadedAt(new \DateTimeImmutable());$this->em->persist($foreignDoc);
+        $expense=(new Depense())->setBureau($agency)->setMontant('100.00')->setMontantPaye('0.00')->setTypeDepense('reparation')->setStatut(StatusEnum::IMPAYE)->setDateDebut(new \DateTimeImmutable('2026-01-01'))->setCreePar($owner)->setCreeAu(new \DateTimeImmutable());$this->em->persist($expense);$this->em->flush();$common=['requestKey'=>'usage-file-record','reason'=>'Private usage fixture','originalName'=>'PRIVATE-FILENAME.pdf','mime'=>'application/pdf','size'=>strlen(self::PDF),'digest'=>hash('sha256',self::PDF)];$expenseName=$this->store('expense');$invoice=new ExpenseAttachment($expense,$company->getId(),$owner->getId(),$common,$expenseName);$this->em->persist($invoice);
+        $vehicle=$this->makeVoiture($agency,'USAGE-CAR');$loan=new VehicleBankFinancing($vehicle,$company,$agency,$owner->getId(),['bankName'=>'Bank','contractReference'=>null,'requestKey'=>'usage-bank-financing','reason'=>'Private financing source'],new \DateTimeImmutable());$this->em->persist($loan);$this->em->flush();$bankName=$this->store('bank');$bank=new VehicleBankDocument($loan,null,$owner->getId(),$common+['targetType'=>'financing','targetId'=>$loan->getId()],$bankName);$this->em->persist($bank);$this->em->flush();$this->authenticate($this->token($owner));$this->httpClient->setServerParameter('HTTP_X_COMPANY_ID',(string)$company->getId());$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$agency->getId());return compact('company','agency','second','foreign','owner','member','assignment','manager','managerAssignment','admin','doc','archived','client','bank','bankName','expenseName');
+    }
+    private function report(): array{$this->httpClient->request('GET','/api/workspaces/storage-usage');$this->assertResponseIsSuccessful();return json_decode($this->httpClient->getResponse()->getContent(),true);}
+    public function testCompanyUsageCountsArchivedFilesOnceAcrossAllItsAgenciesAndExcludesForeignFiles(): void
+    {
+        $s=$this->scope();$before=$this->db()->fetchOne('SELECT COUNT(*) FROM activity_log');$r=$this->report();$this->assertSame(5,$r['totals']['referenceCount']);$this->assertSame(1,$r['totals']['archivedReferenceCount']);$this->assertSame(4,$r['totals']['uniqueFiles']);$this->assertSame(4*strlen(self::PDF),$r['totals']['usedBytes']);$this->assertTrue($r['completeForRegisteredScope']);$this->assertFalse($r['includesDatabase']);$this->assertFalse($r['includesBackups']);$this->assertFalse($r['includesAllUploadedMedia']);$this->assertFalse($r['quotaEnforced']);$this->assertStringNotContainsString('PRIVATE',json_encode($r));$this->assertStringNotContainsString(dirname(__DIR__,2),json_encode($r));$this->assertSame($before,$this->db()->fetchOne('SELECT COUNT(*) FROM activity_log'));$this->assertTrue($this->httpClient->getResponse()->headers->hasCacheControlDirective('no-store'));
+    }
+    public function testArchivedCustomerRetainsItsUploadedBytesInUsage(): void
+    {
+        $s=$this->scope();$this->db()->update('client',['deleted_at'=>gmdate('Y-m-d H:i:s')],['id'=>$s['client']->getId()]);$r=$this->report();$this->assertSame(4*strlen(self::PDF),$r['totals']['usedBytes']);$this->assertSame(5,$r['totals']['referenceCount']);
+    }
+    public function testMissingAndChangedFilesAreExplicitPartialMeasurementsRatherThanTrustedMetadataTotals(): void
+    {
+        $s=$this->scope();unlink(dirname(__DIR__,2).'/var/test-bank-documents/'.$s['bankName']);$path=dirname(__DIR__,2).'/var/test-expense-attachments/'.$s['expenseName'];file_put_contents($path,self::PDF.'changed');$r=$this->report();$this->assertFalse($r['completeForRegisteredScope']);$this->assertSame(1,$r['totals']['missingReferences']);$this->assertSame(1,$r['totals']['sizeMismatchReferences']);$this->assertSame(3*strlen(self::PDF)+strlen('changed'),$r['totals']['usedBytes']);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM vehicle_bank_document'));
+    }
+    public function testCompanyOwnerDenialAndManagerExplicitCompanyUsageGrantAreRespected(): void
+    {
+        $s=$this->scope();$s['assignment']->setDeniedPermissions(['storage.company_usage_view']);$this->em->flush();$this->httpClient->request('GET','/api/workspaces/storage-usage');$this->assertResponseStatusCodeSame(403);$this->authenticate($this->token($s['manager']));$this->httpClient->request('GET','/api/workspaces/storage-usage');$this->assertResponseStatusCodeSame(403);$this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['storage.company_usage_view'])],['id'=>$s['managerAssignment']->getId()]);$r=$this->report();$this->assertSame(4*strlen(self::PDF),$r['totals']['usedBytes']);
+    }
+    public function testPlatformCompanyAggregateDoesNotRequireTenantMembershipButTenantCannotReadOtherCompany(): void
+    {
+        $s=$this->scope();$this->httpClient->setServerParameter('HTTP_X_COMPANY_ID',(string)$s['foreign']->getCompany()->getId());$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['foreign']->getId());$this->httpClient->request('GET','/api/workspaces/storage-usage');$this->assertResponseStatusCodeSame(404);$this->authenticate($this->token($s['admin']));$this->httpClient->request('GET','/api/platform/companies/'.$s['foreign']->getCompany()->getId().'/storage-usage');$this->assertResponseIsSuccessful();$r=json_decode($this->httpClient->getResponse()->getContent(),true);$this->assertSame(strlen(self::PDF),$r['totals']['usedBytes']);$this->assertSame(1,$r['totals']['uniqueFiles']);$this->httpClient->request('GET','/api/platform/companies/'.$s['company']->getId().'/storage-usage?path=/etc');$this->assertResponseStatusCodeSame(422);
+    }
+    public function testUnsafeReferencesAndScopeMismatchAreNotReadAsHealthyUsage(): void
+    {
+        $s=$this->scope();$this->db()->update('client_document',['document_name'=>'../outside-file.pdf'],['id'=>$s['doc']->getId()]);$this->db()->update('vehicle_bank_document',['bureau_id'=>$s['second']->getId()],['id'=>$s['bank']->getId()]);$r=$this->report();$this->assertSame(1,$r['totals']['unsafeReferences']);$this->assertSame(1,$r['totals']['scopeMismatchReferences']);$this->assertFalse($r['completeForRegisteredScope']);$this->assertStringNotContainsString('outside-file',json_encode($r));
+    }
+    public function testKeysetChunksCountEveryReferenceWithoutChargingSharedFileTwice(): void
+    {
+        $s=$this->scope();
+        $name=$s['doc']->getDocumentName();
+        for($i=0;$i<501;++$i)$this->db()->insert('client_document',['client_id'=>$s['client']->getId(),'document_name'=>$name,'uploaded_at'=>gmdate('Y-m-d H:i:s')]);
+        $r=$this->report();
+        $this->assertSame(506,$r['totals']['referenceCount']);
+        $this->assertSame(4,$r['totals']['uniqueFiles']);
+        $this->assertSame(4*strlen(self::PDF),$r['totals']['usedBytes']);
+        $this->assertTrue($r['completeForRegisteredScope']);
+    }
+    public function testPlatformAuthorityRevocationIsEffectiveWithExistingToken(): void
+    {
+        $s=$this->scope();$this->authenticate($this->token($s['admin']));
+        $url='/api/platform/companies/'.$s['company']->getId().'/storage-usage';
+        $this->httpClient->request('GET',$url);$this->assertResponseIsSuccessful();
+        $this->db()->update('utilisateur',['roles'=>'["ROLE_USER"]'],['id'=>$s['admin']->getId()]);
+        $this->httpClient->request('GET',$url);$this->assertResponseStatusCodeSame(403);
+    }
+
+}
