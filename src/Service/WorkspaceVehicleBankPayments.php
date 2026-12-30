@@ -69,4 +69,30 @@ final class WorkspaceVehicleBankPayments
             $this->evidence->state($f,$v,$a,true);$this->ledger->balances([$account],$a,true);$this->activity->logCreate('VehicleBankPayment',$proof->getId(),$proof->data(),$a->bureau);return $proof->data();
         }));
     }
+
+    private function historicalPayment(VehicleBankPayment $payment): array
+    {
+        $d=$payment->data();$d['recordedCashMovement']=$d['newCashMovement'];$d['awaitingBankScheduleUpdateAtPayment']=$d['awaitingBankScheduleUpdate'];$d['financingClosedAtPayment']=$d['financingClosed'];unset($d['newCashMovement'],$d['paymentRecorded'],$d['awaitingBankScheduleUpdate'],$d['financingClosed']);return $d;
+    }
+    public function history(Utilisateur $user,Request $request,int $id): array
+    {
+        return $this->em->getConnection()->transactional(fn():array=>$this->historySnapshot($user,$request,$id));
+    }
+    private function historySnapshot(Utilisateur $user,Request $request,int $id): array
+    {
+        $a=$this->context->selectedAgency($user,$request);[$f,$v]=$this->financing->paymentHistorySource($a,$id);$raw=$request->query->all();$page=$raw['page']??'1';$limit=$raw['limit']??'20';
+        if(array_diff(array_keys($raw),['page','limit'])||!is_string($page)||!preg_match('/\A[1-9][0-9]{0,5}\z/',$page)||!is_string($limit)||!preg_match('/\A[1-9][0-9]?\z/',$limit)||(int)$limit>50)throw new UnprocessableEntityHttpException('Use a positive page and limit up to 50.');
+        $state=$this->evidence->state($f,$v,$a);$query=$this->em->getRepository(VehicleBankPayment::class)->createQueryBuilder('p')->where('p.financing=:f AND p.companyId=:company AND p.bureauId=:agency')->setParameter('f',$f)->setParameter('company',$f->getCompanyId())->setParameter('agency',$f->getAgencyId());
+        $total=(int)(clone $query)->select('COUNT(p.id)')->getQuery()->getSingleScalarResult();$rows=$query->orderBy('p.sequenceNumber','DESC')->setFirstResult(((int)$page-1)*(int)$limit)->setMaxResults((int)$limit)->getQuery()->getResult();
+        return ['financingId'=>$id,'items'=>array_map($this->historicalPayment(...),$rows),'page'=>(int)$page,'limit'=>(int)$limit,'total'=>$total,'currentRepayment'=>$state,'readOnly'=>true,'paymentRecorded'=>false,'newCashMovement'=>'0.00'];
+    }
+    public function detail(Utilisateur $user,Request $request,int $id,int $paymentId): array
+    {
+        return $this->em->getConnection()->transactional(fn():array=>$this->detailSnapshot($user,$request,$id,$paymentId));
+    }
+    private function detailSnapshot(Utilisateur $user,Request $request,int $id,int $paymentId): array
+    {
+        $a=$this->context->selectedAgency($user,$request);[$f,$v]=$this->financing->paymentHistorySource($a,$id);$payment=$this->em->getRepository(VehicleBankPayment::class)->findOneBy(['id'=>$paymentId,'financing'=>$f,'companyId'=>$f->getCompanyId(),'bureauId'=>$f->getAgencyId()]);if(!$payment)throw new NotFoundHttpException('Financing payment not found.');
+        return ['payment'=>$this->historicalPayment($payment),'currentRepayment'=>$this->evidence->state($f,$v,$a),'readOnly'=>true,'paymentRecorded'=>false,'newCashMovement'=>'0.00'];
+    }
 }

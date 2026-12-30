@@ -8,6 +8,17 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class VehicleFinancingScheduleController extends AbstractController
 {
+    #[Route('/api/workspaces/vehicle-financing/{id}/payments',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
+    public function payments(int $id,Request $request,\App\Service\WorkspaceVehicleBankPayments $service): JsonResponse
+    {
+        $response=$this->json($service->history($this->getUser(),$request,$id));$response->headers->set('Cache-Control','private, no-store');return $response;
+    }
+    #[Route('/api/workspaces/vehicle-financing/{id}/payments/{paymentId}',requirements:['id'=>'[1-9][0-9]{0,9}','paymentId'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
+    public function payment(int $id,int $paymentId,Request $request,\App\Service\WorkspaceVehicleBankPayments $service): JsonResponse
+    {
+        $response=$this->json($service->detail($this->getUser(),$request,$id,$paymentId));$response->headers->set('Cache-Control','private, no-store');return $response;
+    }
+
     #[Route('/api/workspaces/vehicle-financing/{id}/early-payments',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
     public function earlyPayment(int $id,Request $request,\App\Service\WorkspaceVehicleBankPayments $service): JsonResponse
     {

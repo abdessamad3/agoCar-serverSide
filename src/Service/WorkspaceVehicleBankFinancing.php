@@ -133,4 +133,10 @@ final class WorkspaceVehicleBankFinancing
         if(!$a->allows('vehicle.view')||!$a->allows('financing.payment_record'))throw new AccessDeniedHttpException('Explicit financing payment authority is required.');
         $f=$this->source($a,$id,$lock);$v=$this->checkedVersion($f,$this->latestNumber($f));return [$f,$v];
     }
+
+    public function paymentHistorySource(WorkspaceAccess $a,int $id): array
+    {
+        if(!$a->allows('vehicle.view')||(!$a->allows('financing.payment_record')&&!$a->allows('financing.schedule_manage')&&!$a->allows('report.financial_view')))throw new AccessDeniedHttpException('Scoped financing history authority is required.');
+        $f=$this->source($a,$id);return [$f,$this->checkedVersion($f,$this->latestNumber($f))];
+    }
 }
