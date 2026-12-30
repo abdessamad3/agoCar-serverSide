@@ -8,6 +8,22 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class VehicleFinancingScheduleController extends AbstractController
 {
+    #[Route('/api/workspaces/vehicle-financing/{id}/installment-payment-preview',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
+    public function installmentPreview(int $id,Request $request,\App\Service\WorkspaceVehicleBankPayments $service): JsonResponse
+    {
+        $response=$this->json($service->preview($this->getUser(),$request,$id,true));$response->headers->set('Cache-Control','private, no-store');return $response;
+    }
+    #[Route('/api/workspaces/vehicle-financing/{id}/installment-payments',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
+    public function installmentPayment(int $id,Request $request,\App\Service\WorkspaceVehicleBankPayments $service): JsonResponse
+    {
+        $response=$this->json($service->record($this->getUser(),$request,$id,true));$response->headers->set('Cache-Control','private, no-store');return $response;
+    }
+    #[Route('/api/workspaces/vehicle-financing/{id}/installments',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['GET'])]
+    public function installments(int $id,Request $request,\App\Service\WorkspaceVehicleBankPayments $service): JsonResponse
+    {
+        $response=$this->json($service->installments($this->getUser(),$request,$id));$response->headers->set('Cache-Control','private, no-store');return $response;
+    }
+
     #[Route('/api/workspaces/vehicle-financing/{id}/closure-preview',requirements:['id'=>'[1-9][0-9]{0,9}'],methods:['POST'])]
     public function previewClosure(int $id,Request $request,\App\Service\WorkspaceVehicleBankFinancing $service): JsonResponse
     {

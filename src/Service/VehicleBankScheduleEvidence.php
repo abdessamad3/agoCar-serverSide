@@ -25,6 +25,21 @@ final class VehicleBankScheduleEvidence
                 $draft=$this->schedules->preview(['bankConfirmedZero'=>true]);
             }else $draft=$this->schedules->preview(['rows'=>$rows]);
         }catch(UnprocessableEntityHttpException){throw new ConflictHttpException('Recorded bank rows require reconciliation.');}if(($p['installmentCount']??null)!==$draft['installmentCount']||($p['totalScheduledAmount']??null)!==$draft['totalScheduledAmount']||($p['currency']??null)!=='MAD')throw new ConflictHttpException('Recorded bank totals require reconciliation.');
-        return $v;
+        $this->origins($f,$v);return $v;
+    }
+
+    /** Canonical origin IDs stay stable when only an unpaid bank portion changes. */
+    public function origins(VehicleBankFinancing $f,VehicleBankScheduleVersion $v): array
+    {
+        $p=$v->snapshot();$number=$v->data()['version'];$origins=$p['installmentOrigins']??null;
+        if($origins===null){$origins=[];foreach($p['installments'] as $row)$origins[]=['scheduleVersion'=>$number,'sequence'=>$row['sequence']];return $origins;}
+        if(!is_array($origins)||!array_is_list($origins)||count($origins)!==count($p['installments']))throw new ConflictHttpException('Bank installment origins require reconciliation.');$seen=[];
+        foreach($origins as $i=>$origin){
+            if(!is_array($origin)||array_diff(array_keys($origin),['scheduleVersion','sequence'])||!is_int($origin['scheduleVersion']??null)||$origin['scheduleVersion']<1||$origin['scheduleVersion']>$number||!is_int($origin['sequence']??null)||$origin['sequence']<1)throw new ConflictHttpException('Invalid bank installment origin.');
+            $key=$origin['scheduleVersion'].':'.$origin['sequence'];if(isset($seen[$key]))throw new ConflictHttpException('A bank installment origin cannot be duplicated.');$seen[$key]=true;
+            if($origin['scheduleVersion']===$number){if($origin['sequence']!==$i+1)throw new ConflictHttpException('New bank installment origins must match their own row.');}
+            else{$old=$this->version($f,$origin['scheduleVersion']);$prior=$this->origins($f,$old);if(!isset($prior[$origin['sequence']-1])||!JsonSnapshotEquality::same($prior[$origin['sequence']-1],$origin))throw new ConflictHttpException('The bank installment origin is not canonical.');}
+        }
+        return $origins;
     }
 }

@@ -24,7 +24,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
         \App\Controller\Api\FinancialAccountStateController::class => ['archive', 'reactivate'],
         \App\Controller\Api\FinancialOpeningCorrectionController::class => ['record'],
         \App\Controller\Api\ExpenseVatController::class => ['record', 'platformUpdate'],
-        \App\Controller\Api\VehicleFinancingScheduleController::class => ['preview', 'record', 'previewUpdate', 'updateSchedule', 'earlyPaymentPreview', 'earlyPayment', 'previewClosure', 'closeBankFinancing'],
+        \App\Controller\Api\VehicleFinancingScheduleController::class => ['preview', 'record', 'previewUpdate', 'updateSchedule', 'earlyPaymentPreview', 'earlyPayment', 'previewClosure', 'closeBankFinancing', 'installmentPreview', 'installmentPayment'],
         \App\Controller\Api\RentalPaymentCorrectionController::class => ['record', 'excessPreview', 'recordExcess', 'voidExcess', 'voidExcessPreview'],
         \App\Controller\Api\RentalPaymentVoidController::class => ['record'],
         \App\Controller\Api\CustomerCreditRefundController::class => ['record','printReceipt'],
@@ -49,7 +49,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
         \App\Controller\Api\ErrorLogController::class => ['reportClientError'],
     ];
     private const READ_DIRECTORIES = [
-        \App\Controller\Api\VehicleFinancingScheduleController::class => ['listing', 'show', 'history', 'version', 'payments', 'payment'],
+        \App\Controller\Api\VehicleFinancingScheduleController::class => ['listing', 'show', 'history', 'version', 'payments', 'payment', 'installments'],
         \App\Controller\Api\RentalCancellationController::class => ['feeAllocationReviews', 'feeAllocationReview', 'feeAllocationExecution'],
         \App\Controller\Api\SharedBankController::class => ['listing', 'show', 'entries', 'access', 'stateHistory', 'openingHistory'],
         \App\Controller\Api\CashSettlementController::class => ['listing', 'detail', 'corrections', 'exportCorrections', 'exportCorrectionSpreadsheet'],
