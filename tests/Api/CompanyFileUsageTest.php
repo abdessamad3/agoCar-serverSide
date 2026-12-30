@@ -221,7 +221,7 @@ final class CompanyFileUsageTest extends ApiTestCase
     public function testRegistryOriginalCompanyRemainsVisibleAfterParentCustomerScopeChanges(): void
     {
         $s=$this->scope();$this->registerCustomerFile($s);$this->db()->update('client',['bureau_id'=>$s['foreign']->getId()],['id'=>$s['client']->getId()]);$r=$this->report();
-        $this->assertSame(strlen(self::PDF),$r['registry']['recordedBytes']);$this->assertSame(1,$r['registry']['files']);$this->assertSame(3*strlen(self::PDF),$r['totals']['usedBytes']);$this->assertStringNotContainsString($s['doc']->getDocumentName(),json_encode($r));
+        $this->assertSame(strlen(self::PDF),$r['registry']['recordedBytes']);$this->assertSame(1,$r['registry']['files']);$this->assertSame(4*strlen(self::PDF),$r['totals']['usedBytes']);$this->assertStringNotContainsString($s['doc']->getDocumentName(),json_encode($r));
     }
     public function testRecordedBytesAreNotAutomaticallyFreedByMissingFileOrLostDomainReference(): void
     {
@@ -358,6 +358,21 @@ final class CompanyFileUsageTest extends ApiTestCase
     {
         $s=$this->scope();$payload=$this->backfillPayload($s);
         try{$this->oldSnapshotBackfillCall($s,$payload,fn($db)=>$db->update('utilisateur',['roles'=>'["ROLE_USER"]'],['id'=>$s['admin']->getId()]));$this->fail('Stale platform role wrote evidence');}catch(\Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException){$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM stored_private_file'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM private_file_backfill'));}
+    }
+
+    public function testRegisteredNativeFilesKeepOwnershipWithoutDoubleCountingDomainReferences(): void
+    {
+        $s=$this->scope();$this->registerCustomerFile($s);$r=$this->report();$this->assertSame(4*strlen(self::PDF),$r['totals']['usedBytes']);$this->assertSame(4,$r['totals']['uniqueFiles']);$this->assertTrue($r['referenceCountIncludesRegistry']);$this->assertTrue($r['registeredOwnershipTakesPrecedence']);$this->assertTrue($r['completeForRegisteredScope']);
+    }
+    public function testNativeLedgerDetectsMissingOwnedFileEvenAfterItsDomainReferencesWereRemoved(): void
+    {
+        $s=$this->scope();$this->registerCustomerFile($s);$this->db()->delete('client_document',['id'=>$s['doc']->getId()]);$this->db()->delete('client_document',['id'=>$s['archived']->getId()]);unlink(dirname(__DIR__,2).'/var/test-customer-documents/'.$s['doc']->getDocumentName());$r=$this->report();
+        $this->assertSame(1,$r['totals']['missingReferences']);$this->assertFalse($r['completeForRegisteredScope']);$this->assertSame(3*strlen(self::PDF),$r['totals']['usedBytes']);$this->assertSame(strlen(self::PDF),$r['registry']['recordedBytes']);
+    }
+    public function testForeignRegisteredOwnershipBlocksNativeMeasurementThroughWrongParentCompany(): void
+    {
+        $s=$this->scope();$this->em->wrapInTransaction(fn()=>self::getContainer()->get(\App\Service\StoredPrivateFileRegistry::class)->record($s['foreign']->getCompany(),$s['foreign'],'customer_documents',$s['doc']->getDocumentName(),$s['owner']->getId()));$r=$this->report();
+        $this->assertSame(2,$r['totals']['scopeMismatchReferences']);$this->assertSame(3*strlen(self::PDF),$r['totals']['usedBytes']);$this->assertFalse($r['completeForRegisteredScope']);$this->assertSame(0,$r['registry']['files']);
     }
 
 }
