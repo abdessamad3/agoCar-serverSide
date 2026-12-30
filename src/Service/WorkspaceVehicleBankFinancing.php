@@ -135,4 +135,11 @@ final class WorkspaceVehicleBankFinancing
         foreach($rows as $f){$v=$this->checkedVersion($f,$this->latestNumber($f))->data();unset($v['installments']);$items[]=$f->data()+['schedule'=>$v,'paymentRecorded'=>false,'newCashMovement'=>'0.00'];}
         return ['items'=>$items,'page'=>$page,'limit'=>$limit,'total'=>$total];
     }
+
+    /** Internal payment operation: table-management authority alone grants no payout. */
+    public function paymentSource(WorkspaceAccess $a,int $id,bool $lock): array
+    {
+        if(!$a->allows('vehicle.view')||!$a->allows('financing.payment_record'))throw new AccessDeniedHttpException('Explicit financing payment authority is required.');
+        $f=$this->source($a,$id,$lock);$v=$this->checkedVersion($f,$this->latestNumber($f));return [$f,$v];
+    }
 }

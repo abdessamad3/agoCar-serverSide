@@ -289,4 +289,72 @@ final class WorkspaceVehicleFinancingScheduleTest extends ApiTestCase
     {
         $s=$this->scope();$d=$this->financedPurchasePayload($s);$this->saveFinancing($d);$this->assertResponseIsSuccessful();require_once dirname(__DIR__,2).'/src/Migrations/Version20261230133941.php';$m=new \DoctrineMigrations\Version20261230133941($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$m->down(new \Doctrine\DBAL\Schema\Schema());
     }
+
+    private function bankPaymentAccount(array $s,string $amount='5000.00',bool $other=false): int
+    {
+        $em=self::getContainer()->get('doctrine')->getManager();$agency=$em->find(\App\Entity\Bureau::class,$s[$other?'other':'agency']->getId());
+        $account=new \App\Entity\FinancialAccount($agency,$s['company']->getId(),$s['user']->getId(),['requestKey'=>'financing-pay-account-'.($other?'other':'local'),'name'=>'Payment source','kind'=>'bank','openingAmount'=>$amount,'openedAt'=>new \DateTimeImmutable('2026-01-01T00:00:00Z'),'reason'=>'Funds declared by the company']);$em->persist($account);$em->persist(new \App\Entity\FinancialAccountEntry($account,$s['user']->getId()));$em->flush();return $account->getId();
+    }
+    private function permitBankPayment(array $s): void
+    {
+        $this->db()->update('agency_membership',['allowed_permissions'=>json_encode(['financing.payment_record'])],['id'=>$s['assignment']->getId()]);
+    }
+    private function paymentPreview(int $id,int $account,array $extra=[]): void
+    {
+        $this->bankUpdateRequest($id,'/early-payment-preview',array_replace(['expectedScheduleVersion'=>1,'accountId'=>$account,'amount'=>'1000.00','paidAt'=>'2026-12-01T14:00:00+01:00'],$extra));
+    }
+    public function testBankEarlyPaymentPreviewChecksFundsWithoutChangingBankInstallmentsOrCash(): void
+    {
+        $s=$this->scope();$f=$this->createBankFinancing($s);$account=$this->bankPaymentAccount($s);$this->permitBankPayment($s);$before=[];foreach(['financial_account_entry','paiement','depense','vehicle_credit_payment','activity_log','vehicle_bank_schedule_version'] as $t)$before[$t]=$this->db()->fetchOne('SELECT COUNT(*) FROM '.$t);
+        $this->paymentPreview($f['id'],$account);$this->assertResponseIsSuccessful();$r=$this->body();$this->assertSame('29800.00',$r['currentBankObligation']);$this->assertSame('28800.00',$r['proposedRemainingBankObligation']);$this->assertSame('5000.00',$r['accountBalance']);$this->assertSame('4000.00',$r['proposedAccountBalance']);$this->assertSame('2026-12-01T13:00:00+00:00',$r['paidAt']);
+        $this->assertTrue($r['advisoryOnly']);$this->assertTrue($r['awaitingBankScheduleUpdate']);$this->assertFalse($r['paymentRecorded']);$this->assertFalse($r['installmentsChanged']);$this->assertFalse($r['automaticInstallmentAllocation']);$this->assertFalse($r['financingClosed']);$this->assertSame('0.00',$r['newCashMovement']);$this->assertSame('0.00',$r['newOperatingExpense']);$this->assertStringContainsString('no-store',$this->httpClient->getResponse()->headers->get('Cache-Control'));
+        foreach($before as $t=>$n)$this->assertSame($n,$this->db()->fetchOne('SELECT COUNT(*) FROM '.$t));
+    }
+    public function testBankEarlyPaymentRequiresIndependentAdminGrantedAuthority(): void
+    {
+        $s=$this->scope('accountant',true);$f=$this->createBankFinancing($s);$account=$this->bankPaymentAccount($s);$this->paymentPreview($f['id'],$account);$this->assertResponseStatusCodeSame(403);
+        $this->permitBankPayment($s);$this->paymentPreview($f['id'],$account);$this->assertResponseIsSuccessful();$this->db()->update('agency_membership',['denied_permissions'=>json_encode(['financing.payment_record'])],['id'=>$s['assignment']->getId()]);$this->paymentPreview($f['id'],$account);$this->assertResponseStatusCodeSame(403);
+    }
+    public function testBankEarlyPaymentLimitedEmployeeDoesNotSeeAccountBalance(): void
+    {
+        $s=$this->scope();$f=$this->createBankFinancing($s);$account=$this->bankPaymentAccount($s);$this->permitBankPayment($s);$this->db()->update('agency_membership',['roles'=>json_encode(['employee'])],['id'=>$s['assignment']->getId()]);$this->paymentPreview($f['id'],$account);$this->assertResponseIsSuccessful();$this->assertNull($this->body()['accountBalance']);$this->assertNull($this->body()['proposedAccountBalance']);$this->assertTrue($this->body()['accountBalanceHidden']);
+    }
+    public function testBankEarlyPaymentRejectsStaleTableOverpaymentAndInsufficientFunds(): void
+    {
+        $s=$this->scope();$f=$this->createBankFinancing($s);$account=$this->bankPaymentAccount($s);$this->permitBankPayment($s);
+        foreach([['expectedScheduleVersion'=>2],['amount'=>'5001.00'],['amount'=>'30000.00'],['paidAt'=>'2025-12-31T23:59:59Z']] as $change){$this->paymentPreview($f['id'],$account,$change);$this->assertResponseStatusCodeSame(409);}
+        $d=$this->updatedBankPayload($f['id']);$this->bankUpdateRequest($f['id'],'/schedule',$d);$this->assertResponseIsSuccessful();$this->paymentPreview($f['id'],$account);$this->assertResponseStatusCodeSame(409);$this->paymentPreview($f['id'],$account,['expectedScheduleVersion'=>2]);$this->assertResponseIsSuccessful();$this->assertSame('2200.00',$this->body()['proposedRemainingBankObligation']);
+    }
+    public function testBankEarlyPaymentCannotExposeForeignAccountsOrTransferredVehicleDetails(): void
+    {
+        $s=$this->scope('accountant',true);$f=$this->createBankFinancing($s);$account=$this->bankPaymentAccount($s);$other=$this->bankPaymentAccount($s,other:true);$this->permitBankPayment($s);$this->paymentPreview($f['id'],$other);$this->assertResponseStatusCodeSame(404);
+        $this->db()->executeStatement('UPDATE voiture SET bureau_id=?,immatriculation=?,deleted_at=UTC_TIMESTAMP() WHERE id=?',[$s['other']->getId(),'NEW-PRIVATE-PLATE',$s['vehicle']->getId()]);$this->paymentPreview($f['id'],$account);$this->assertResponseIsSuccessful();$this->assertSame('BANK-LOCAL',$this->body()['vehicleRegistration']);
+        $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['other']->getId());$this->paymentPreview($f['id'],$other);$this->assertResponseStatusCodeSame(403);
+    }
+    public function testBankEarlyPaymentPreviewCannotCloseFinancingOrUseCorruptAccountLedger(): void
+    {
+        $s=$this->scope();$f=$this->createBankFinancing($s);$account=$this->bankPaymentAccount($s,'40000.00');$this->permitBankPayment($s);$this->paymentPreview($f['id'],$account,['amount'=>'29800.00']);$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['proposedRemainingBankObligation']);$this->assertFalse($this->body()['financingClosed']);$this->assertTrue($this->body()['awaitingBankScheduleUpdate']);
+        $this->db()->executeStatement('UPDATE financial_account_entry SET amount=? WHERE account_id=?',['1.00',$account]);$this->paymentPreview($f['id'],$account);$this->assertResponseStatusCodeSame(409);
+    }
+    #[DataProvider('badBankEarlyPayments')]
+    public function testBankEarlyPaymentPreviewRejectsInvalidActualMoneyAndTime(array $change): void
+    {
+        $s=$this->scope();$f=$this->createBankFinancing($s);$account=$this->bankPaymentAccount($s);$this->permitBankPayment($s);$this->paymentPreview($f['id'],$account,$change);$this->assertResponseStatusCodeSame(422);
+    }
+    public static function badBankEarlyPayments(): iterable
+    {
+        yield [['amount'=>'0.00']];yield [['amount'=>'-1']];yield [['amount'=>1.2]];yield [['paidAt'=>'2026-02-30T00:00:00Z']];yield [['paidAt'=>'2099-01-01T00:00:00Z']];yield [['paidAt'=>'2026-01-01']];yield [['expectedScheduleVersion'=>'1']];yield [['accountId'=>0]];yield [['companyId'=>1]];
+    }
+
+    public function testBankEarlyPaymentSharedBankPreviewHidesCompanyBalance(): void
+    {
+        $s=$this->scope('accountant',true);$f=$this->createBankFinancing($s);$this->permitBankPayment($s);
+        $this->httpClient->request('POST','/api/shared-bank-accounts',server:['CONTENT_TYPE'=>'application/json'],content:json_encode(['requestKey'=>'financing-shared-bank','name'=>'Company bank','openingAmount'=>'10000.00','openedAt'=>'2026-01-01T00:00:00Z','reason'=>'Actual company funds','agencyIds'=>[$s['agency']->getId(),$s['other']->getId()]]));$this->assertResponseIsSuccessful();$bank=$this->body()['id'];$account=(int)$this->db()->fetchOne('SELECT id FROM financial_account WHERE shared_bank_id=? AND bureau_id=?',[$bank,$s['agency']->getId()]);$before=$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry');
+        $this->paymentPreview($f['id'],$account);$this->assertResponseIsSuccessful();$this->assertTrue($this->body()['accountBalanceHidden']);$this->assertNull($this->body()['accountBalance']);$this->assertNull($this->body()['proposedAccountBalance']);$this->assertSame($before,$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));
+    }
+    public function testBankEarlyPaymentRejectsArchivedAccountAndInactiveMembership(): void
+    {
+        $s=$this->scope();$f=$this->createBankFinancing($s);$account=$this->bankPaymentAccount($s);$this->permitBankPayment($s);$this->db()->executeStatement('UPDATE financial_account SET archived_at=UTC_TIMESTAMP() WHERE id=?',[$account]);$this->paymentPreview($f['id'],$account);$this->assertResponseStatusCodeSame(409);
+        $this->db()->update('company_membership',['active'=>0],['id'=>$s['member']->getId()]);$this->paymentPreview($f['id'],$account);$this->assertResponseStatusCodeSame(404);
+    }
 }
