@@ -10,6 +10,8 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 final class WorkspaceExpenseAttachmentsTest extends ApiTestCase
 {
     use WorkspaceFixtures;
+    use \App\Tests\Support\PrivateFinancialImageChecks;
+    protected function financialImageDomain(): string{return 'expense';}
     private const PDF="%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n";
     private array $temporaryFiles=[];
     private function directory(): string{return dirname(__DIR__,2).'/var/test-expense-attachments';}
@@ -105,7 +107,7 @@ final class WorkspaceExpenseAttachmentsTest extends ApiTestCase
 
     public function testActualImageContentDeterminesItsStoredAndDownloadedType(): void
     {
-        $s=$this->scope();$png=base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j1aQAAAAASUVORK5CYII=');$this->upload($s,[],$this->file($png,'receipt.jpg'));$this->assertResponseIsSuccessful();$doc=$this->body();$this->assertSame('image/png',$doc['mime']);$this->assertStringEndsWith('.png',$this->stored($doc['id']));$this->httpClient->request('GET',$doc['url']);$this->assertResponseIsSuccessful();$this->assertSame('image/png',$this->httpClient->getResponse()->headers->get('Content-Type'));
+        $s=$this->scope();$png=file_get_contents(dirname(__DIR__).'/Fixtures/raster/sample.png');$this->upload($s,[],$this->file($png,'receipt.jpg'));$this->assertResponseIsSuccessful();$doc=$this->body();$this->assertSame('image/png',$doc['mime']);$this->assertStringEndsWith('.png',$this->stored($doc['id']));$this->httpClient->request('GET',$doc['url']);$this->assertResponseIsSuccessful();$this->assertSame('image/png',$this->httpClient->getResponse()->headers->get('Content-Type'));
     }
     #[DataProvider('committedChanges')]
     public function testCurrentCommittedAttachmentPermissionAndSourceOverrideOldSnapshot(string $kind): void

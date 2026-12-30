@@ -19,9 +19,11 @@ final class PrivateImageDisplays
         catch(ImageRenditionException $e){$status=match($e->reason){'unsupported_format'=>415,'input_size_limit','pixel_limit'=>413,'decoder_unavailable','unsafe_work_storage','work_storage_unavailable'=>503,default=>422};throw new HttpException($status,'A private display image could not be prepared.',$e);}
     }
     public function discard(?array $artifact): void {if($artifact!==null)$this->renderer->discard($artifact['jobId']);}
-    public function recordUpload(Company $company,Bureau $agency,string $category,string $name,?array $artifact,int $actor,callable $storeDisplay): void
+    public function recordUpload(Company $company,Bureau $agency,string $category,string $name,?array $artifact,int $actor,callable $storeDisplay,?array $expectedOriginal=null): void
     {
-        $expected=$artifact===null?null:['size'=>$artifact['originalSize'],'digest'=>$artifact['originalDigest'],'mime'=>$artifact['originalMime']];
+        $prepared=$artifact===null?null:['size'=>$artifact['originalSize'],'digest'=>$artifact['originalDigest'],'mime'=>$artifact['originalMime']];
+        if($prepared!==null&&$expectedOriginal!==null)foreach($prepared as $key=>$value)if(($expectedOriginal[$key]??null)!==$value)throw new ConflictHttpException('Upload content changed during display preparation.');
+        $expected=$expectedOriginal??$prepared;
         $original=$this->registry->record($company,$agency,$category,$name,$actor,$expected);
         if($artifact===null){if($original->data()['mime']!=='application/pdf')throw new ConflictHttpException('Image display evidence is missing.');return;}
         $reuse=$artifact['originalMime']==='image/webp'&&$artifact['originalSize']===$artifact['size']&&hash_equals($artifact['originalDigest'],$artifact['digest']);

@@ -10,6 +10,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 final class WorkspaceVehicleBankDocumentsTest extends ApiTestCase
 {
     use WorkspaceFixtures;
+    use \App\Tests\Support\PrivateFinancialImageChecks;
+    protected function financialImageDomain(): string{return 'bank';}
     private const PDF="%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n";
     private array $temporaryFiles=[];
     private function directory(): string{return dirname(__DIR__,2).'/var/test-bank-documents';}
