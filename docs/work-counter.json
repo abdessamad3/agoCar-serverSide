@@ -12,5 +12,33 @@
       "endReason": null
     }
   ],
-  "tasks": []
+  "tasks": [
+    {
+      "id": "2.86",
+      "title": "تصحيح الأداء مع الحفاظ على الدفعات الأخرى والرصيد",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T11:52:45+00:00",
+      "commit": "6c2ceab5b22dcfad3c92f13a4951d58bb7843aac",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/excess-principal-connected.xml",
+          "exitFile": "/workspace/phase-2-logs/excess-principal-connected.exit",
+          "tests": 45,
+          "assertions": 1158,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/excess-principal-correction-final.xml",
+          "exitFile": "/workspace/phase-2-logs/excess-principal-correction-final.exit",
+          "tests": 12,
+          "assertions": 336,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
+    }
+  ]
 }
