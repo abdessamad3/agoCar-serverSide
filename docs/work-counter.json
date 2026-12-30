@@ -408,6 +408,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.06",
+      "title": "إعدادات النسخ الاحتياطي والتوقيت والاحتفاظ",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T18:49:55+00:00",
+      "commit": "224d8abbafcf68381e46a478d4af9389ab25a18c",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/backup-settings.xml",
+          "exitFile": "/workspace/phase-2-logs/backup-settings.exit",
+          "tests": 16,
+          "assertions": 104,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
