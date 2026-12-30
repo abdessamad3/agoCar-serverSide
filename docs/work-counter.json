@@ -597,6 +597,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.16",
+      "title": "إظهار رصيد الملفات المسجل باسم الشركة بلا جمع مزدوج",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T19:30:05+00:00",
+      "commit": "1896a668fec98e02588c3fc15f0b10690309fc6c",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/company-recorded-file-usage.xml",
+          "exitFile": "/workspace/phase-2-logs/company-recorded-file-usage.exit",
+          "tests": 34,
+          "assertions": 169,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
