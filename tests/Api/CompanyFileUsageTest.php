@@ -209,4 +209,25 @@ final class CompanyFileUsageTest extends ApiTestCase
         $r=$this->report();$this->assertSame(4*strlen(self::PDF)+strlen('historical-photo'),$r['totals']['usedBytes']);$this->assertTrue($r['completeForRegisteredScope']);
     }
 
+    private function registerCustomerFile(array $s): void
+    {
+        $this->em->wrapInTransaction(fn()=>self::getContainer()->get(\App\Service\StoredPrivateFileRegistry::class)->record($s['company'],$s['agency'],'customer_documents',$s['doc']->getDocumentName(),$s['owner']->getId()));
+    }
+    public function testRegistrySubtotalIsSeparateFromNativeSizesAndDoesNotDoubleCountReferences(): void
+    {
+        $s=$this->scope();$this->registerCustomerFile($s);$r=$this->report();$this->assertSame(4*strlen(self::PDF),$r['totals']['usedBytes']);$this->assertSame(1,$r['registry']['files']);$this->assertSame(strlen(self::PDF),$r['registry']['recordedBytes']);
+        $this->assertFalse($r['registry']['addedToFilesystemTotal']);$this->assertFalse($r['registry']['coversAllExistingFiles']);$this->assertFalse($r['registry']['quotaEnforced']);$this->assertFalse($r['registry']['nativeFileChecksPerformed']);$this->assertSame(0,$r['registry']['invalidSizeRecords']);
+    }
+    public function testRegistryOriginalCompanyRemainsVisibleAfterParentCustomerScopeChanges(): void
+    {
+        $s=$this->scope();$this->registerCustomerFile($s);$this->db()->update('client',['bureau_id'=>$s['foreign']->getId()],['id'=>$s['client']->getId()]);$r=$this->report();
+        $this->assertSame(strlen(self::PDF),$r['registry']['recordedBytes']);$this->assertSame(1,$r['registry']['files']);$this->assertSame(3*strlen(self::PDF),$r['totals']['usedBytes']);$this->assertStringNotContainsString($s['doc']->getDocumentName(),json_encode($r));
+    }
+    public function testRecordedBytesAreNotAutomaticallyFreedByMissingFileOrLostDomainReference(): void
+    {
+        $s=$this->scope();$this->registerCustomerFile($s);$path=dirname(__DIR__,2).'/var/test-customer-documents/'.$s['doc']->getDocumentName();unlink($path);
+        $this->db()->delete('client_document',['id'=>$s['doc']->getId()]);$this->db()->delete('client_document',['id'=>$s['archived']->getId()]);$r=$this->report();
+        $this->assertSame(strlen(self::PDF),$r['registry']['recordedBytes']);$this->assertSame(1,$r['registry']['files']);$this->assertSame(3*strlen(self::PDF),$r['totals']['usedBytes']);$this->assertFalse($r['registry']['backfillComplete']);
+    }
+
 }

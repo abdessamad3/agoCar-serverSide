@@ -59,6 +59,15 @@ final class CompanyFileUsage
         if($row['expected_size']!==null&&(int)$row['expected_size']!==$file['bytes'])++$stats['sizeMismatchReferences'];
         if(!isset($seen[$file['key']])){$seen[$file['key']]=true;++$stats['uniqueFiles'];$stats['usedBytes']+=$file['bytes'];}
     }
+    /** Recorded ownership is distinct from live filesystem/reference inventory. */
+    private function registrySummary(int $companyId): array
+    {
+        $rows=$this->em->getConnection()->fetchAllAssociative('SELECT category,COUNT(*) AS files,SUM(CASE WHEN byte_size>0 THEN byte_size ELSE 0 END) AS bytes,SUM(CASE WHEN byte_size<=0 THEN 1 ELSE 0 END) AS invalid_sizes FROM stored_private_file WHERE company_id=? GROUP BY category ORDER BY category',[$companyId]);
+        $categories=[];$files=0;$bytes=0;$invalid=0;
+        foreach($rows as $row){$categories[]=['category'=>$row['category'],'files'=>(int)$row['files'],'recordedBytes'=>(int)$row['bytes']];$files+=(int)$row['files'];$bytes+=(int)$row['bytes'];$invalid+=(int)$row['invalid_sizes'];}
+        return ['measurement'=>'recorded_private_upload_bytes','scope'=>'original_company_all_agencies','files'=>$files,'recordedBytes'=>$bytes,'categories'=>$categories,'invalidSizeRecords'=>$invalid,
+            'coversAllExistingFiles'=>false,'backfillComplete'=>false,'nativeFileChecksPerformed'=>false,'quotaEnforced'=>false,'addedToFilesystemTotal'=>false];
+    }
     private function measure(Company $company): array
     {
         return $this->em->getConnection()->transactional(function()use($company):array{
@@ -70,7 +79,7 @@ final class CompanyFileUsage
                 }}while(count($rows)===500);$categories[]=$s;
             }
             $total=['referenceCount'=>0,'archivedReferenceCount'=>0,'uniqueFiles'=>0,'usedBytes'=>0,'missingReferences'=>0,'unsafeReferences'=>0,'unreadableReferences'=>0,'scopeMismatchReferences'=>0,'sizeMismatchReferences'=>0,'emptyReferences'=>0,'configurationIssues'=>0];foreach($categories as $s)foreach($total as $key=>$unused)$total[$key]+=$s[$key];$issues=$total['missingReferences']+$total['unsafeReferences']+$total['unreadableReferences']+$total['scopeMismatchReferences']+$total['sizeMismatchReferences']+$total['emptyReferences']+$total['configurationIssues'];
-            return ['companyId'=>$companyId,'scope'=>'registered_private_and_legacy_files_subtotal','measurement'=>'logical_file_bytes','measuredAt'=>(new \DateTimeImmutable('now',new \DateTimeZone('UTC')))->format(DATE_ATOM),'totals'=>$total,'categories'=>$categories,'completeForRegisteredScope'=>$issues===0,'includesAllUploadedMedia'=>false,'includesLegacyPublicFiles'=>true,'includesEmbeddedDatabaseMedia'=>false,'includesDatabase'=>false,'includesBackups'=>false,'includesUnregisteredFiles'=>false,'quotaEnforced'=>false,'readOnly'=>true];
+            return ['companyId'=>$companyId,'scope'=>'registered_private_and_legacy_files_subtotal','measurement'=>'logical_file_bytes','measuredAt'=>(new \DateTimeImmutable('now',new \DateTimeZone('UTC')))->format(DATE_ATOM),'totals'=>$total,'categories'=>$categories,'registry'=>$this->registrySummary($companyId),'completeForRegisteredScope'=>$issues===0,'includesAllUploadedMedia'=>false,'includesLegacyPublicFiles'=>true,'includesEmbeddedDatabaseMedia'=>false,'includesDatabase'=>false,'includesBackups'=>false,'includesUnregisteredFiles'=>false,'quotaEnforced'=>false,'readOnly'=>true];
         });
     }
 }
