@@ -723,6 +723,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.22",
+      "title": "صور وثائق الزبناء: أصل محفوظ ومعاينة خاصة واحتساب بجوج مع HEIC",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T23:43:07+00:00",
+      "commit": "8c450d1ab23dbbf4668a1d57949bae9727112633",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/customer-image-displays.xml",
+          "exitFile": "/workspace/phase-2-logs/customer-image-displays.exit",
+          "tests": 56,
+          "assertions": 294,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/customer-image-scope-and-reuse.xml",
+          "exitFile": "/workspace/phase-2-logs/customer-image-scope-and-reuse.exit",
+          "tests": 3,
+          "assertions": 11,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
