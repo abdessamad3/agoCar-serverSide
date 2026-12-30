@@ -6,22 +6,20 @@
 - Full regression remains STOPPED BY USER. Do not restart without a new explicit
   request. Focused and affected-path checks remain required per functional change.
 - Backend /workspace/agoCar-serverSide, branch codex/phase-2-company-access.
-- Current increment 2.79; backup/backend-2.79 (verify remote SHA).
-- New behavior: execute immutable customer-approved source allocations for fees
-  fully funded by applied credit with no real collection or pending fee. Partial
-  restoration/full consumption, independent fresh grants, scoped idempotency,
-  transactional audit, reconstructed credit/use/history and fee reports.
-- Verification: focused 10 tests / 369 assertions; final connected 22 / 518,
-  exit 0, zero errors/failures/skips. Suites overlap. Test-only migration/schema
-  and final container lint passed. No new full baseline.
+- Current increment 2.80; backup/backend-2.80 (verify remote SHA).
+- New behavior: approved partial credit allocations, restored remainder and an
+  independent approve/waive decision on the uncovered fee; actual later collection
+  revalidates original proof/balances and never recognizes income twice.
+- Verification: initial 22 tests / 745 assertions; final 19 tests / 546 assertions,
+  exit 0, zero errors/failures/skips (overlapping). Test-only schema and final lint
+  passed. No new full baseline or schema migration.
 - Last successful full: 2.45 / 7e09aad, 1628 tests / 10480 assertions. Full run
   after 2.71 was explicitly terminated (exit 137, last displayed 61/2035,
   no complete JUnit). Not an OOM or a completed regression.
-- Eight later increments after the old 2.71 boundary, 28 since the 2.51 restart:
+- Nine later increments after the old 2.71 boundary, 29 since the 2.51 restart:
   tracking only, no automatic pause, counter reset or full-test restart.
-- Next: partially credit-funded fees with the balance pending explicit approval
-  or waiver. Then mixed real collections/credit with complete refund proofs.
-- Detail: [2.79](phase-2-pure-credit-fee-execution.md),
+- Next: mixed real collections/retained credit with complete refund proofs.
+- Detail: [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
   [2.78](phase-2-credit-fee-review-history.md),
   [verification policy](verification-policy.md).
 - Larger scope: /workspace/phase-2-status.md and /workspace/v3-remaining-work.md.

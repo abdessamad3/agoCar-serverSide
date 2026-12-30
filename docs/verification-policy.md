@@ -7,18 +7,18 @@ Pause only for genuinely required user information/decision or a hard blocker.
 Full regression remains explicitly cancelled until newly requested; no automatic
 full run, no successful-full-baseline or counter reset.
 
-LATEST USER OVERRIDE after 2.78: complete the current fix with its tests, then
+Historical pause after 2.78 (superseded by the live instruction above): complete the current fix with its tests, then
 stop to discuss plans. Current fix is complete (5 / 137, exit 0; schema/lint pass).
 No next fix or test run is authorized by the older continuous-work instruction.
 Work batch paused at 7/20; no full-test restart or baseline/counter reset.
 
-Live override: the user cancelled the full regression after 2.71 and later
+Historical cancellation context: the user cancelled the full regression after 2.71 and later
 explicitly authorized focused financial work (2.72–2.75). Do not restart full
 testing without a new explicit request; the historical cadence below does not
 override that cancellation. Last full baseline remains 2.45. No counter reset.
 
 
-Current user instruction, updated after increment 2.51:
+Historical scheduling instruction after increment 2.51 (superseded):
 
 - Run focused tests for each functional change and its affected connected paths.
 - Run the full backend regression after every 20 functional changes. A functional
@@ -135,3 +135,7 @@ only; no automatic counter reset or new full baseline.
 assertions passed (overlapping suites), exit 0, zero errors/failures/skips.
 Dedicated-test migration/schema and final container lint passed. See
 [execution proof](phase-2-pure-credit-fee-execution.md). Continue to partial fees.
+
+2.80: 22 tests / 745 assertions initial and 19 tests / 546 assertions final affected checks
+passed, exit 0, zero errors/failures/skips, schema/lint passed. Suites overlap.
+No full run. Continue to mixed cash/credit; no count-based pause or baseline reset.

@@ -756,11 +756,125 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         $version=(int)$this->db()->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['target']->getId()]);$this->post('/api/reservation/'.$s['target']->getId().'/paid-cancellation-preview',['expectedVersion'=>$version,'initiator'=>$initiator]);$this->assertResponseIsSuccessful();return $this->body();
     }
     private function cancelCredit(array $s,array $review,array $extra=[]): void {$target=$s;$target['r']=$s['target'];$this->cancelPaid($target,$review,$extra);}
-    private function pureCreditFeeExecutionCase(string $fee='50.00',bool $multiple=false): array
+    private function pureCreditFeeExecutionCase(string $fee='50.00',bool $multiple=false,?string $retained=null): array
     {
-        $s=$this->prepareCreditUse(true,$fee);$this->useCredit($s,['amount'=>$multiple?'60.00':'100.00']);$this->assertResponseIsSuccessful();if($multiple){$this->useCredit($s,['expectedVersion'=>5,'expectedCreditVersion'=>2,'amount'=>'40.00','requestKey'=>'credit-fee-exec-second-use']);$this->assertResponseIsSuccessful();}$uses=$this->db()->fetchAllAssociative('SELECT id,amount FROM customer_credit_use WHERE reservation_id=? ORDER BY id',[$s['target']->getId()]);$sources=[];foreach($uses as $i=>$u)$sources[]=['creditUseId'=>(int)$u['id'],'amount'=>$multiple?($i===0?'30.00':'20.00'):$fee];$version=(int)$this->db()->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['target']->getId()]);$input=['expectedVersion'=>$version,'initiator'=>'customer','creditRetainedAmount'=>$fee,'creditRetentions'=>$sources];$this->post('/api/reservation/'.$s['target']->getId().'/credit-fee-allocation-preview',$input);$this->assertResponseIsSuccessful();$p=$this->body();$this->post('/api/reservation/'.$s['target']->getId().'/credit-fee-allocation-reviews',$input+['reviewedProposal'=>$p,'customerApproved'=>true,'requestKey'=>'credit-fee-execution-review','reason'=>'Customer approved fee payment from applied credit']);$this->assertResponseIsSuccessful();$reviewId=$this->body()['id'];return $s+['executionPayload'=>['expectedVersion'=>$version,'reviewId'=>$reviewId,'requestKey'=>'execute-pure-credit-fee','reason'=>'Execute the customer-approved source allocation']];
+        $retained??=$fee;$s=$this->prepareCreditUse(true,$fee);$this->useCredit($s,['amount'=>$multiple?'60.00':'100.00']);$this->assertResponseIsSuccessful();if($multiple){$this->useCredit($s,['expectedVersion'=>5,'expectedCreditVersion'=>2,'amount'=>'40.00','requestKey'=>'credit-fee-exec-second-use']);$this->assertResponseIsSuccessful();}$uses=$this->db()->fetchAllAssociative('SELECT id,amount FROM customer_credit_use WHERE reservation_id=? ORDER BY id',[$s['target']->getId()]);$sources=[];foreach($uses as $i=>$u)$sources[]=['creditUseId'=>(int)$u['id'],'amount'=>$multiple?($i===0?'30.00':'20.00'):$retained];$version=(int)$this->db()->fetchOne('SELECT workspace_draft_version FROM reservation WHERE id=?',[$s['target']->getId()]);$input=['expectedVersion'=>$version,'initiator'=>'customer','creditRetainedAmount'=>$retained,'creditRetentions'=>$sources];$this->post('/api/reservation/'.$s['target']->getId().'/credit-fee-allocation-preview',$input);$this->assertResponseIsSuccessful();$p=$this->body();$this->post('/api/reservation/'.$s['target']->getId().'/credit-fee-allocation-reviews',$input+['reviewedProposal'=>$p,'customerApproved'=>true,'requestKey'=>'credit-fee-execution-review','reason'=>'Customer approved fee payment from applied credit']);$this->assertResponseIsSuccessful();$reviewId=$this->body()['id'];return $s+['executionPayload'=>['expectedVersion'=>$version,'reviewId'=>$reviewId,'requestKey'=>'execute-pure-credit-fee','reason'=>'Execute the customer-approved source allocation']];
     }
     private function executePureCreditFee(array $s,array $extra=[]): void{$this->post('/api/reservation/'.$s['target']->getId().'/credit-fee-allocation-executions',array_replace($s['executionPayload'],$extra));}
+    #[DataProvider('partialCreditFeeDecisions')]
+    public function testPartialCreditFeeExecutionLeavesOnlyDifferenceForExplicitDecision(string $action, bool $multiple): void
+    {
+        $s=$this->pureCreditFeeExecutionCase('100.00',$multiple,'50.00');
+        $entries=$this->db()->fetchAllAssociative('SELECT * FROM financial_account_entry');
+        $payments=$this->db()->fetchAllAssociative('SELECT * FROM paiement');
+        $this->executePureCreditFee($s);$this->assertResponseIsSuccessful();$execution=$this->body();
+        $this->assertSame('50.00',$execution['retainedFromCredit']);
+        $this->assertSame('50.00',$execution['restoredCreditAmount']);
+        $this->assertSame('50.00',$execution['feePendingReview']);
+        $this->assertTrue($execution['financialReviewRequired']);$this->assertFalse($execution['feeDebtPosted']);
+        $this->executePureCreditFee($s);$this->assertResponseIsSuccessful();$this->assertSame($execution,$this->body());
+        $this->httpClient->request('GET','/api/client/debtors');$this->assertResponseIsSuccessful();$this->assertSame([],$this->data());
+        $this->httpClient->request('GET','/api/workspaces/cancellation-fees');$this->assertResponseIsSuccessful();
+        $this->assertSame('50.00',$this->body()['summary']['recognizedFeeIncome']);
+        $this->assertSame('50.00',$this->body()['summary']['retainedCreditIncome']);
+        $this->assertSame('0.00',$this->body()['summary']['approvedDifferenceIncome']);
+        $version=$execution['requestVersion'];$url='/api/reservation/'.$s['target']->getId().'/cancellation-fee-decision';
+        $payload=['expectedVersion'=>$version,'cancellationId'=>$execution['cancellationId'],'action'=>$action,'reason'=>'Owner reviewed only the uncovered fee'];
+        $this->db()->update('agency_membership',['denied_permissions'=>json_encode(['rental.cancellation_fee_decide'])],['id'=>$s['assignment']->getId()]);
+        $this->post($url,$payload);$this->assertResponseStatusCodeSame(403);
+        $this->db()->update('agency_membership',['denied_permissions'=>'[]'],['id'=>$s['assignment']->getId()]);
+        $this->post($url,$payload);$this->assertResponseIsSuccessful();$decision=$this->body();
+        $this->assertSame('50.00',$decision['assessedAmount']);
+        $this->assertSame($action==='approve'?'50.00':'0.00',$decision['outstandingFeeDebt']);
+        $this->post($url,$payload);$this->assertResponseIsSuccessful();$this->assertSame($decision,$this->body());
+        $this->assertSame($entries,$this->db()->fetchAllAssociative('SELECT * FROM financial_account_entry'));
+        $this->assertSame($payments,$this->db()->fetchAllAssociative('SELECT * FROM paiement'));
+        $this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_cancellation_fee_decision'));
+        $this->httpClient->request('GET','/api/workspaces/cancellation-fees');$this->assertResponseIsSuccessful();
+        $income=$action==='approve'?'100.00':'50.00';
+        $this->assertSame($income,$this->body()['summary']['recognizedFeeIncome']);
+        $this->assertSame($action==='waive'?'50.00':'0.00',$this->body()['summary']['waivedDifferences']);
+        $this->assertSame('50.00',$this->body()['summary']['retainedCreditIncome']);
+        $this->post('/api/reservation/'.$s['target']->getId().'/cancellation-fee-payments',[
+            'expectedVersion'=>$version+1,'feeDecisionId'=>$decision['id'],'requestKey'=>'partial-credit-fee-payment',
+            'accountId'=>$s['bank'],'amount'=>'50.00','receivedAt'=>gmdate('Y-m-d\TH:i:s\Z'),'reason'=>'Actual remaining fee received']);
+        if($action==='approve'){
+            $this->assertResponseIsSuccessful();$collection=$this->body();$this->assertSame('0.00',$collection['outstandingAfterCollection']);
+            $this->assertSame(count($entries)+1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM financial_account_entry'));
+            $this->assertSame(count($payments)+1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM paiement'));
+        }else{$this->assertResponseStatusCodeSame(409);$this->assertSame($entries,$this->db()->fetchAllAssociative('SELECT * FROM financial_account_entry'));}
+        $this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/credits');$this->assertResponseIsSuccessful();
+        $this->assertSame('50.00',$this->body()['availableCredit']);$this->assertSame('50.00',$this->data()[0]['usedForCancellationFees']);
+        $this->assertSame('0.00',$this->data()[0]['usedForRentals']);
+        $this->httpClient->request('GET','/api/workspaces/cancellation-fees');$this->assertResponseIsSuccessful();
+        $this->assertSame($income,$this->body()['summary']['recognizedFeeIncome']);
+        $this->assertSame('0.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['target']->getId()]));
+    }
+    public static function partialCreditFeeDecisions(): iterable
+    {
+        foreach(['approve','waive'] as $action)foreach([false,true] as $multiple)yield [$action,$multiple];
+    }
+    #[DataProvider('partialCreditFeeCorruptions')]
+    public function testPartialCreditFeeDecisionRejectsMissingOrCorruptExecution(string $kind): void
+    {
+        $s=$this->pureCreditFeeExecutionCase('100.00',false,'50.00');$this->executePureCreditFee($s);$this->assertResponseIsSuccessful();$execution=$this->body();
+        if($kind==='missing')$this->db()->delete('credit_fee_allocation_execution',['id'=>$execution['id']]);
+        elseif($kind==='balance')$this->db()->executeStatement('UPDATE customer_credit SET used_amount=0');
+        else $this->db()->executeStatement("UPDATE credit_fee_allocation_execution SET reviewed_settlement=JSON_SET(reviewed_settlement,'$.feeDifferencePendingReview','40.00') WHERE id=?",[$execution['id']]);
+        $before=$this->linkedCashEvidence();$this->post('/api/reservation/'.$s['target']->getId().'/cancellation-fee-decision',[
+            'expectedVersion'=>6,'cancellationId'=>$execution['cancellationId'],'action'=>'approve','reason'=>'Review the original pending difference']);
+        $this->assertResponseStatusCodeSame(409);$this->assertSame($before,$this->linkedCashEvidence());
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_cancellation_fee_decision'));
+    }
+    public static function partialCreditFeeCorruptions(): iterable{foreach(['missing','amount','balance'] as $kind)yield [$kind];}
+    public function testPartialCreditFeeCanConsumeAllAppliedCreditAndLeaveDifferencePending(): void
+    {
+        $s=$this->pureCreditFeeExecutionCase('150.00',false,'100.00');$this->executePureCreditFee($s);$this->assertResponseIsSuccessful();$execution=$this->body();
+        $this->assertSame('0.00',$execution['restoredCreditAmount']);$this->assertSame('50.00',$execution['feePendingReview']);
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM customer_credit_restoration'));
+        $this->post('/api/reservation/'.$s['target']->getId().'/cancellation-fee-decision',[
+            'expectedVersion'=>6,'cancellationId'=>$execution['cancellationId'],'action'=>'waive','reason'=>'Owner waived the uncovered fifty']);
+        $this->assertResponseIsSuccessful();$this->assertSame('50.00',$this->body()['assessedAmount']);$this->assertSame('0.00',$this->body()['outstandingFeeDebt']);
+        $this->httpClient->request('GET','/api/client/'.$s['client']->getId().'/credits');$this->assertResponseIsSuccessful();
+        $this->assertSame('0.00',$this->body()['availableCredit']);$this->assertSame('100.00',$this->data()[0]['usedForCancellationFees']);
+        $this->httpClient->request('GET','/api/workspaces/cancellation-fees');$this->assertResponseIsSuccessful();
+        $this->assertSame('100.00',$this->body()['summary']['recognizedFeeIncome']);$this->assertSame('50.00',$this->body()['summary']['waivedDifferences']);
+    }
+    #[DataProvider('partialCreditFeeCorruptions')]
+    public function testPartialCreditFeeCollectionRevalidatesExecutionAfterApproval(string $kind): void
+    {
+        $s=$this->pureCreditFeeExecutionCase('100.00',false,'50.00');$this->executePureCreditFee($s);$this->assertResponseIsSuccessful();$execution=$this->body();
+        $this->post('/api/reservation/'.$s['target']->getId().'/cancellation-fee-decision',[
+            'expectedVersion'=>6,'cancellationId'=>$execution['cancellationId'],'action'=>'approve','reason'=>'Owner approved only the difference']);
+        $this->assertResponseIsSuccessful();$decision=$this->body();
+        if($kind==='missing')$this->db()->delete('credit_fee_allocation_execution',['id'=>$execution['id']]);
+        elseif($kind==='balance')$this->db()->executeStatement('UPDATE customer_credit SET used_amount=0');
+        else $this->db()->executeStatement("UPDATE credit_fee_allocation_execution SET reviewed_settlement=JSON_SET(reviewed_settlement,'$.feeDifferencePendingReview','40.00') WHERE id=?",[$execution['id']]);
+        $entries=$this->db()->fetchAllAssociative('SELECT * FROM financial_account_entry');$payments=$this->db()->fetchAllAssociative('SELECT * FROM paiement');
+        $this->post('/api/reservation/'.$s['target']->getId().'/cancellation-fee-payments',[
+            'expectedVersion'=>7,'feeDecisionId'=>$decision['id'],'requestKey'=>'invalid-credit-fee-collection',
+            'accountId'=>$s['cash'],'amount'=>'50.00','receivedAt'=>gmdate('Y-m-d\TH:i:s\Z'),'reason'=>'Cannot collect against inconsistent fee backing']);
+        $this->assertResponseStatusCodeSame(409);$this->assertSame($entries,$this->db()->fetchAllAssociative('SELECT * FROM financial_account_entry'));
+        $this->assertSame($payments,$this->db()->fetchAllAssociative('SELECT * FROM paiement'));
+        $this->assertSame('0.00',$this->db()->fetchOne('SELECT collected_amount FROM rental_cancellation_fee_decision WHERE id=?',[$decision['id']]));
+    }
+    public function testPartialCreditFeeDecisionAuditFailurePreservesPendingDifferenceAndAllocation(): void
+    {
+        $s=$this->pureCreditFeeExecutionCase('100.00',false,'50.00');$this->executePureCreditFee($s);$this->assertResponseIsSuccessful();$execution=$this->body();
+        $before=$this->linkedCashEvidence();$credits=$this->db()->fetchAllAssociative('SELECT * FROM customer_credit');
+        $em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(Utilisateur::class,$s['user']->getId());
+        $em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $e):void{
+            foreach($e->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $x)
+                if($x instanceof ActivityLog&&$x->getEntityType()==='RentalCancellationFeeDecision')throw new \RuntimeException('Partial fee decision audit unavailable');
+        }});
+        $request=Request::create('/decision','POST',server:['HTTP_X_COMPANY_ID'=>$s['company']->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode([
+            'expectedVersion'=>6,'cancellationId'=>$execution['cancellationId'],'action'=>'approve','reason'=>'Review difference separately']));
+        try{self::getContainer()->get(\App\Service\WorkspaceCancellationFeeDecision::class)->decide($user,$request,$s['target']->getId());$this->fail('Audit failure ignored');}
+        catch(\RuntimeException $e){$this->assertSame('Partial fee decision audit unavailable',$e->getMessage());}
+        $this->assertSame($before,$this->linkedCashEvidence());$this->assertSame($credits,$this->db()->fetchAllAssociative('SELECT * FROM customer_credit'));
+        $this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_cancellation_fee_decision'));
+        $this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM credit_fee_allocation_execution'));
+    }
     #[DataProvider('pureCreditFeeCases')]
     public function testPureCreditFeeExecutionRecognizesFeeAndRestoresOnlyRemainderWithoutCash(string $fee,string $available,bool $multiple): void
     {
@@ -895,7 +1009,7 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
     public static function creditOnlyFeeProofChanges(): iterable{yield ['total'];yield ['missing'];yield ['funding'];}
     private function cashFundedCreditCancellation(string $fee='50.00',string $cash='200.00'): array
     {
-        $s=$this->prepareCreditUse(true,$fee);$this->useCredit($s,['amount'=>'100.00']);$this->assertResponseIsSuccessful();$target=$s;$target['r']=$s['target'];$this->pay($target,['expectedVersion'=>5,'requestKey'=>'cash-funded-fee-payment','amount'=>$cash]);$this->assertResponseIsSuccessful();return $s;
+        $retained??=$fee;$s=$this->prepareCreditUse(true,$fee);$this->useCredit($s,['amount'=>'100.00']);$this->assertResponseIsSuccessful();$target=$s;$target['r']=$s['target'];$this->pay($target,['expectedVersion'=>5,'requestKey'=>'cash-funded-fee-payment','amount'=>$cash]);$this->assertResponseIsSuccessful();return $s;
     }
     private function cashFundedReview(array $s): array
     {

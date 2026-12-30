@@ -29,7 +29,7 @@ final class WorkspaceCancellationFeeDecision
 {
     public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context,
         private WorkspaceAccessResolver $resolver, private WorkspaceAcceptedPrices $prices,
-        private RentalCancellationFees $fees, private ActivityLogService $activity, private WorkspaceRentalPaymentHistory $history, private FinancialAccountLedger $ledger) {}
+        private RentalCancellationFees $fees, private ActivityLogService $activity, private WorkspaceRentalPaymentHistory $history, private FinancialAccountLedger $ledger, private CreditFeeAllocationProof $creditFees) {}
 
     private function authorize(WorkspaceAccess $access): void
     {
@@ -68,6 +68,14 @@ final class WorkspaceCancellationFeeDecision
                 ->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
             if ($proof) $this->em->refresh($proof, LockMode::PESSIMISTIC_WRITE);
             if (!$proof || $proof->getId() !== $data['cancellationId'] || !$proof->matchesScope($current->membership->getCompany()->getId(), $current->bureau->getId())) throw new ConflictHttpException('Review the current scoped cancellation.');
+            $creditRetained=0;
+            if(($proof->reviewedSettlement()['feeFunding']??null)==='reviewed_credit_partial'){
+                $executionId=$this->em->getConnection()->fetchOne('SELECT id FROM credit_fee_allocation_execution WHERE cancellation_id=? AND company_id=? AND bureau_id=? FOR UPDATE',[$proof->getId(),$current->membership->getCompany()->getId(),$current->bureau->getId()]);
+                if(!$executionId)throw new ConflictHttpException('The original credit fee execution must be reconciled.');
+                $group=$this->creditFees->review((int)$executionId,$current,true);
+                $creditRetained=WorkspacePricingMoney::cents($group['settlement']['retainedFromCredit'],false);
+                $this->history->review($r,$current);
+            }
             $existing = $this->em->getRepository(RentalCancellationFeeDecision::class)->createQueryBuilder('d')->where('d.cancellation = :proof')->setParameter('proof', $proof)
                 ->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
             if ($existing) {
@@ -85,10 +93,10 @@ final class WorkspaceCancellationFeeDecision
                 $snapshot = $proof->reviewedSettlement(); $history = $this->history->review($r, $current);
                 $fee = WorkspacePricingMoney::cents($evidence['calculatedFee'], false); $collected = $history['grossCollectedCents'];
                 if ($history['refundedCents'] !== 0 || $snapshot['amountToRefund'] !== '0.00' || $snapshot['originalCollectedAmount'] !== WorkspacePricingMoney::format($collected)
-                    || $snapshot['retainedFromAdvance'] !== WorkspacePricingMoney::format(min($fee, $collected)) || $pendingAmount !== WorkspacePricingMoney::format(max(0, $fee - $collected))
+                    || $snapshot['retainedFromAdvance'] !== WorkspacePricingMoney::format(min($fee - $creditRetained, $collected)) || $pendingAmount !== WorkspacePricingMoney::format(max(0, $fee - $collected - $creditRetained))
                     || $this->canonical($snapshot['payments']) !== $this->canonical($history['payments'])) throw new ConflictHttpException('Review the original collected funds and pending fee difference.');
                 $ids = array_values(array_unique(array_column($history['payments'], 'accountId'))); sort($ids);
-                if (!$ids) $this->assertRestoredCreditOnlyFee($proof,$r,$current,$snapshot,$history);
+                if (!$ids && $creditRetained===0) $this->assertRestoredCreditOnlyFee($proof,$r,$current,$snapshot,$history);
                 $accounts = $this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->where('a.id IN (:ids) AND a.companyId = :company AND a.bureau = :agency')
                     ->setParameter('ids', $ids)->setParameter('company', $current->membership->getCompany()->getId())->setParameter('agency', $current->bureau)->orderBy('a.id', 'ASC')->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getResult();
                 if (count($accounts) !== count($ids)) throw new ConflictHttpException('Review the scoped receiving accounts.');

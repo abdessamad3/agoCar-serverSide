@@ -12,7 +12,7 @@ use Symfony\Component\HttpKernel\Exception\{AccessDeniedHttpException,BadRequest
 
 final class WorkspaceCancellationFeePayments
 {
-    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private FinancialAccountLedger $ledger,private ActivityLogService $activity){}
+    public function __construct(private EntityManagerInterface $em,private WorkspaceRequestContext $context,private WorkspaceAccessResolver $resolver,private FinancialAccountLedger $ledger,private ActivityLogService $activity,private CreditFeeAllocationProof $creditFees,private WorkspaceRentalPaymentHistory $history){}
     private function authorize(WorkspaceAccess $a,bool $write): void
     {
         foreach(['rental.view','customer.view','vehicle.view','pricing.view','policy.view'] as $p)if(!$a->allows($p))throw new AccessDeniedHttpException('Fee payment context permission is required.');
@@ -27,7 +27,13 @@ final class WorkspaceCancellationFeePayments
                 ->setParameter('id',$id)->setParameter('company',$a->membership->getCompany()->getId())->setParameter('agency',$a->bureau->getId())->getQuery();if($lock)$q->setLockMode(LockMode::PESSIMISTIC_WRITE);$r=$q->getOneOrNullResult();
             if(!$r)throw new NotFoundHttpException('Approved fee source not found.');
             if($lock){$this->em->refresh($r,LockMode::PESSIMISTIC_WRITE);$this->em->refresh($r->getWorkspaceCancellation(),LockMode::PESSIMISTIC_WRITE);$this->em->refresh($r->getWorkspaceCancellation()->getFeeDecision(),LockMode::PESSIMISTIC_WRITE);}
-            if(!$r->getWorkspaceCancellation()->getFeeDecision()->matchesSource($r))throw new NotFoundHttpException('Approved fee source not found.');return $r;
+            if(!$r->getWorkspaceCancellation()->getFeeDecision()->matchesSource($r))throw new NotFoundHttpException('Approved fee source not found.');
+            if(($r->getWorkspaceCancellation()->reviewedSettlement()['feeFunding']??null)==='reviewed_credit_partial'){
+                $executionId=$this->em->getConnection()->fetchOne('SELECT id FROM credit_fee_allocation_execution WHERE cancellation_id=? AND company_id=? AND bureau_id=?'.($lock?' FOR UPDATE':''),[$r->getWorkspaceCancellation()->getId(),$a->membership->getCompany()->getId(),$a->bureau->getId()]);
+                if(!$executionId)throw new ConflictHttpException('The original credit fee execution must be reconciled before collection.');
+                $this->creditFees->review((int)$executionId,$a,$lock);$this->history->review($r,$a,$lock);
+            }
+            return $r;
         }finally{if($filtered)$filters->enable('soft_delete');}
     }
     private function payload(Request $request): array
