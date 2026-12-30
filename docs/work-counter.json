@@ -174,6 +174,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "2.94",
+      "title": "فصل مبلغ الكريدي الأصلي عن جدول البنك مع مراجعة التسبيق",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T13:41:35+00:00",
+      "commit": "cffe4cf307937ec57a8f040bb20302eb0eb969a6",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-funding-basis.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-funding-basis.exit",
+          "tests": 20,
+          "assertions": 117,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
