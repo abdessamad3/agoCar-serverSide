@@ -372,6 +372,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.04",
+      "title": "إشعارات مساحة الخادم الخاصة بالإدارة بلا تكرار وبفصل الولوج",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-30T18:27:39+00:00",
+      "commit": "d3ed1aa34648fe9ba8d74dfe50c077996821eb30",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/storage-alerts-final.xml",
+          "exitFile": "/workspace/phase-2-logs/storage-alerts-final.exit",
+          "tests": 23,
+          "assertions": 105,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
