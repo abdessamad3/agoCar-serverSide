@@ -127,6 +127,7 @@ final class PrivateBackupSnapshotStore
                     if ($file->isLink()) throw new \RuntimeException('Linked backup sources are unsafe.');
                     if ($file->isDir()) continue;
                     $path = $file->getPathname(); $relative = substr($path, strlen($source) + 1);
+                    if (preg_match('/[\x00-\x1f\x7f\\\\]/', $relative)) throw new \RuntimeException('Backup source filename is not portable.');
                     $capture($label, $relative, $path);
                 }
             }
@@ -136,6 +137,7 @@ final class PrivateBackupSnapshotStore
                 'files' => $files, 'newBlobCount' => $newBlobs, 'newBlobBytes' => $newBytes];
             $temporary = tempnam($root.'/staging', 'manifest-');
             $json = json_encode($manifest, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+            if (strlen($json) > PrivateBackupSnapshotVerifier::MAX_MANIFEST_BYTES) throw new \RuntimeException('Backup manifest exceeds supported size.');
             if ($temporary === false || !chmod($temporary, 0600) || file_put_contents($temporary, $json) !== strlen($json)) throw new \RuntimeException('Cannot stage backup manifest.');
             $stream = fopen($temporary, 'ab');
             if ($stream === false) throw new \RuntimeException('Cannot flush backup manifest.');

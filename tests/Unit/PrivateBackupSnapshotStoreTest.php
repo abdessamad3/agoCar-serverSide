@@ -128,4 +128,11 @@ final class PrivateBackupSnapshotStoreTest extends TestCase
         $this->expectException(\RuntimeException::class);$this->create('two');
     }
 
+    public function testNonPortableSourceNameCannotPublishUnverifiableSnapshot(): void
+    {
+        file_put_contents($this->root.'/source/bad'.chr(10).'name.pdf','document');
+        try{$this->create();$this->fail('Nonportable name accepted');}catch(\RuntimeException $e){$this->assertStringContainsString('portable',$e->getMessage());}
+        $this->assertFileDoesNotExist($this->root.'/backup/snapshots/one.json');
+    }
+
 }
