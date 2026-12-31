@@ -43,6 +43,15 @@ final class WorkspaceRentalPriceAcceptanceTest extends ApiTestCase
     {
         $this->post('/api/reservation/'.$id.'/accept-price', array_replace(['expectedVersion' => 1, 'reviewedQuote' => $review, 'reason' => 'Reviewed agreed booking price'], $extra));
     }
+    public function testScopedCarIntakeCanAcceptReviewedPriceWithoutConfirmingOrPostingMoney(): void
+    {
+        $s=$this->scope();$s['assignment']->setRoles(['manager']);$this->em->flush();
+        $this->post('/api/client',['nom'=>'Intake price customer']);$this->assertResponseStatusCodeSame(201);$clientId=$this->body()['id'];
+        $this->post('/api/workspaces/vehicles',['marque'=>'Dacia','modele'=>'Sandero','annee'=>2024,'kilometrageActuel'=>15000,'typeCarburant'=>'essence','prixJour'=>'250.00']);$this->assertResponseStatusCodeSame(201);$vehicleId=$this->body()['id'];
+        $this->post('/api/reservation',['clientId'=>$clientId,'voitureId'=>$vehicleId,'dateDebut'=>'2030-01-02T10:00','dateFin'=>'2030-01-04T10:00']);$this->assertResponseStatusCodeSame(201);$id=$this->body()['id'];$review=$this->review($id);$this->assertTrue($review['quote']['policyChecksPassed']);$this->assertSame('500.00',$review['quote']['estimatedTotal']);$this->accept($id,$review);$this->assertResponseIsSuccessful();$this->assertSame($s['company']->getId(),$this->body()['companyId']);$this->assertSame($review,$this->body()['snapshot']);
+        $row=$this->db()->fetchAssociative('SELECT reservation_status,total,montant_paye,workspace_draft_version FROM reservation WHERE id=?',[$id]);$this->assertSame('pending',$row['reservation_status']);$this->assertSame('0.00',$row['total']);$this->assertSame('0.00',$row['montant_paye']);$this->assertSame(2,(int)$row['workspace_draft_version']);
+        foreach(['paiement','financial_account_entry','rental_confirmation','rental_follow_up'] as $table)$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM '.$table));
+    }
     public function testAcceptanceSavesSnapshotAndAuditWithoutConfirmingChargingOrCollecting(): void
     {
         $s = $this->scope(); $review = $this->review($s['r']->getId());
