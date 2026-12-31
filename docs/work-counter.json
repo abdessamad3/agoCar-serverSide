@@ -1101,6 +1101,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.40",
+      "title": "ربط إضافة وتعديل السيارة بالواجهة وفيلتر المبيعات مع حماية الأثمنة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T09:39:03+00:00",
+      "commit": "e82eb049eae0cfb4480f13626ede3a4a96d8d847",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/vehicle-form-final-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/vehicle-form-final-ui.exit",
+          "tests": 48,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
