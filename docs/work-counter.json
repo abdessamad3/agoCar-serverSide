@@ -939,6 +939,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.32",
+      "title": "التحقق من الحساب ومسح سياق الشركة عند تبديل الهوية",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T05:06:27+00:00",
+      "commit": "91edbec26f2f179b7f50c7848547d6adcb9c6ef6",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/workspace-entry-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/workspace-entry-ui.exit",
+          "tests": 36,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
