@@ -1,0 +1,70 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Service;
+
+use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+
+/** Local backend storage; the configured directory must be outside the web root. */
+final class PrivateVehicleImageStorage
+{
+    public function __construct(private string $directory, private string $publicDirectory) {}
+
+    public function put(UploadedFile $file, string $extension): string
+    {
+        $name = bin2hex(random_bytes(16)).'.'.$extension;
+        $file->move($this->root(true), $name);
+        if (!chmod($this->root(false).'/'.$name, 0600)) {
+            unlink($this->root(false).'/'.$name);
+            throw new \RuntimeException('Unable to protect a vehicle image upload.');
+        }
+        return $name;
+    }
+
+    public function discard(string $name): void
+    {
+        try { $path = $this->path($name); } catch (NotFoundHttpException) { return; }
+        if (!unlink($path)) throw new \RuntimeException('Unable to remove an uncommitted vehicle image upload.');
+    }
+
+    public static function safeOriginalName(string $name): string
+    {
+        $name = basename(str_replace('\\', '/', $name));
+        $name = preg_replace('/[\x00-\x1f\x7f]/u', '', $name) ?? '';
+        return mb_substr(trim($name), 0, 255) ?: 'document';
+    }
+
+    private function path(?string $name): string
+    {
+        if (!$name || !preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]{0,254}\z/', $name)) {
+            throw new NotFoundHttpException('Document not found.');
+        }
+        $root = $this->root(false); $candidate = $root.'/'.$name;
+        $path = realpath($candidate);
+        if (!$path || is_link($candidate) || dirname($path) !== $root || !is_file($path)) {
+            throw new NotFoundHttpException('Document not found.');
+        }
+        return $path;
+    }
+
+    private function root(bool $create): string
+    {
+        if (!str_starts_with($this->directory, '/')) throw new \RuntimeException('Vehicle image storage must be an absolute private directory.');
+        // Check ancestors before creating anything, including symlinked locations.
+        $ancestor = $this->directory;
+        while (!file_exists($ancestor) && !is_link($ancestor)) $ancestor = dirname($ancestor);
+        $canonical = realpath($ancestor); $public = realpath($this->publicDirectory);
+        if (!$canonical || !$public || $canonical === $public || str_starts_with($canonical, $public.'/')) {
+            throw new \RuntimeException('Vehicle image storage must be outside the public directory.');
+        }
+        if (!is_dir($this->directory)) {
+            if (!$create) throw new NotFoundHttpException('Document not found.');
+            if (!mkdir($this->directory, 0700, true) && !is_dir($this->directory)) throw new \RuntimeException('Vehicle image storage is unavailable.');
+        }
+        $root = realpath($this->directory);
+        if (!$root || $root === $public || str_starts_with($root, $public.'/')) throw new \RuntimeException('Unsafe vehicle image storage directory.');
+        return $root;
+    }
+}

@@ -16,7 +16,7 @@ final class StoredPrivateFileRegistry
     {
         $db = $this->em->getConnection();
         if (!$db->isTransactionActive()) throw new \LogicException('Private-file registration requires the upload transaction.');
-        if (!in_array($origin, ['upload','generated_display','backfill_saved_document_scope','backfill_current_registration'], true) || !in_array($category, ['customer_documents', 'expense_attachments', 'bank_documents'], true)
+        if (!in_array($origin, ['upload','generated_display','backfill_saved_document_scope','backfill_current_registration'], true) || !in_array($category, ['customer_documents', 'expense_attachments', 'bank_documents', 'vehicle_images'], true)
             || $company->getId() === null || $agency->getId() === null || $actor < 1
             || (int)$db->fetchOne('SELECT company_id FROM bureau WHERE id=?', [$agency->getId()]) !== $company->getId()) {
             throw new ConflictHttpException('Private-file ownership requires reconciliation.');

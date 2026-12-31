@@ -19,20 +19,20 @@ final class PrivateImageDisplays
         catch(ImageRenditionException $e){$status=match($e->reason){'unsupported_format'=>415,'input_size_limit','pixel_limit'=>413,'decoder_unavailable','unsafe_work_storage','work_storage_unavailable'=>503,default=>422};throw new HttpException($status,'A private display image could not be prepared.',$e);}
     }
     public function discard(?array $artifact): void {if($artifact!==null)$this->renderer->discard($artifact['jobId']);}
-    public function recordUpload(Company $company,Bureau $agency,string $category,string $name,?array $artifact,int $actor,callable $storeDisplay,?array $expectedOriginal=null): void
+    public function recordUpload(Company $company,Bureau $agency,string $category,string $name,?array $artifact,int $actor,callable $storeDisplay,?array $expectedOriginal=null): StoredPrivateFile
     {
         $prepared=$artifact===null?null:['size'=>$artifact['originalSize'],'digest'=>$artifact['originalDigest'],'mime'=>$artifact['originalMime']];
         if($prepared!==null&&$expectedOriginal!==null)foreach($prepared as $key=>$value)if(($expectedOriginal[$key]??null)!==$value)throw new ConflictHttpException('Upload content changed during display preparation.');
         $expected=$expectedOriginal??$prepared;
         $original=$this->registry->record($company,$agency,$category,$name,$actor,$expected);
-        if($artifact===null){if($original->data()['mime']!=='application/pdf')throw new ConflictHttpException('Image display evidence is missing.');return;}
+        if($artifact===null){if($original->data()['mime']!=='application/pdf')throw new ConflictHttpException('Image display evidence is missing.');return $original;}
         $reuse=$artifact['originalMime']==='image/webp'&&$artifact['originalSize']===$artifact['size']&&hash_equals($artifact['originalDigest'],$artifact['digest']);
         if($reuse)$display=$original;
         else{
             $displayName=$storeDisplay(new UploadedFile($artifact['path'],'display.webp','image/webp',null,true));
             $display=$this->registry->record($company,$agency,$category,$displayName,$actor,['size'=>$artifact['size'],'digest'=>$artifact['digest'],'mime'=>'image/webp'],'generated_display');
         }
-        $this->em->persist(new PrivateImageDisplay($original,$display,$artifact));
+        $this->em->persist(new PrivateImageDisplay($original,$display,$artifact));return $original;
     }
     private function source(int $companyId,string $category,?string $name): ?StoredPrivateFile
     {
@@ -63,6 +63,14 @@ final class PrivateImageDisplays
     public function assertOriginalIntegrity(int $companyId,string $category,?string $name): void
     {
         $source=$this->source($companyId,$category,$name);if($source)$this->checkedFile($source->data());
+    }
+    public function originalResponse(int $companyId,string $category,string $name,string $originalName): BinaryFileResponse
+    {
+        $source=$this->source($companyId,$category,$name);if(!$source)throw new NotFoundHttpException('Document not found.');$data=$source->data();$path=$this->checkedFile($data);
+        $extension=['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp','image/heic'=>'heic','image/heif'=>'heif','application/pdf'=>'pdf'][$data['mime']]??null;if(!$extension)throw new NotFoundHttpException('Document not found.');
+        $safe=PrivateCustomerDocumentStorage::safeOriginalName($originalName);$name=(pathinfo($safe,PATHINFO_FILENAME)?:'document').'.'.$extension;$fallback=preg_replace('/[^A-Za-z0-9._-]/','_',$name)?:'document';
+        $response=new BinaryFileResponse($path);$response->headers->set('Content-Type',$data['mime']);$response->setContentDisposition(ResponseHeaderBag::DISPOSITION_ATTACHMENT,$name,$fallback);
+        $response->headers->set('Cache-Control','private, no-store, max-age=0');$response->headers->set('X-Content-Type-Options','nosniff');$response->headers->set('Vary','Authorization, X-Company-ID, X-Agency-ID');return $response;
     }
     public function response(int $companyId,string $category,?string $name): BinaryFileResponse
     {

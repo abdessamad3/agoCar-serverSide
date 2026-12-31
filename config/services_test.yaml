@@ -1,4 +1,5 @@
 parameters:
+    vehicle_image_storage: '%kernel.project_dir%/var/test-vehicle-images'
     bank_document_storage: '%kernel.project_dir%/var/test-bank-documents'
     customer_document_storage: '%kernel.project_dir%/var/test-customer-documents'
     expense_attachment_storage: '%kernel.project_dir%/var/test-expense-attachments'

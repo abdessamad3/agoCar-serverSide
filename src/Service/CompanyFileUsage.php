@@ -33,7 +33,7 @@ final class CompanyFileUsage
     public function platform(Utilisateur $u,int $id): array{return $this->measure($this->access->platform($u,$id));}
     private function stats(string $category): array
     {
-        $configured=$category==='registered_private_files'?array_reduce(['customer_documents','expense_attachments','bank_documents'],fn(bool $ok,string $kind):bool=>$this->meter->configured($kind)&&$ok,true):($this->legacy->supports($category)?$this->legacy->configured($category):$this->meter->configured($category));
+        $configured=$category==='registered_private_files'?array_reduce(['customer_documents','expense_attachments','bank_documents','vehicle_images'],fn(bool $ok,string $kind):bool=>$this->meter->configured($kind)&&$ok,true):($this->legacy->supports($category)?$this->legacy->configured($category):$this->meter->configured($category));
         return ['category'=>$category,'referenceCount'=>0,'archivedReferenceCount'=>0,'uniqueFiles'=>0,'usedBytes'=>0,'missingReferences'=>0,'unsafeReferences'=>0,'unreadableReferences'=>0,'scopeMismatchReferences'=>0,'sizeMismatchReferences'=>0,'emptyReferences'=>0,'configurationIssues'=>$configured?0:1];
     }
     private function listedNames(mixed $raw): array

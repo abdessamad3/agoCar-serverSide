@@ -43,6 +43,7 @@ final class PermissionCatalog
         'pricing.manage' => ['owner', 'manager'],
         'rental.create' => ['owner', 'manager', 'employee'],
         'rental.update' => ['owner', 'manager', 'employee'],
+        'vehicle.image_upload' => [],
         'vehicle.view' => ['owner', 'manager', 'accountant', 'employee', 'mechanic'],
         'rental.view' => ['owner', 'manager', 'accountant', 'employee'],
         'customer.document_view' => ['owner', 'manager', 'employee'],

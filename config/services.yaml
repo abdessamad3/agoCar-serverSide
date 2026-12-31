@@ -4,6 +4,8 @@
 # Put parameters here that don't need to change on each machine where the app is deployed
 # https://symfony.com/doc/current/best_practices.html#use-parameters-for-application-configuration
 parameters:
+    vehicle_image_storage_default: '%kernel.project_dir%/var/private/vehicle-images'
+    vehicle_image_storage: '%env(default:vehicle_image_storage_default:VEHICLE_IMAGE_STORAGE)%'
     image_work_storage_default: '%kernel.project_dir%/var/private/image-work'
     image_work_storage: '%env(default:image_work_storage_default:IMAGE_WORK_STORAGE)%'
     upload_transport_ceiling_default: 67108864
@@ -68,6 +70,11 @@ services:
             $directory: '%expense_attachment_storage%'
             $publicDirectory: '%kernel.project_dir%/public'
 
+    App\Service\PrivateVehicleImageStorage:
+        arguments:
+            $directory: '%vehicle_image_storage%'
+            $publicDirectory: '%kernel.project_dir%/public'
+
     App\Service\PrivateBankDocumentStorage:
         arguments:
             $directory: '%bank_document_storage%'
@@ -85,6 +92,7 @@ services:
                 customer_documents: '%customer_document_storage%'
                 expense_attachments: '%expense_attachment_storage%'
                 bank_documents: '%bank_document_storage%'
+                vehicle_images: '%vehicle_image_storage%'
             $publicDirectory: '%kernel.project_dir%/public'
 
     App\Service\PrivateStoredFileMeter:
@@ -93,6 +101,7 @@ services:
                 customer_documents: '%customer_document_storage%'
                 expense_attachments: '%expense_attachment_storage%'
                 bank_documents: '%bank_document_storage%'
+                vehicle_images: '%vehicle_image_storage%'
             $publicDirectory: '%kernel.project_dir%/public'
 
     App\Service\PrivateBackupSnapshotStore:
@@ -102,6 +111,7 @@ services:
                 customer_documents: '%customer_document_storage%'
                 expense_attachments: '%expense_attachment_storage%'
                 bank_documents: '%bank_document_storage%'
+                vehicle_images: '%vehicle_image_storage%'
             $publicDirectory: '%kernel.project_dir%/public'
 
     App\Service\PrivateBackupSnapshotVerifier:
