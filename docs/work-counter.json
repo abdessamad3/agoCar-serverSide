@@ -1038,6 +1038,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.37",
+      "title": "إضافة وتعديل الكليان داخل الوكالة والاسم فقط إجباري افتراضياً",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T05:46:42+00:00",
+      "commit": "949c51bc5afd745197a1d31f9e0ba90e16274ca2",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/customer-form-final-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/customer-form-final-ui.exit",
+          "tests": 52,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
