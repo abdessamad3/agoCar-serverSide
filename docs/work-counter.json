@@ -849,6 +849,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.28",
+      "title": "تجديد جلسة واحد آمن مع إلغاء الطلبات وتبديل الحسابات والصلاحيات",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T00:34:45+00:00",
+      "commit": "3a90a0091b705965fdae0307b4d78902bf9a4811",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/auth-refresh-lifecycle.xml",
+          "exitFile": "/workspace/phase-2-logs/auth-refresh-lifecycle.exit",
+          "tests": 38,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
