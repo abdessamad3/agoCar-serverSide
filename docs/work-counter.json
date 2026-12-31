@@ -831,6 +831,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.27",
+      "title": "سياق شركة ووكالة موثوق من الخادم مع عزل الصلاحيات والطلبات",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T00:25:33+00:00",
+      "commit": "4e763526f69e3c03f4de05ed6fdef1bbaa7ce572",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/workspace-context-frontend.xml",
+          "exitFile": "/workspace/phase-2-logs/workspace-context-frontend.exit",
+          "tests": 7,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
