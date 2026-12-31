@@ -1056,6 +1056,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.38",
+      "title": "استثناء السيارات المباعة والمؤرشفة من اللائحة العادية مع حفظ التاريخ",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T05:50:09+00:00",
+      "commit": "298e7f8bad161ccc260f854fc0e241e58a0a7af9",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/ordinary-fleet-retired.xml",
+          "exitFile": "/workspace/phase-2-logs/ordinary-fleet-retired.exit",
+          "tests": 41,
+          "assertions": 239,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
