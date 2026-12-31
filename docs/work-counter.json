@@ -1245,6 +1245,42 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.45",
+      "title": "مراجعة العرض المقبول وحفظ تاريخ الأثمنة والتغييرات",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T10:30:38+00:00",
+      "commit": "c97eddd809d49df01704d6a8196bc19455a9e0f0",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/rental-revision-core-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-revision-core-ui.exit",
+          "tests": 66,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/rental-agreement-history-final-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-agreement-history-final-ui.exit",
+          "tests": 27,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/rental-agreement-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-agreement-contract.exit",
+          "tests": 36,
+          "assertions": 213,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
