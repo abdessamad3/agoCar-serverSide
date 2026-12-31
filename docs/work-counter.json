@@ -1173,6 +1173,42 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.43",
+      "title": "تسجيل مكالمات الزبون وتأكيد الحجز بالعرض الموافق عليه",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T10:17:16+00:00",
+      "commit": "a969df0492b8e1035c28dc52e154dc9d13644142",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/rental-calls-confirm-final-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-calls-confirm-final-ui.exit",
+          "tests": 73,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/rental-call-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-call-contract.exit",
+          "tests": 41,
+          "assertions": 85,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/rental-confirm-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-confirm-contract.exit",
+          "tests": 48,
+          "assertions": 258,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
