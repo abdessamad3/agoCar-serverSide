@@ -24,6 +24,6 @@ new-company customer/car/request -> accepted price -> call approval -> history -
 confirmation -> identical retry case proves saved500.00, version4, one call/confirmation,
 no financial rows, car remains brouillon. Evidence external phase-2-logs:
 rental-calls-confirm-final-ui.xml/log/exit, rental-call-contract.xml/log/exit,
-rental-confirm-contract.xml/log/exit. Production frontend build status recorded in
-current-checkpoint once completed. No full backend regression, production migration,
+rental-confirm-contract.xml/log/exit. Production frontend build3.43 passed: rental-calls-confirm-production-build.log/.exit0,
+existing legacy CSS budget/CommonJS warnings remain. No full backend regression, production migration,
 API restart/deploy or preview server. Continue3.44 pending request edit/revisions UI.

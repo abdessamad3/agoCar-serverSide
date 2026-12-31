@@ -23,8 +23,8 @@
   Independent permissions, no telephony/payment/pickup/auto competitor cancellation.
 -73 clean targeted Chrome cases;89 distinct focused API cases343 assertions, including
   actual new company/customer/car/request/price/call/history/confirmation/retry flow.
-  Production UI build3.43 running in session30660; inspect log/exit before claiming
-  result or modifying source mid-build. Last completed production UI build3.41 passed.
+  Production UI build3.43 passed (rental-calls-confirm-production-build.log/.exit0),
+  old legacy vehicle CSS budget and CommonJS warnings remain. No preview opened.
 -3.42 quote review/accept41 Chrome+49 API173 assertions;3.41 pending intake46 Chrome+
   41 API169;3.40 vehicle forms/sold48 Chrome;3.39 native profiles/sold129 API533.
 - Next active3.44: pending request editing then accepted agreement revisions/history.
