@@ -55,6 +55,16 @@ final class WorkspaceReservationDraftTest extends ApiTestCase
         $this->assertSame($before, $this->db()->fetchAssociative('SELECT voiture_status, reservation_status FROM voiture WHERE id = ?', [$s['car']->getId()]));
         $this->assertSame($s['agency']->getId(), (int) $this->db()->fetchOne("SELECT bureau_id FROM activity_log WHERE entity_type = 'Reservation'"));
     }
+    public function testNewCompanyCanCreateCustomerVehicleThenOnlyAPendingRequest(): void
+    {
+        $company=$this->company('Fresh intake');$agency=$this->agency($company,'First agency');$user=$this->makeUser('fresh-intake@test.local',['ROLE_USER'],null);$member=$this->member($company,$user);$this->assign($member,$agency,['manager']);$this->authenticate($this->token($user));$this->httpClient->setServerParameter('HTTP_X_COMPANY_ID',(string)$company->getId());$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$agency->getId());
+        $this->write('POST','/api/client',['nom'=>'Fresh customer']);$this->assertResponseStatusCodeSame(201);$clientId=$this->body()['id'];
+        $this->write('POST','/api/workspaces/vehicles',['marque'=>'Dacia','modele'=>'Sandero','annee'=>2024,'kilometrageActuel'=>15000,'typeCarburant'=>'essence','prixJour'=>'250.00']);$this->assertResponseStatusCodeSame(201);$vehicleId=$this->body()['id'];$this->assertSame($agency->getId(),$this->body()['agencyId']);
+        $this->write('POST','/api/reservation',['clientId'=>$clientId,'voitureId'=>$vehicleId,'dateDebut'=>'2030-01-02T10:00','dateFin'=>'2030-01-04T10:00']);$this->assertResponseStatusCodeSame(201);$created=$this->body();$this->assertSame('pending',$created['reservationStatus']);$this->assertSame('review_required',$created['pricingStatus']);$this->assertSame(1,$created['draftVersion']);
+        $row=$this->db()->fetchAssociative('SELECT bureau_id,prix_par_jour,total,montant_paye,reservation_status FROM reservation WHERE id=?',[$created['id']]);$this->assertSame($agency->getId(),(int)$row['bureau_id']);$this->assertSame('250.00',$row['prix_par_jour']);$this->assertSame('0.00',$row['total']);$this->assertSame('0.00',$row['montant_paye']);$this->assertSame('pending',$row['reservation_status']);$this->assertSame('brouillon',$this->db()->fetchOne('SELECT voiture_status FROM voiture WHERE id=?',[$vehicleId]));
+        foreach(['paiement','financial_account_entry','rental_price_acceptance','rental_confirmation'] as $table)$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM '.$table));
+        $this->httpClient->request('GET','/api/reservation/'.$created['id']);$this->assertResponseIsSuccessful();$this->assertSame($agency->getId(),$this->body()['bureau']);$this->assertFalse($this->body()['amountsVisible']);$this->assertArrayNotHasKey('total',$this->body());
+    }
 
     public function testPendingRequestsCanOverlapWithoutCancellingEachOtherOrCreatingDebt(): void
     {
