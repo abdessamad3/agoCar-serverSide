@@ -1146,6 +1146,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.42",
+      "title": "مراجعة الثمن وقبول العرض المحفوظ فواجهة الحجز",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T10:07:52+00:00",
+      "commit": "6664b549e24f87c521350537acd3fa5c45021d41",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/price-review-final-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/price-review-final-ui.exit",
+          "tests": 41,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/connected-price-review.xml",
+          "exitFile": "/workspace/phase-2-logs/connected-price-review.exit",
+          "tests": 49,
+          "assertions": 173,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
