@@ -894,6 +894,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.30",
+      "title": "لوائح الزبناء والديون حسب الوكالات المسموحة بلا تسريب المبالغ والصلاحيات",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T04:26:32+00:00",
+      "commit": "88cf917d643327d577e53701f452b8397c15a360",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/aggregate-customer-final.xml",
+          "exitFile": "/workspace/phase-2-logs/aggregate-customer-final.exit",
+          "tests": 61,
+          "assertions": 270,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
