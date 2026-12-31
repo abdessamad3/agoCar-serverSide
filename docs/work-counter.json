@@ -768,6 +768,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.24",
+      "title": "عرض وتحميل وثائق الزبناء بتسجيل الدخول وتنظيف النسخ المؤقتة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T00:02:20+00:00",
+      "commit": "d11e2f621f4c9e0d476ac3daedf79f6eff259329",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/private-documents-frontend.xml",
+          "exitFile": "/workspace/phase-2-logs/private-documents-frontend.exit",
+          "tests": 12,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
