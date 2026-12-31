@@ -984,6 +984,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.34",
+      "title": "تفاصيل السيارة والصور الخاصة مع رفع بصلاحية محددة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T05:24:15+00:00",
+      "commit": "6177adc30b04071a1fdbb6cfab6e8c1dfb8fbcfe",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/vehicle-gallery-final-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/vehicle-gallery-final-ui.exit",
+          "tests": 31,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
