@@ -1344,6 +1344,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.48",
+      "title": "كشف حركات الحساب وفلتر الأيام والتصدير المحمي PDF وExcel",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T21:02:54+00:00",
+      "commit": "100b98a140d77150b11a65cb4ed5e795444576fd",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/account-statement-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/account-statement-ui.exit",
+          "tests": 60,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/account-statement-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/account-statement-contract.exit",
+          "tests": 7,
+          "assertions": 70,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
