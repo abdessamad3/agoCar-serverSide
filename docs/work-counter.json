@@ -1317,6 +1317,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.47",
+      "title": "واجهة الصناديق والبنوك وفتح الحساب برصيد البداية الفعلي",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T17:40:46+00:00",
+      "commit": "a4ef242d6760aab51ed6f63ad9353723845cd53a",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/financial-accounts-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/financial-accounts-ui.exit",
+          "tests": 40,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/financial-accounts-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/financial-accounts-ui-contract.exit",
+          "tests": 37,
+          "assertions": 143,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
