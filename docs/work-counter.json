@@ -957,6 +957,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.33",
+      "title": "ربط الدخول واختيار الشركة والوكالة بلوائح حسب الصلاحيات",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T05:18:18+00:00",
+      "commit": "293f7ac0e801031ead20030648ec5c5daf665fe9",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/live-workspace-final-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/live-workspace-final-ui.exit",
+          "tests": 75,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/workspace-shell-private-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/workspace-shell-private-ui.exit",
+          "tests": 14,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
