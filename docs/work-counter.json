@@ -1371,6 +1371,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.49",
+      "title": "أرشفة الحساب وإعادة تنشيطه بصلاحية وتاريخ محفوظ",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T21:07:57+00:00",
+      "commit": "599ac3fb1a661c72b0448897aa34fbdde8e2925d",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/account-state-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/account-state-ui.exit",
+          "tests": 59,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/account-state-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/account-state-ui-contract.exit",
+          "tests": 27,
+          "assertions": 132,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
