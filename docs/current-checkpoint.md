@@ -22,9 +22,9 @@
   record/read permissions, fresh version and frozen identical manual-retry command.
   No account balance authority/retention, automatic collection or bank connection.
 -51 distinct clean focused Chrome cases (50 core+35 final,34 overlap),34 narrowly
-  selected native payment API cases345 assertions. Production UI build3.46 running
-  session73894: inspect rental-payments-production-build.log/.exit before claiming
-  success or modifying production frontend source mid-build. Last completed3.43 passed.
+  selected native payment API cases345 assertions. Production UI build3.46 passed:
+  rental-payments-production-build.log/.exit0, existing legacy vehicle CSS budget and
+  CommonJS warnings remain. No preview opened.
 -3.45 revision/history80 Chrome+36 API213;3.44 pending edit85 Chrome+41 API169;
   3.43 calls/explicit confirmation73 Chrome+89 API343 and production build passed.
 - Next active3.47 financial account directory/opening UI in selected agency. No bank

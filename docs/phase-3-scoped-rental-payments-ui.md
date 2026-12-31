@@ -26,7 +26,7 @@ actual parent receipt -> fresh rental version with no account balance grant. Bro
 assertions0 means uncounted.34 narrowly selected native payment API cases345 assertions
 passed: rental-payments-native-ui-contract.xml/log/exit (whole large financial test
 class deliberately not rerun). No production PHP/schema changes or full regression.
-Production frontend build3.46 is running; current-checkpoint tracks its result once
-complete. Last completed production UI build3.43 passed. No deploy/API restart/preview.
+Production frontend build3.46 passed: rental-payments-production-build.log/.exit0;
+existing legacy CSS budget/CommonJS warnings remain. No deploy/API restart/preview.
 Next3.47 financial account directory/opening UI; remaining credit/refund/correction/
 receipt-print workflows follow, alongside broader V3 scope.
