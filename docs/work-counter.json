@@ -867,6 +867,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.29",
+      "title": "لوائح الأسطول والحجوزات بجميع الوكالات المسموحة مع فصل صلاحيات كل سطر",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T04:12:50+00:00",
+      "commit": "1993603ae10ce84416eb86ba7ccc97c95b2d4e55",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/aggregate-operational-reads.xml",
+          "exitFile": "/workspace/phase-2-logs/aggregate-operational-reads.exit",
+          "tests": 11,
+          "assertions": 78,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/aggregate-operational-affected.xml",
+          "exitFile": "/workspace/phase-2-logs/aggregate-operational-affected.exit",
+          "tests": 106,
+          "assertions": 486,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
