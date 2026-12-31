@@ -1002,6 +1002,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.35",
+      "title": "تفاصيل الكليان وصلاحيات مستقلة للوثائق والأرشفة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T05:31:17+00:00",
+      "commit": "45e6ad6decd5363049d294d7663b56ddb9a456d2",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/customer-detail-final-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/customer-detail-final-ui.exit",
+          "tests": 46,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
