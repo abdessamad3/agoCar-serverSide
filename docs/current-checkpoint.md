@@ -13,26 +13,28 @@
   Weekly totals use Africa/Casablanca ISO weeks. Cannot observe subscription credit
   balance: only close/reset cycles when the user reports it. No pause threshold.
 - Backend /workspace/agoCar-serverSide, branch codex/phase-2-company-access.
-- Current verified increment3.28; backup/backend-3.28 (verify remote SHA).
+- Current verified increment3.29; backup/backend-3.29 (verify remote SHA).
+- Fleet/rental core reads support company-wide permitted agencies without X-Agency-ID;
+  row serialization/search/filter permissions remain per agency, never unioned.
+  Explicit agency headers still narrow access. Per-agency availability policies apply.
+- Verification:11 new /78 assertions plus106 affected /486 =117 distinct cases/564
+  assertions, zero errors/failures/skips; container lint/test schema passed.
 - Frontend6726189262043494e72da7c1ed48d3c09330b5e0 backup/frontend-3.28:
-  shared refresh survives view cancellation, validates authentication generations,
-  rejects stale credentials and separates business403 from refresh failures.
-- Verification:38 affected Chrome cases /exit0, no errors/failures/skips. Initial33
-  passed but overlaps; do not add them. Last production UI build3.24 passed.
-- WorkspaceContextService3.27 remains an INTERNAL foundation: not yet attached to
-  startup/header/global scope interception or permission-route UX. Legacy screens
-  and CompanyService remain unchanged until coordinated integration.
-- Backend last functional3.26 (private fleet gallery),79 clean tests/650 assertions;
-  migrationVersion20261231000708 only inagocar_test, schema/container lint passed.
-- Use CI=true for frontend tests/builds (persistent cache previously filled cloud disk).
-  Removed generated Angular cache alone; no DB/media/backups/browser profile removed.
+  shared refresh/session lifecycle38 affected Chrome cases pass; workspace client7.
+- WorkspaceContextService3.27 remains internal; live startup/header/global scope
+  interception/permission UI still pending. Legacy frontend screens are unchanged.
+- Customer/debtor aggregate reads are the next backend prerequisite for that UI.
+- Last production UI build3.24 passed; later code compiled in focused browser bundles.
+- Use CI=true for frontend tests/builds to avoid persistent Angular cache growth.
+  Removed generated cache alone; no DB/media/backups/browser profile removed.
 - No production migration, API restart/deploy, full regression or pause threshold.
 - Last successful full: 2.45 / 7e09aad, 1628 tests / 10480 assertions. Full run
   after 2.71 was explicitly terminated (exit 137, last displayed 61/2035,
   no complete JUnit). Not an OOM or a completed regression.
-- Fifty-seven later increments after the old 2.71 boundary, 77 since 2.51:
+- Fifty-eight later increments after the old 2.71 boundary, 78 since 2.51:
   historical tracking only; no pause, counter reset or full-test restart.
-- Next: wire frontend workspace transport/bootstrap/switcher and permission UX
+- Next: company-scoped customer/debtor reads, then frontend workspace
+  transport/bootstrap/switcher and permission UX
   with previous-company view/private-Blob invalidation; continue private gallery selection/archival and inspection media;
   complete media migration and plan/quota coverage/enforcement, plus
   backup execution/success catalog integration. Periodic
@@ -40,7 +42,7 @@
   upload inheritance and HEIC/display renditions remain with broader V3/frontend
   work. Month/snooze controls in V3 concern compliance reminders; no silent storage
   suppression was added. No market-readiness claim.
-- Detail: [3.28](phase-3-shared-refresh-lifecycle.md), [3.27](phase-3-verified-workspace-context.md), [3.26](phase-3-private-fleet-images.md), [3.25](phase-3-jwt-api-boundary.md), [3.24](phase-3-authenticated-customer-media-ui.md), [3.23](phase-3-financial-document-images.md), [3.22](phase-3-customer-original-display-images.md), [3.21](phase-3-registered-native-file-usage.md), [3.20](phase-3-private-raster-renditions.md), [3.19](phase-3-reviewed-private-file-backfill.md), [3.18](phase-3-private-registry-backfill-preview.md), [3.17](phase-3-private-registry-integrity-audit.md), [3.16](phase-3-company-recorded-file-usage.md), [3.15](phase-3-private-file-registry.md), [3.14](phase-3-legacy-inspection-file-usage.md), [3.13](phase-3-legacy-credit-file-usage.md), [3.12](phase-3-legacy-maintenance-file-usage.md), [3.11](phase-3-legacy-expense-compliance-file-usage.md), [3.10](phase-3-legacy-vehicle-file-usage.md), [3.09](phase-3-backup-retention-preview.md), [3.08](phase-3-backup-integrity-verification.md), [3.07](phase-3-private-backup-snapshots.md), [3.06](phase-3-platform-backup-settings.md), [3.05](phase-3-company-file-usage.md), [3.04](phase-3-platform-storage-alerts.md), [3.03](phase-3-backend-storage-capacity.md), [3.02](phase-3-configurable-upload-limits.md), [3.01](phase-3-private-bank-documents.md), [3.00](phase-3-bank-installment-payments.md), [2.99](phase-2-bank-zero-restatement.md), [2.98](phase-2-bank-confirmed-closure.md), [2.97](phase-2-bank-payment-history.md), [2.96](phase-2-bank-early-payment-execution.md), [2.95](phase-2-bank-early-payment-preview.md), [2.94](phase-2-bank-funding-basis.md), [2.93](phase-2-bank-financing-list.md), [2.92](phase-2-bank-schedule-versioning.md), [2.91](phase-2-bank-financing-registration.md), [2.90](phase-2-json-snapshot-idempotency.md), [2.89](phase-2-bank-installment-schedule-preview.md), [2.88](phase-2-payment-correction-history-export.md), [2.87](phase-2-excess-receipt-void.md), [2.86](phase-2-excess-principal-correction.md), [2.85](phase-2-excess-payment-correction-history.md), [2.84](phase-2-excess-payment-correction-execution.md), [2.83](phase-2-excess-payment-correction-preview.md), [2.82](phase-2-credit-fee-execution-detail.md), [2.81](phase-2-mixed-credit-fee-execution.md), [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
+- Detail: [3.29](phase-3-aggregate-operational-reads.md), [3.28](phase-3-shared-refresh-lifecycle.md), [3.27](phase-3-verified-workspace-context.md), [3.26](phase-3-private-fleet-images.md), [3.25](phase-3-jwt-api-boundary.md), [3.24](phase-3-authenticated-customer-media-ui.md), [3.23](phase-3-financial-document-images.md), [3.22](phase-3-customer-original-display-images.md), [3.21](phase-3-registered-native-file-usage.md), [3.20](phase-3-private-raster-renditions.md), [3.19](phase-3-reviewed-private-file-backfill.md), [3.18](phase-3-private-registry-backfill-preview.md), [3.17](phase-3-private-registry-integrity-audit.md), [3.16](phase-3-company-recorded-file-usage.md), [3.15](phase-3-private-file-registry.md), [3.14](phase-3-legacy-inspection-file-usage.md), [3.13](phase-3-legacy-credit-file-usage.md), [3.12](phase-3-legacy-maintenance-file-usage.md), [3.11](phase-3-legacy-expense-compliance-file-usage.md), [3.10](phase-3-legacy-vehicle-file-usage.md), [3.09](phase-3-backup-retention-preview.md), [3.08](phase-3-backup-integrity-verification.md), [3.07](phase-3-private-backup-snapshots.md), [3.06](phase-3-platform-backup-settings.md), [3.05](phase-3-company-file-usage.md), [3.04](phase-3-platform-storage-alerts.md), [3.03](phase-3-backend-storage-capacity.md), [3.02](phase-3-configurable-upload-limits.md), [3.01](phase-3-private-bank-documents.md), [3.00](phase-3-bank-installment-payments.md), [2.99](phase-2-bank-zero-restatement.md), [2.98](phase-2-bank-confirmed-closure.md), [2.97](phase-2-bank-payment-history.md), [2.96](phase-2-bank-early-payment-execution.md), [2.95](phase-2-bank-early-payment-preview.md), [2.94](phase-2-bank-funding-basis.md), [2.93](phase-2-bank-financing-list.md), [2.92](phase-2-bank-schedule-versioning.md), [2.91](phase-2-bank-financing-registration.md), [2.90](phase-2-json-snapshot-idempotency.md), [2.89](phase-2-bank-installment-schedule-preview.md), [2.88](phase-2-payment-correction-history-export.md), [2.87](phase-2-excess-receipt-void.md), [2.86](phase-2-excess-principal-correction.md), [2.85](phase-2-excess-payment-correction-history.md), [2.84](phase-2-excess-payment-correction-execution.md), [2.83](phase-2-excess-payment-correction-preview.md), [2.82](phase-2-credit-fee-execution-detail.md), [2.81](phase-2-mixed-credit-fee-execution.md), [2.80](phase-2-partial-credit-fee-execution.md), [2.79](phase-2-pure-credit-fee-execution.md),
   [2.78](phase-2-credit-fee-review-history.md),
   [verification policy](verification-policy.md).
 - Larger scope: /workspace/phase-2-status.md and /workspace/v3-remaining-work.md.

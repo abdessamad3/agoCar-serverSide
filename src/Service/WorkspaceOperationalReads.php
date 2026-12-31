@@ -8,7 +8,6 @@ use App\Entity\Reservation;
 use App\Entity\Utilisateur;
 use App\Entity\Voiture;
 use App\Security\Workspace\WorkspaceAccess;
-use App\Security\Workspace\WorkspaceRequestContext;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\QueryBuilder;
 use Symfony\Component\HttpFoundation\Request;
@@ -16,23 +15,16 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
-/** Read-only, explicit agency scope. No lifecycle synchronization or implicit global pricing. */
+/** Read-only company/agency scopes with separate per-agency authority. No lifecycle synchronization or implicit global pricing. */
 final class WorkspaceOperationalReads
 {
-    public function __construct(private EntityManagerInterface $em, private WorkspaceRequestContext $context, private WorkspaceRentalPolicies $policies, private WorkspaceVehicleAvailability $availability) {}
-
-    private function access(Utilisateur $user, Request $request, string $permission): WorkspaceAccess
-    {
-        $access = $this->context->selectedAgency($user, $request);
-        if (!$access->allows($permission)) throw new AccessDeniedHttpException('Operation viewing permission is required.');
-        return $access;
-    }
+    public function __construct(private EntityManagerInterface $em, private WorkspaceReadScopes $scopes, private WorkspaceRentalPolicies $policies, private WorkspaceVehicleAvailability $availability) {}
 
     public function vehicles(Utilisateur $user, Request $request): array
     {
-        $access = $this->access($user, $request, 'vehicle.view');
+        $accesses = $this->scopes->allowed($user, $request, 'vehicle.view');
         $qb = $this->em->getRepository(Voiture::class)->createQueryBuilder('v')
-            ->where('v.bureau = :agency')->setParameter('agency', $access->bureau);
+            ->where('IDENTITY(v.bureau) IN (:agencies)')->setParameter('agencies', array_keys($accesses));
         $search = trim($request->query->getString('search'));
         if ($search !== '') $qb->andWhere('(v.marque LIKE :search OR v.modele LIKE :search OR v.immatriculation LIKE :search)')->setParameter('search', '%'.$search.'%');
         foreach (['voitureStatus' => 'voitureStatus', 'typeCarburant' => 'typeCarburant'] as $key => $field) {
@@ -45,7 +37,9 @@ final class WorkspaceOperationalReads
         $booked = [];
         if ($period) {
             [$start, $end] = $period;
-            $booked = $this->availability->blocked($access, $start, $end, $this->policies->availabilityValues($access));
+            $blocked = [];
+            foreach ($accesses as $access) $blocked = array_merge($blocked, $this->availability->blocked($access, $start, $end, $this->policies->availabilityValues($access)));
+            $booked = array_values(array_unique($blocked));
             if ($availability !== 'all') {
                 if ($booked) $qb->andWhere($availability === 'reservee' ? 'v.id IN (:busy)' : 'v.id NOT IN (:busy)')->setParameter('busy', $booked);
                 elseif ($availability === 'reservee') $qb->andWhere('1 = 0');
@@ -61,8 +55,8 @@ final class WorkspaceOperationalReads
 
     public function vehicle(Utilisateur $user, Request $request, int $id): array
     {
-        $access = $this->access($user, $request, 'vehicle.view');
-        $vehicle = $this->em->getRepository(Voiture::class)->findOneBy(['id' => $id, 'bureau' => $access->bureau]);
+        $accesses = $this->scopes->allowed($user, $request, 'vehicle.view');
+        $vehicle = $this->em->getRepository(Voiture::class)->findOneBy(['id' => $id, 'bureau' => array_keys($accesses)]);
         if (!$vehicle) throw new NotFoundHttpException('Voiture introuvable');
         return $this->vehicleData($vehicle);
     }
@@ -77,49 +71,60 @@ final class WorkspaceOperationalReads
             'voitureStatus' => $v->getVoitureStatus(), 'image' => $v->getImagePath(), 'availabilityForPeriod' => $availability];
     }
 
-    private function rentalQuery(WorkspaceAccess $access): QueryBuilder
+    private function rentalQuery(array $accesses): QueryBuilder
     {
         // Inconsistent cross-agency customer/bureau links must never expose identity
         // through a vehicle-scoped reservation, including counts and search results.
         return $this->em->getRepository(Reservation::class)->createQueryBuilder('r')->select('r', 'v', 'c')
             ->innerJoin('r.voiture', 'v')->leftJoin('r.client', 'c')->leftJoin('r.priceAcceptance', 'acceptedPrice')->addSelect('acceptedPrice')->leftJoin('r.workspaceConfirmation', 'confirmation')->addSelect('confirmation')->leftJoin('r.workspaceCancellation', 'cancellation')->addSelect('cancellation')->leftJoin('cancellation.feeDecision', 'feeDecision')->addSelect('feeDecision')->leftJoin('cancellation.refund', 'refund')->addSelect('refund')
-            ->where('v.bureau = :agency')->andWhere('(r.bureau IS NULL OR r.bureau = :agency)')
-            ->andWhere('(r.client IS NULL OR (c.bureau = :agency AND c.deletedAt IS NULL))')
-            ->setParameter('agency', $access->bureau);
+            ->where('IDENTITY(v.bureau) IN (:agencies)')->andWhere('(r.bureau IS NULL OR IDENTITY(r.bureau) = IDENTITY(v.bureau))')
+            ->andWhere('(r.client IS NULL OR (IDENTITY(c.bureau) = IDENTITY(v.bureau) AND c.deletedAt IS NULL))')
+            ->setParameter('agencies', array_keys($accesses));
     }
 
     public function rentals(Utilisateur $user, Request $request): array
     {
-        $access = $this->access($user, $request, 'rental.view'); $qb = $this->rentalQuery($access);
+        $accesses = $this->scopes->allowed($user, $request, 'rental.view');
+        $filters = [];
         foreach (['clientId' => 'c.id', 'voitureId' => 'v.id'] as $key => $field) {
-            if ($request->query->has($key)) {
-                if ($key === 'voitureId' && !$access->allows('vehicle.view')) throw new AccessDeniedHttpException('Vehicle viewing permission is required.');
-                if ($key === 'clientId' && !$access->allows('customer.view')) throw new AccessDeniedHttpException('Customer viewing permission is required.');
-                $id = $request->query->getInt($key);
-                if ($id <= 0) throw new BadRequestHttpException('Invalid record filter.');
-                $qb->andWhere($field.' = :'.$key)->setParameter($key, $id);
-            }
+            if (!$request->query->has($key)) continue;
+            $required = $key === 'voitureId' ? 'vehicle.view' : 'customer.view';
+            $accesses = array_filter($accesses, fn(WorkspaceAccess $access) => $access->allows($required));
+            if (!$accesses) throw new AccessDeniedHttpException('Record filter viewing permission is required.');
+            $id = $request->query->getInt($key);if ($id <= 0) throw new BadRequestHttpException('Invalid record filter.');
+            $filters[$key] = [$field, $id];
         }
+        $qb = $this->rentalQuery($accesses);
+        foreach ($filters as $key => [$field, $id]) $qb->andWhere($field.' = :'.$key)->setParameter($key, $id);
         $status = $request->query->getString('status');
         if ($status !== '') $qb->andWhere('r.reservationStatus = :status')->setParameter('status', $status);
         $search = trim($request->query->getString('search'));
         if ($search !== '') {
-            $fields = $access->allows('vehicle.view') ? ['v.immatriculation LIKE :search', 'v.marque LIKE :search', 'v.modele LIKE :search'] : [];
-            if ($access->allows('customer.view')) $fields = array_merge($fields, ['c.nom LIKE :search', 'c.prenom LIKE :search', 'c.telephone LIKE :search']);
+            $fields = [];
+            $vehicleScopes = array_keys(array_filter($accesses, fn(WorkspaceAccess $a) => $a->allows('vehicle.view')));
+            $customerScopes = array_keys(array_filter($accesses, fn(WorkspaceAccess $a) => $a->allows('customer.view')));
+            if ($vehicleScopes) {
+                $fields[] = '(IDENTITY(v.bureau) IN (:vehicleSearchScopes) AND (v.immatriculation LIKE :search OR v.marque LIKE :search OR v.modele LIKE :search))';
+                $qb->setParameter('vehicleSearchScopes', $vehicleScopes);
+            }
+            if ($customerScopes) {
+                $fields[] = '(IDENTITY(v.bureau) IN (:customerSearchScopes) AND (c.nom LIKE :search OR c.prenom LIKE :search OR c.telephone LIKE :search))';
+                $qb->setParameter('customerSearchScopes', $customerScopes);
+            }
             if ($fields) $qb->andWhere('('.implode(' OR ', $fields).')')->setParameter('search', '%'.$search.'%');
             else $qb->andWhere('1 = 0');
         }
         if ($period = $this->period($request)) $qb->andWhere('r.dateDebut < :end AND r.dateFin > :start')->setParameter('start', $period[0])->setParameter('end', $period[1]);
         $qb->orderBy('r.dateDebut', 'DESC')->addOrderBy('r.id', 'DESC');
-        return $this->page($qb, 'r', $request, fn(Reservation $r) => $this->rentalData($r, $access));
+        return $this->page($qb, 'r', $request, fn(Reservation $r) => $this->rentalData($r, $accesses[$r->getVoiture()->getBureau()->getId()]));
     }
 
     public function rental(Utilisateur $user, Request $request, int $id): array
     {
-        $access = $this->access($user, $request, 'rental.view');
-        $rental = $this->rentalQuery($access)->andWhere('r.id = :id')->setParameter('id', $id)->getQuery()->getOneOrNullResult();
+        $accesses = $this->scopes->allowed($user, $request, 'rental.view');
+        $rental = $this->rentalQuery($accesses)->andWhere('r.id = :id')->setParameter('id', $id)->getQuery()->getOneOrNullResult();
         if (!$rental) throw new NotFoundHttpException('Réservation introuvable');
-        return $this->rentalData($rental, $access, true);
+        return $this->rentalData($rental, $accesses[$rental->getVoiture()->getBureau()->getId()], true);
     }
 
     private function rentalData(Reservation $r, WorkspaceAccess $access, bool $detail = false): array
@@ -129,7 +134,7 @@ final class WorkspaceOperationalReads
             || ($access->allows('customer.view') && $access->allows('vehicle.view') && ($access->allows('rental.create') || $access->allows('rental.update'))));
         $accepted = $r->getPriceAcceptance(); $confirmation = $r->getWorkspaceConfirmation(); $cancellation = $r->getWorkspaceCancellation();
         $canAccepted = $accepted?->getReservationId() === $r->getId() && $accepted?->matchesScope($access->membership->getCompany()->getId(), $access->bureau->getId()) && $canQuote && $canCustomer && $access->allows('vehicle.view') && $access->allows('pricing.view') && $access->allows('policy.view');
-        return ['id' => $r->getId(), 'draftVersion' => $r->getWorkspaceDraftVersion(),
+        return ['id' => $r->getId(), 'bureau' => $access->bureau->getId(), 'draftVersion' => $r->getWorkspaceDraftVersion(),
             'pricingStatus' => $cancellation ? 'cancelled' : ($confirmation ? 'confirmed' : ($accepted ? 'accepted_pending_confirmation' : ($r->getWorkspaceDraftVersion() !== null ? 'review_required' : 'legacy_record'))),
             ...($cancellation && $canQuote && $canCustomer && $access->allows('vehicle.view') && $access->allows('pricing.view') && $access->allows('policy.view') && $cancellation->matchesScope($access->membership->getCompany()->getId(), $access->bureau->getId()) ? ['cancellation' => $cancellation->data()] : []),
             ...($cancellation && $canMoney && $canAccepted && ($decision = $cancellation->getFeeDecision()) && $decision->matchesScope($access->membership->getCompany()->getId(), $access->bureau->getId()) && $decision->matchesSource($r) ? ['cancellationFeeDecision' => $decision->data()] : []),
