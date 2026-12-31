@@ -55,6 +55,33 @@ final class WorkspaceRentalConfirmationTest extends ApiTestCase
         return ['expectedVersion' => $this->body()['requestVersion'], 'acceptedPriceId' => $price, 'customerDecisionId' => $this->body()['id'], 'reason' => 'Confirm reviewed customer agreement'];
     }
     private function confirm(array $s, array $override = []): void { $this->post('/api/reservation/'.$s['r']->getId().'/confirm', array_replace($s['evidence'], $override)); }
+    public function testFreshIntakeThroughActualCallAndConfirmationLeavesMoneyAndHandoverUntouched(): void
+    {
+        $company = $this->company('Fresh workflow'); $agency = $this->agency($company, 'Fresh agency');
+        $user = $this->makeUser('fresh-confirm@test.local', ['ROLE_USER'], $agency);
+        $member = $this->member($company, $user); $this->assign($member, $agency, ['manager']);
+        $this->authenticate($this->token($user));
+        $this->httpClient->setServerParameter('HTTP_X_COMPANY_ID', (string) $company->getId());
+        $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID', (string) $agency->getId());
+        $this->post('/api/client', ['nom' => 'Fresh customer']); $this->assertResponseStatusCodeSame(201); $clientId = $this->body()['id'];
+        $this->post('/api/workspaces/vehicles', ['marque' => 'Dacia', 'modele' => 'Sandero', 'annee' => 2024, 'kilometrageActuel' => 12000, 'typeCarburant' => 'essence', 'prixJour' => '250.00']);
+        $this->assertResponseStatusCodeSame(201); $vehicleId = $this->body()['id'];
+        $this->post('/api/reservation', ['clientId' => $clientId, 'voitureId' => $vehicleId, 'dateDebut' => '2030-01-10T10:00', 'dateFin' => '2030-01-12T10:00']);
+        $this->assertResponseStatusCodeSame(201); $id = $this->body()['id']; $evidence = $this->workflow($id);
+        $this->httpClient->request('GET', '/api/reservation/'.$id.'/follow-ups'); $this->assertResponseIsSuccessful();
+        $this->assertSame($evidence['customerDecisionId'], $this->body()['latestDecision']['id']);
+        $this->assertSame($evidence['acceptedPriceId'], $this->body()['latestDecision']['acceptedPriceId']);
+        $this->assertSame(3, $this->body()['requestVersion']);
+        $this->assertSame('pending', $this->db()->fetchOne('SELECT reservation_status FROM reservation WHERE id = ?', [$id]));
+        $this->post('/api/reservation/'.$id.'/confirm', $evidence); $this->assertResponseIsSuccessful(); $proof = $this->body();
+        $this->assertSame('500.00', $proof['agreedTotal']); $this->assertSame(4, $proof['requestVersion']);
+        $this->post('/api/reservation/'.$id.'/confirm', $evidence); $this->assertResponseIsSuccessful(); $this->assertSame($proof, $this->body());
+        $this->assertSame(['reservation_status' => 'confirmed', 'total' => '500.00', 'montant_paye' => '0.00'], $this->db()->fetchAssociative('SELECT reservation_status,total,montant_paye FROM reservation WHERE id = ?', [$id]));
+        $this->assertSame('brouillon', $this->db()->fetchOne('SELECT voiture_status FROM voiture WHERE id = ?', [$vehicleId]));
+        foreach (['paiement', 'financial_account_entry'] as $table) $this->assertSame(0, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM '.$table));
+        $this->assertSame(1, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM rental_follow_up'));
+        $this->assertSame(1, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM rental_confirmation'));
+    }
     public function testConfirmedAgreementUsesSavedPriceWithoutPaymentOrVehicleStatusMutation(): void
     {
         $s = $this->scope(); $beforePrice = $this->db()->fetchOne('SELECT snapshot FROM rental_price_acceptance WHERE id = ?', [$s['evidence']['acceptedPriceId']]);
