@@ -40,4 +40,11 @@ final class PermissionCatalogTest extends TestCase
         $this->assertTrue($catalog->allowed('payment.refund', ['employee'], ['payment.refund'], []));
         $this->assertFalse($catalog->allowed('rental.price_override', ['employee'], ['payment.refund'], []));
     }
+    public function testVehicleProfileGrantsRemainSeparateFromPhotosAndExplicitDenials(): void
+    {
+        $catalog=new PermissionCatalog();
+        foreach(['owner','manager'] as $role){$this->assertTrue($catalog->allowed('vehicle.create',[$role],[],[]));$this->assertTrue($catalog->allowed('vehicle.update',[$role],[],[]));$this->assertFalse($catalog->allowed('vehicle.image_upload',[$role],[],[]));}
+        foreach(['employee','mechanic','accountant'] as $role)$this->assertFalse($catalog->allowed('vehicle.update',[$role],[],[]));
+        $this->assertTrue($catalog->allowed('vehicle.update',['employee'],['vehicle.update'],[]));$this->assertFalse($catalog->allowed('vehicle.update',['owner'],['vehicle.update'],['vehicle.update']));
+    }
 }

@@ -16,6 +16,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
 {
     private const CONVERTED = [
+        \App\Controller\Api\WorkspaceVehicleController::class => ['create', 'update'],
         \App\Controller\Api\PasswordController::class => ['change'],
         \App\Controller\Api\CompanyStorageUsageController::class => ['registryBackfill'],
         \App\Controller\Api\PlatformBackupSettingsController::class => ['settings'],

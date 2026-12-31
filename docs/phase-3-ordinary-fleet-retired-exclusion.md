@@ -16,3 +16,6 @@ a forbidden ORM setter; corrected only fixture seeding via test DB updates. Reta
 failed evidence ordinary-fleet-before-fixture-lifecycle-fix.*. Production guard
 was not weakened. No schema migration, frontend change, API restart/deploy or full
 backend regression. Frontend3.37 customer forms52 Chrome + production build passed.
+
+Superseded detail:3.39 restores the explicitly requested sold filter per V3§6.4;
+ordinary defaults remain hidden. See phase-3-scoped-vehicle-profile-writes.md.

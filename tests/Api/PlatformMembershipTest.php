@@ -51,6 +51,17 @@ final class PlatformMembershipTest extends ApiTestCase
         $this->assertCount(2, $this->data()['state']['agencies']);
         $this->assertSame(2, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM workspace_access_change'));
     }
+    public function testExplicitVehicleCreationGrantWorksWithoutLegacyAdminAndCanBeRevokedWithSameToken(): void
+    {
+        $company=$this->company('Vehicle grants');$agency=$this->agency($company,'A');$actor=$this->makeUser('vehicle-platform@test.local',['ROLE_PLATFORM_ADMIN'],null);$target=$this->makeUser('vehicle-employee@test.local',['ROLE_USER'],null);$actorToken=$this->token($actor);$targetToken=$this->token($target);$this->authenticate($actorToken);
+        $body=['reason'=>'Assign fleet setup','agencies'=>[['id'=>$agency->getId(),'roles'=>['employee'],'allowedPermissions'=>['vehicle.create','pricing.manage']]]];$this->putMembership($company,$target,$body);$this->assertResponseIsSuccessful();$this->authenticate($targetToken);
+        $this->httpClient->request('GET','/api/workspaces/'.$company->getId().'/agencies/'.$agency->getId().'/access');$this->assertResponseIsSuccessful();$this->assertContains('vehicle.create',$this->data()['permissions']);$this->assertNotContains('vehicle.update',$this->data()['permissions']);$this->assertNotContains('vehicle.image_upload',$this->data()['permissions']);
+        $this->httpClient->setServerParameter('HTTP_X_COMPANY_ID',(string)$company->getId());$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$agency->getId());$profile=['marque'=>'Dacia','modele'=>'Sandero','annee'=>2024,'kilometrageActuel'=>15000,'typeCarburant'=>'essence','prixJour'=>'250.00'];
+        $this->httpClient->request('POST','/api/workspaces/vehicles',server:['CONTENT_TYPE'=>'application/json'],content:json_encode($profile));$this->assertResponseStatusCodeSame(201);
+        $this->authenticate($actorToken);$body['reason']='Withdraw fleet setup';$body['agencies'][0]['deniedPermissions']=['vehicle.create'];$this->putMembership($company,$target,$body);$this->assertResponseIsSuccessful();$this->authenticate($targetToken);
+        $this->httpClient->request('POST','/api/workspaces/vehicles',server:['CONTENT_TYPE'=>'application/json'],content:json_encode($profile));$this->assertResponseStatusCodeSame(403);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM voiture'));
+        $this->assertSame(['ROLE_USER'],json_decode($this->db()->fetchOne('SELECT roles FROM utilisateur WHERE id=?',[$target->getId()]),true));
+    }
 
     public function testCompanyOwnerCannotUsePlatformProvisioningOrElevateSelf(): void
     {

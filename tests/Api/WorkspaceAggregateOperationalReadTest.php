@@ -74,13 +74,21 @@ final class WorkspaceAggregateOperationalReadTest extends ApiTestCase
         $this->assertSame([$active->getId()],array_column($this->data(),'id'));$this->assertSame(1,$this->body()['meta']['total']);$this->assertSame(1,$this->body()['meta']['totalPages']);
         $this->httpClient->request('GET','/api/voiture?limit=1&page=2');$this->assertResponseIsSuccessful();$this->assertSame([],$this->data());$this->assertSame(1,$this->body()['meta']['total']);
     }
-    public function testOrdinaryFleetFiltersCannotReintroduceRetiredRecords(): void
+    public function testOrdinaryFiltersHideArchivesAndExplicitSoldFilterShowsOnlyPermittedSales(): void
     {
         $s=$this->scope();$this->db()->update('voiture',['voiture_status'=>'vendu'],['id'=>$s['cars']['a']->getId()]);$this->db()->update('voiture',['voiture_status'=>'archive'],['id'=>$s['cars']['b']->getId()]);$this->em->flush();
-        foreach(['?voitureStatus=vendu','?voitureStatus=archive','?search=A-CAR','?dateDebut=2030-01-03T10:00&dateFin=2030-01-05T10:00&availability=reservee'] as $query){
+        foreach(['?voitureStatus=archive','?search=A-CAR','?dateDebut=2030-01-03T10:00&dateFin=2030-01-05T10:00&availability=reservee'] as $query){
             $this->httpClient->request('GET','/api/voiture'.$query);$this->assertResponseIsSuccessful();$this->assertSame(0,$this->body()['meta']['total']);$this->assertSame([],$this->data());
         }
+        $this->db()->update('voiture',['voiture_status'=>'vendu'],['id'=>$s['cars']['foreign']->getId()]);
+        $this->httpClient->request('GET','/api/voiture?voitureStatus=vendu&bureauId='.$s['foreign']->getId());$this->assertResponseIsSuccessful();$this->assertSame([$s['cars']['a']->getId()],array_column($this->data(),'id'));$this->assertSame(1,$this->body()['meta']['total']);
         $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['a']->getId());$this->httpClient->request('GET','/api/voiture?bureauId='.$s['foreign']->getId());$this->assertResponseIsSuccessful();$this->assertSame([],$this->data());
+    }
+    public function testSoldFilterNeverLabelsRetiredCarAsAvailableOrBookableForPeriod(): void
+    {
+        $s=$this->scope();$this->db()->update('voiture',['voiture_status'=>'vendu'],['id'=>$s['cars']['a']->getId()]);$query='?voitureStatus=vendu&dateDebut=2031-01-03T10:00&dateFin=2031-01-05T10:00';
+        $this->httpClient->request('GET','/api/voiture'.$query);$this->assertResponseIsSuccessful();$this->assertSame([$s['cars']['a']->getId()],array_column($this->data(),'id'));$this->assertNull($this->data()[0]['availabilityForPeriod']);
+        foreach(['disponible','reservee'] as $availability){$this->httpClient->request('GET','/api/voiture'.$query.'&availability='.$availability);$this->assertResponseIsSuccessful();$this->assertSame([],$this->data());}
     }
     public function testOrdinaryFleetExclusionPreservesScopedDetailsAndRentalHistoryWithoutMutation(): void
     {

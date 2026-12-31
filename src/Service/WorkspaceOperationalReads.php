@@ -23,10 +23,10 @@ final class WorkspaceOperationalReads
     public function vehicles(Utilisateur $user, Request $request): array
     {
         $accesses = $this->scopes->allowed($user, $request, 'vehicle.view');
+        $soldView = $request->query->getString('voitureStatus') === 'vendu';
         $qb = $this->em->getRepository(Voiture::class)->createQueryBuilder('v')
-            ->where('IDENTITY(v.bureau) IN (:agencies)')->setParameter('agencies', array_keys($accesses))
-            ->andWhere('v.deletedAt IS NULL')->andWhere('v.voitureStatus NOT IN (:retiredStates)')
-            ->setParameter('retiredStates', ['vendu', 'archive']);
+            ->where('IDENTITY(v.bureau) IN (:agencies)')->setParameter('agencies', array_keys($accesses))->andWhere('v.deletedAt IS NULL');
+        if (!$soldView) $qb->andWhere('v.voitureStatus NOT IN (:retiredStates)')->setParameter('retiredStates', ['vendu', 'archive']);
         $search = trim($request->query->getString('search'));
         if ($search !== '') $qb->andWhere('(v.marque LIKE :search OR v.modele LIKE :search OR v.immatriculation LIKE :search)')->setParameter('search', '%'.$search.'%');
         foreach (['voitureStatus' => 'voitureStatus', 'typeCarburant' => 'typeCarburant'] as $key => $field) {
@@ -36,6 +36,7 @@ final class WorkspaceOperationalReads
         $period = $this->period($request);
         $availability = $request->query->getString('availability', 'all');
         if (!in_array($availability, ['all', 'disponible', 'reservee'], true) || ($availability !== 'all' && !$period)) throw new BadRequestHttpException('Availability requires a valid date range.');
+        if ($soldView && $availability !== 'all') $qb->andWhere('1 = 0');
         $booked = [];
         if ($period) {
             [$start, $end] = $period;
@@ -52,7 +53,7 @@ final class WorkspaceOperationalReads
         $direction = strtoupper($request->query->getString('direction', 'ASC')) === 'DESC' ? 'DESC' : 'ASC';
         $qb->orderBy('v.'.$sort, $direction);
         if ($sort !== 'id') $qb->addOrderBy('v.id', 'ASC');
-        return $this->page($qb, 'v', $request, fn(Voiture $v) => $this->vehicleData($v, $period ? (in_array($v->getId(), $booked, true) ? 'reservee' : 'disponible') : null));
+        return $this->page($qb, 'v', $request, fn(Voiture $v) => $this->vehicleData($v, $period && !$soldView ? (in_array($v->getId(), $booked, true) ? 'reservee' : 'disponible') : null));
     }
 
     public function vehicle(Utilisateur $user, Request $request, int $id): array
@@ -68,7 +69,8 @@ final class WorkspaceOperationalReads
         return ['id' => $v->getId(), 'bureau' => $v->getBureau()->getId(), 'marque' => $v->getMarque(), 'modele' => $v->getModele(),
             'version' => $v->getVersion(), 'immatriculation' => $v->getImmatriculation(), 'annee' => $v->getAnnee(),
             'typeCarburant' => $v->getTypeCarburant(), 'transmission' => $v->getTransmission(), 'couleur' => $v->getCouleur(),
-            'places' => $v->getPlaces(), 'categorie' => $v->getCategorie(), 'climatisation' => $v->isClimatisation(),
+            'places' => $v->getPlaces(), 'portes' => $v->getPortes(), 'puissanceCv' => $v->getPuissanceCv(), 'vin' => $v->getVin(),
+            'categorie' => $v->getCategorie(), 'climatisation' => $v->isClimatisation(),
             'kilometrageActuel' => $v->getKilometrageActuel(), 'prixJour' => $v->getPrixJour(),
             'voitureStatus' => $v->getVoitureStatus(), 'image' => $v->getImagePath(), 'availabilityForPeriod' => $availability];
     }
