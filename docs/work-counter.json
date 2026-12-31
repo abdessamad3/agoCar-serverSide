@@ -1209,6 +1209,42 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.44",
+      "title": "تعديل الطلب المعلق بنسخته الصحيحة ونفس فورم الإنشاء",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T10:23:28+00:00",
+      "commit": "3546be1f9041ef598aec44de1a755222fdf926c6",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/rental-edit-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-edit-ui.exit",
+          "tests": 84,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/rental-edit-parent-final-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-edit-parent-final-ui.exit",
+          "tests": 13,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/rental-edit-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-edit-contract.exit",
+          "tests": 41,
+          "assertions": 169,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
