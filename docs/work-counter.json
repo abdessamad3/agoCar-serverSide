@@ -1281,6 +1281,42 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.46",
+      "title": "تسجيل الأداء الفعلي واختيار الصندوق أو البنك بلا تكرار العملية",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T10:39:08+00:00",
+      "commit": "64b49c295181686ebfd0bb28ade66ca4fc8dc736",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/rental-payments-core-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-payments-core-ui.exit",
+          "tests": 50,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/rental-payments-final-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-payments-final-ui.exit",
+          "tests": 35,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/rental-payments-native-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-payments-native-ui-contract.exit",
+          "tests": 34,
+          "assertions": 345,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
