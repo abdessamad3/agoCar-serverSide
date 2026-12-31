@@ -786,6 +786,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.25",
+      "title": "حصر توكن تسجيل الدخول ومعالجة الجلسة داخل API التطبيق",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T00:09:17+00:00",
+      "commit": "fc45e5f89ad7e204887e6225655e67af8f4a0abc",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/jwt-api-boundary.xml",
+          "exitFile": "/workspace/phase-2-logs/jwt-api-boundary.exit",
+          "tests": 19,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
