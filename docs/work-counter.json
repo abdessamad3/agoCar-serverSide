@@ -912,6 +912,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.31",
+      "title": "تغيير كلمة السر الشخصي وتأمين أول دخول قبل اختيار الشركة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T05:02:00+00:00",
+      "commit": "34cbca96177bd88baaf85e8ffbda51a2ed777ab1",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/scoped-password-final.xml",
+          "exitFile": "/workspace/phase-2-logs/scoped-password-final.exit",
+          "tests": 39,
+          "assertions": 139,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/scoped-password-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/scoped-password-ui.exit",
+          "tests": 16,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
