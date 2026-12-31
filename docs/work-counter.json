@@ -804,6 +804,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.26",
+      "title": "صور الأسطول الخاصة بأصل ونسخة خفيفة وصلاحيات ونطاق محفوظ",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T00:18:58+00:00",
+      "commit": "da6899b49d68d559e6ab0a51c5b19511637ce5bb",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/private-fleet-adapter.xml",
+          "exitFile": "/workspace/phase-2-logs/private-fleet-adapter.exit",
+          "tests": 20,
+          "assertions": 189,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/fleet-media-affected.xml",
+          "exitFile": "/workspace/phase-2-logs/fleet-media-affected.exit",
+          "tests": 59,
+          "assertions": 461,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
