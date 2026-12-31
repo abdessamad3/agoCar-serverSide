@@ -1,5 +1,10 @@
 # Working rules — explicit user instructions
 
+- Start every user-facing commentary/final message with `tach: <cycleCompleted> |
+  lousbou3: <weeklyCompleted>`, using the live work counter. The first is completed
+  tasks in the active credit cycle; the second is completed tasks in the current
+  Africa/Casablanca ISO week. Never count work in progress, tests or docs as tasks.
+
 - Continue authorized V3 tasks until they are all complete or the user explicitly
   asks to stop. Do not end work merely because one increment, a report, or twenty
   changes have been completed. Routine progress belongs in commentary, not a final

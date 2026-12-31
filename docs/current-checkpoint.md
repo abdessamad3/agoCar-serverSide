@@ -1,5 +1,8 @@
 # Current checkpoint — read this before the long history
 
+- Message format: every user-facing commentary/final starts `tach: <cycleCompleted> |
+  lousbou3: <weeklyCompleted>`. Current verified counts53/53; recalculate from live
+  work counter after completion/week rollover. Do not count docs/tests/WIP.
 - Persistent working rules: AGENTS.md; routine reports must not end active work.
 - LIVE USER INSTRUCTION: continue authorized V3 work until complete. Do not stop
   at 20 changes or after fixing a failed test. Fix, verify, report concise progress
