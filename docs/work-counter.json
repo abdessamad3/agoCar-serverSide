@@ -1119,6 +1119,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.41",
+      "title": "طلب حجز داخل الوكالة مع فحص التوفر وبلا تأكيد أو أداء تلقائي",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T09:52:47+00:00",
+      "commit": "d9c857b2ababe9e8d8e752caf7f2d99b58fdc3dc",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/rental-request-final-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-request-final-ui.exit",
+          "tests": 46,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/fresh-rental-intake.xml",
+          "exitFile": "/workspace/phase-2-logs/fresh-rental-intake.exit",
+          "tests": 41,
+          "assertions": 169,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
