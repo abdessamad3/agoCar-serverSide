@@ -1020,6 +1020,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.36",
+      "title": "تفاصيل الحجز بحالات مستقلة وثمن محفوظ وقت الاتفاق",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T05:36:30+00:00",
+      "commit": "6d50c92b07ee609f6fc34e9068872279cbfe7dc7",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/rental-detail-final-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-detail-final-ui.exit",
+          "tests": 28,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
