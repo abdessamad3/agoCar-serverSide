@@ -1074,6 +1074,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.39",
+      "title": "إضافة وتعديل بيانات السيارة بصلاحيات الوكالة وحفظ أثمنة الكراءات القديمة",
+      "cycleId": "cycle-001",
+      "completedAt": "2026-12-31T09:26:07+00:00",
+      "commit": "9dae041f863be3c7bdf5383fb3e0995ac3c32dfc",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/scoped-vehicle-writes-final.xml",
+          "exitFile": "/workspace/phase-2-logs/scoped-vehicle-writes-final.exit",
+          "tests": 90,
+          "assertions": 412,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/vehicle-grant-provisioning.xml",
+          "exitFile": "/workspace/phase-2-logs/vehicle-grant-provisioning.exit",
+          "tests": 39,
+          "assertions": 121,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
