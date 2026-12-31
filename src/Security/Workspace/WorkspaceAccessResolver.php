@@ -85,5 +85,6 @@ final class WorkspaceAccessResolver
         if (!$user->isActif() || $user->getId() === null) {
             throw new AccessDeniedHttpException('Account is not active.');
         }
+        if ($user->isMustChangePassword()) throw new AccessDeniedHttpException('Change your password before continuing.');
     }
 }

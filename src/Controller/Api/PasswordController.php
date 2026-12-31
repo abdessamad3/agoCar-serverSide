@@ -3,6 +3,8 @@
 namespace App\Controller\Api;
 
 use App\Entity\Utilisateur;
+use App\Security\Workspace\WorkspaceMode;
+use App\Service\WorkspacePasswordChange;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -13,16 +15,22 @@ use Symfony\Component\Routing\Annotation\Route;
 #[Route('/api/password', name: 'app_api_password_')]
 class PasswordController extends AbstractController
 {
+    public function __construct(private WorkspaceMode $workspaceMode) {}
     #[Route('/change', name: 'change', methods: ['POST'])]
     public function change(
         Request $request,
         EntityManagerInterface $em,
-        UserPasswordHasherInterface $hasher
+        UserPasswordHasherInterface $hasher,
+        WorkspacePasswordChange $workspacePassword
     ): JsonResponse {
         /** @var Utilisateur $user */
         $user = $this->getUser();
         if (!$user) {
             return $this->json(['error' => 'Not authenticated'], 401);
+        }
+
+        if ($this->workspaceMode->isEnabled() || $user->isScopedAccessEnabled() || $user->isMustChangePassword() || in_array('ROLE_PLATFORM_ADMIN', $user->getRoles(), true)) {
+            $response=$this->json($workspacePassword->change($user,$request));$response->headers->set('Cache-Control','private, no-store');return $response;
         }
 
         $data = json_decode($request->getContent(), true);

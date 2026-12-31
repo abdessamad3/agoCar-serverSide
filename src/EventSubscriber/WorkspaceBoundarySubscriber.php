@@ -16,6 +16,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
 {
     private const CONVERTED = [
+        \App\Controller\Api\PasswordController::class => ['change'],
         \App\Controller\Api\CompanyStorageUsageController::class => ['registryBackfill'],
         \App\Controller\Api\PlatformBackupSettingsController::class => ['settings'],
         \App\Controller\Api\PlatformStorageController::class => ['check', 'read'],
@@ -105,9 +106,17 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
         $request = $event->getRequest();
         if (!str_starts_with($request->getPathInfo(), '/api')) return;
         $user = $this->tokens->getToken()?->getUser();
-        if (!$this->mode->isEnabled() && (!$user instanceof Utilisateur || !$user->isScopedAccessEnabled())) return;
+        if (!$this->mode->isEnabled() && (!$user instanceof Utilisateur || (!$user->isScopedAccessEnabled() && !$user->isMustChangePassword()))) return;
         if ($user instanceof Utilisateur && !$user->isActif()) throw new AccessDeniedHttpException('Account is not active.');
         $controller = $event->getController();
+        if ($user instanceof Utilisateur && $user->isMustChangePassword()) {
+            $personal = is_array($controller) && is_object($controller[0]) && (
+                ($controller[0] instanceof \App\Controller\Api\PasswordController && $controller[1] === 'change') ||
+                ($controller[0] instanceof \App\Controller\Api\AuthController && in_array($controller[1], ['login','refresh','logout','getCurrentUser'], true)) ||
+                ($controller[0] instanceof \App\Controller\Api\ErrorLogController && $controller[1] === 'reportClientError')
+            );
+            if (!$personal) throw new AccessDeniedHttpException('Change your password before continuing.');
+        }
         if (is_array($controller) && is_object($controller[0])) {
             foreach (self::CONVERTED as $class => $methods) {
                 if ($controller[0] instanceof $class && in_array($controller[1], $methods, true)) return;

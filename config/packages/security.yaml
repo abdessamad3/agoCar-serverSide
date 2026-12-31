@@ -47,5 +47,6 @@ security:
     # created through the public /api/auth/register endpoint -- so it must
     # NOT be used here as "is real staff". This list matches the staff-role
     # whitelist already enforced in UtilisateurController::create()/update().
+    - { path: ^/api/password/change$, roles: WORKSPACE_OR_LEGACY_SELF }
     - { path: ^/api/auth/me, roles: WORKSPACE_OR_LEGACY_SELF }
     - { path: ^/api,         roles: [ROLE_STAFF, ROLE_MANAGER, ROLE_ADMIN, ROLE_ACCOUNTANT, ROLE_MECHANIC] }
