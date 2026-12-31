@@ -4,6 +4,7 @@ namespace App\Controller\Api;
 
 use App\Entity\Client;
 use App\Service\WorkspaceCustomerWriter;
+use App\Service\WorkspaceCustomerReads;
 use App\Service\WorkspaceCustomerDocuments;
 use App\Service\PrivateCustomerDocumentStorage;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -42,8 +43,14 @@ class ClientController extends AbstractController
         private WorkspaceRequestContext $workspaceContext,
         private WorkspaceCustomerWriter $customerWriter,
         private WorkspaceCustomerDocuments $customerDocuments,
+        private WorkspaceCustomerReads $customerReads,
         private PrivateCustomerDocumentStorage $documentStorage,
     ) {}
+
+    private function scopedReadResponse(array $data): JsonResponse
+    {
+        $response=$this->json($data);$response->headers->set('Cache-Control','private, no-store');$response->headers->set('Vary','Authorization, X-Company-ID, X-Agency-ID');return $response;
+    }
 
     private function readWorkspace(Request $request): ?WorkspaceAccess
     {
@@ -121,6 +128,7 @@ class ClientController extends AbstractController
     #[Route('', name: 'list', methods: ['GET'])]
     public function list(Request $request, EntityManagerInterface $em): JsonResponse
     {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) return $this->scopedReadResponse($this->customerReads->listing($this->getUser(), $request, $this->serializeClient(...)));
         $access               = $this->readWorkspace($request);
         $bureauId             = $this->getEffectiveBureauId();
         $canReadFinancial     = $access === null || $access->allows('report.financial_view');
@@ -244,6 +252,7 @@ class ClientController extends AbstractController
     #[Route('/debtors', name: 'debtors', methods: ['GET'])]
     public function debtors(Request $request, EntityManagerInterface $em): JsonResponse
     {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) return $this->scopedReadResponse($this->customerReads->debtors($this->getUser(), $request, $this->serializeClient(...)));
         $access = $this->readWorkspace($request);
         if ($access && !$access->allows('report.financial_view')) throw $this->createAccessDeniedException('Financial viewing permission is required.');
         $bureauId = $this->getEffectiveBureauId();
@@ -311,6 +320,7 @@ class ClientController extends AbstractController
     #[Route('/{id}', name: 'show', methods: ['GET'], requirements: ['id' => '[1-9][0-9]{0,9}'])]
     public function show(int $id, Request $request, ClientRepository $repo): JsonResponse
     {
+        if ($this->workspaceMode->isEnabled() || $this->getUser()->isScopedAccessEnabled()) return $this->scopedReadResponse($this->customerReads->show($this->getUser(), $request, $id, $this->serializeClient(...)));
         $access = $this->readWorkspace($request);
         if ($access) {
             $client = $repo->findOneBy(['id' => $id, 'bureau' => $access->bureau]);
