@@ -24,7 +24,9 @@ final class WorkspaceOperationalReads
     {
         $accesses = $this->scopes->allowed($user, $request, 'vehicle.view');
         $qb = $this->em->getRepository(Voiture::class)->createQueryBuilder('v')
-            ->where('IDENTITY(v.bureau) IN (:agencies)')->setParameter('agencies', array_keys($accesses));
+            ->where('IDENTITY(v.bureau) IN (:agencies)')->setParameter('agencies', array_keys($accesses))
+            ->andWhere('v.deletedAt IS NULL')->andWhere('v.voitureStatus NOT IN (:retiredStates)')
+            ->setParameter('retiredStates', ['vendu', 'archive']);
         $search = trim($request->query->getString('search'));
         if ($search !== '') $qb->andWhere('(v.marque LIKE :search OR v.modele LIKE :search OR v.immatriculation LIKE :search)')->setParameter('search', '%'.$search.'%');
         foreach (['voitureStatus' => 'voitureStatus', 'typeCarburant' => 'typeCarburant'] as $key => $field) {

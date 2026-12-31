@@ -66,6 +66,32 @@ final class WorkspaceAggregateOperationalReadTest extends ApiTestCase
     {
         $s=$this->scope();$s['member']->setDeniedPermissions(['vehicle.view','rental.view']);$this->em->flush();foreach(['voiture','reservation'] as $path){$this->httpClient->request('GET','/api/'.$path.'?companyId='.$s['foreign']->getCompany()->getId().'&bureauId='.$s['foreign']->getId());$this->assertResponseStatusCodeSame(403);}$this->httpClient->setServerParameter('HTTP_X_COMPANY_ID','');$this->httpClient->request('GET','/api/voiture');$this->assertResponseStatusCodeSame(400);
     }
+    public function testOrdinaryFleetExcludesSoldAndArchivedBeforeCountsAndPagination(): void
+    {
+        $s=$this->scope();$this->db()->update('voiture',['voiture_status'=>'vendu'],['id'=>$s['cars']['a']->getId()]);$this->db()->update('voiture',['voiture_status'=>'archive'],['id'=>$s['cars']['b']->getId()]);
+        $active=$this->makeVoiture($s['a'],'ACTIVE-REMAINING');$deleted=$this->makeVoiture($s['a'],'DELETED-REMAINING');$deleted->setDeletedAt(new \DateTimeImmutable());$this->em->flush();
+        $this->httpClient->request('GET','/api/voiture?limit=1');$this->assertResponseIsSuccessful();
+        $this->assertSame([$active->getId()],array_column($this->data(),'id'));$this->assertSame(1,$this->body()['meta']['total']);$this->assertSame(1,$this->body()['meta']['totalPages']);
+        $this->httpClient->request('GET','/api/voiture?limit=1&page=2');$this->assertResponseIsSuccessful();$this->assertSame([],$this->data());$this->assertSame(1,$this->body()['meta']['total']);
+    }
+    public function testOrdinaryFleetFiltersCannotReintroduceRetiredRecords(): void
+    {
+        $s=$this->scope();$this->db()->update('voiture',['voiture_status'=>'vendu'],['id'=>$s['cars']['a']->getId()]);$this->db()->update('voiture',['voiture_status'=>'archive'],['id'=>$s['cars']['b']->getId()]);$this->em->flush();
+        foreach(['?voitureStatus=vendu','?voitureStatus=archive','?search=A-CAR','?dateDebut=2030-01-03T10:00&dateFin=2030-01-05T10:00&availability=reservee'] as $query){
+            $this->httpClient->request('GET','/api/voiture'.$query);$this->assertResponseIsSuccessful();$this->assertSame(0,$this->body()['meta']['total']);$this->assertSame([],$this->data());
+        }
+        $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['a']->getId());$this->httpClient->request('GET','/api/voiture?bureauId='.$s['foreign']->getId());$this->assertResponseIsSuccessful();$this->assertSame([],$this->data());
+    }
+    public function testOrdinaryFleetExclusionPreservesScopedDetailsAndRentalHistoryWithoutMutation(): void
+    {
+        $s=$this->scope();$this->db()->update('voiture',['voiture_status'=>'vendu'],['id'=>$s['cars']['a']->getId()]);$this->db()->update('voiture',['voiture_status'=>'archive'],['id'=>$s['cars']['b']->getId()]);$this->em->flush();
+        $before=$this->db()->fetchAllAssociative('SELECT id,voiture_status FROM voiture ORDER BY id');$rentals=$this->db()->fetchAllAssociative('SELECT id,reservation_status,total,montant_paye FROM reservation ORDER BY id');
+        $this->httpClient->request('GET','/api/voiture');$this->assertResponseIsSuccessful();$this->assertSame([],$this->data());
+        foreach(['a'=>'vendu','b'=>'archive'] as $key=>$status){$this->httpClient->request('GET','/api/voiture/'.$s['cars'][$key]->getId());$this->assertResponseIsSuccessful();$this->assertSame($status,$this->body()['voitureStatus']);}
+        $this->httpClient->request('GET','/api/reservation');$this->assertResponseIsSuccessful();$this->assertCount(2,$this->data());
+        $this->assertSame($before,$this->db()->fetchAllAssociative('SELECT id,voiture_status FROM voiture ORDER BY id'));$this->assertSame($rentals,$this->db()->fetchAllAssociative('SELECT id,reservation_status,total,montant_paye FROM reservation ORDER BY id'));
+        foreach(['activity_log','financial_account_entry'] as $table)$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM '.$table));
+    }
     public function testAggregateReadsDoNotMutateLifecyclePoliciesOrFinancialRecords(): void
     {
         $s=$this->scope();$before=$this->db()->fetchAllAssociative('SELECT id,voiture_status FROM voiture ORDER BY id');$rentals=$this->db()->fetchAllAssociative('SELECT id,reservation_status,total FROM reservation ORDER BY id');$this->httpClient->request('GET','/api/voiture?dateDebut=2030-01-03&dateFin=2030-01-05');$this->assertResponseIsSuccessful();$this->httpClient->request('GET','/api/reservation?dateDebut=2030-01-03&dateFin=2030-01-05');$this->assertResponseIsSuccessful();$this->assertSame($before,$this->db()->fetchAllAssociative('SELECT id,voiture_status FROM voiture ORDER BY id'));$this->assertSame($rentals,$this->db()->fetchAllAssociative('SELECT id,reservation_status,total FROM reservation ORDER BY id'));foreach(['activity_log','financial_account_entry','rental_policy','agency_rental_policy'] as $table)$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM '.$table));
