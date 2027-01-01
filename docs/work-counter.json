@@ -1956,6 +1956,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.70",
+      "title": "عرض رصيد الزبون ومصادره مستقلاً عن الديون والصندوق داخل صفحته",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T23:06:32+00:00",
+      "commit": "15bdc237dce3590da7bbd92d7671aeee37d7e97b",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/customer-credits-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/customer-credits-ui.exit",
+          "tests": 42,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
