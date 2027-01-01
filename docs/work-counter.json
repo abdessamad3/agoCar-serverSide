@@ -2001,6 +2001,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.72",
+      "title": "تسجيل رد رصيد الزبون كاملاً أو جزئياً مع حساب الخروج والتحقق من الرصيد الحالي",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T23:21:49+00:00",
+      "commit": "e82c42c4ad0bbe5db31c4450b25cf7374e8daab3",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/customer-credit-refund-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/customer-credit-refund-ui.exit",
+          "tests": 105,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/customer-credit-refund-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/customer-credit-refund-ui-contract.exit",
+          "tests": 29,
+          "assertions": 513,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
