@@ -1479,6 +1479,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.53",
+      "title": "الجرد الفعلي للصندوق وحفظ الفرق وحركات الفترة بلا تسوية تلقائية",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T16:57:57+00:00",
+      "commit": "070b5d14875d525384ec0333beb23412b4cf30bf",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/cash-review-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/cash-review-ui.exit",
+          "tests": 66,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/cash-review-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/cash-review-ui-contract.exit",
+          "tests": 35,
+          "assertions": 176,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
