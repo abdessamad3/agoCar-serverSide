@@ -24,6 +24,6 @@ credit optimistically. Context/input changes cancel/erase private command and re
 preview/execution/principal/void cases825 assertions passed. Evidence phase-2-logs/
 excess-payment-correction-ui and excess-payment-correction-ui-contract (.xml/.log/.exit).
 Browser assertions uncounted. No PHP/schema/full regression/deploy/API restart.
-Production UI milestone build running: receipt-corrections-production-build.log/exit;
-last completed production build3.54. Next3.59 explicit multi-receipt linked cash
+Production UI milestone build3.58 passed: receipt-corrections-production-build.log/exit0;
+existing legacy CSS/CommonJS warnings. No deploy/preview opened. Next3.59 explicit multi-receipt linked cash
 correction review/execution, preserving the separate settlement effect and native batch.
