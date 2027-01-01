@@ -1668,6 +1668,42 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.60",
+      "title": "لائحة ديون الزبناء مع التليفون والمجاميع والترتيب ديال السيرفر",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T17:39:55+00:00",
+      "commit": "9fb34c4bb6ea248445498aefb5e39e55eeaef2e1",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/customer-debtors-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/customer-debtors-ui.exit",
+          "tests": 43,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/customer-debtors-final-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/customer-debtors-final-ui.exit",
+          "tests": 15,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/customer-debtors-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/customer-debtors-ui-contract.exit",
+          "tests": 26,
+          "assertions": 140,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
