@@ -1452,6 +1452,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.52",
+      "title": "تصحيح رصيد الافتتاح بصلاحية مستقلة وحفظ الأصل والتاريخ",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T16:50:41+00:00",
+      "commit": "ffac99941c71b91cb1548bf2111f41922c07bde2",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/opening-correction-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/opening-correction-ui.exit",
+          "tests": 63,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/opening-correction-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/opening-correction-ui-contract.exit",
+          "tests": 38,
+          "assertions": 145,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
