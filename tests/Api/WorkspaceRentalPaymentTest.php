@@ -2648,4 +2648,41 @@ final class WorkspaceRentalPaymentTest extends ApiTestCase
         $this->pay($s,['expectedVersion'=>5,'requestKey'=>'post-settlement-new-payment','amount'=>'100.00','receivedAt'=>gmdate('Y-m-d\TH:i:s\Z')]);$this->assertResponseIsSuccessful();$new=$s;$new['receiptId']=$this->body()['id'];$this->correctPayment($new,['expectedVersion'=>6,'requestKey'=>'correct-new-receipt-after-count','correctedAmount'=>'50.00']);$this->assertResponseIsSuccessful();$this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseIsSuccessful();$this->assertSame('1250.00',$this->body()['recordedBalance']);$this->assertSame('350.00',$this->db()->fetchOne('SELECT montant_paye FROM reservation WHERE id=?',[$s['r']->getId()]));$this->assertSame(1,(int)$this->db()->fetchOne("SELECT COUNT(*) FROM financial_account_entry WHERE kind='cash_settlement'"));
     }
 
+    private function refundReviewEvidence(): array
+    {
+        return array_map(fn(string $table)=>$this->db()->fetchAllAssociative('SELECT * FROM '.$table.' ORDER BY id'),['reservation','paiement','financial_account_entry','rental_refund','refund_receipt_access','activity_log']);
+    }
+    public function testRefundReviewShowsCurrentObligationWithoutPostingMoneyOrRequestingReceipt(): void
+    {
+        $s=$this->prepareRefund('100.00');$before=$this->refundReviewEvidence();$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/refund-preview');$this->assertResponseIsSuccessful();$d=$this->body();
+        $this->assertSame($s['r']->getId(),$d['reservationId']);$this->assertSame($s['company']->getId(),$d['companyId']);$this->assertSame($s['agency']->getId(),$d['agencyId']);$this->assertSame(6,$d['requestVersion']);$this->assertSame($s['cancelId'],$d['cancellationId']);$this->assertSame('200.00',$d['refundDue']);$this->assertSame('200.00',$d['originalRefundDue']);$this->assertTrue($d['canRecord']);$this->assertFalse($d['refundRecorded']);$this->assertNull($d['recordedRefund']);$this->assertTrue($d['advisoryOnly']);$this->assertSame('0.00',$d['newCashMovement']);$this->assertArrayNotHasKey('recordedBalance',$d);$this->assertStringContainsString('no-store',$this->httpClient->getResponse()->headers->get('Cache-Control'));$this->assertSame($before,$this->refundReviewEvidence());
+    }
+    public function testRefundReviewReadsExistingProofAndZeroRemainingDueWithoutPrintingAgain(): void
+    {
+        $s=$this->prepareRefund('100.00');$this->actualRefund($s);$this->assertResponseIsSuccessful();$proof=$this->body();$before=$this->refundReviewEvidence();$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/refund-preview');$this->assertResponseIsSuccessful();$d=$this->body();$this->assertSame(7,$d['requestVersion']);$this->assertSame('0.00',$d['refundDue']);$this->assertSame('200.00',$d['originalRefundDue']);$this->assertTrue($d['refundRecorded']);$this->assertFalse($d['canRecord']);$this->assertSame($proof,$d['recordedRefund']);$this->assertSame($before,$this->refundReviewEvidence());
+    }
+    public function testRefundReviewIndependentOperatorDoesNotNeedBalancesQuoteOrCancellationAuthority(): void
+    {
+        $s=$this->prepareRefund('100.00');$this->db()->update('company_membership',['owner'=>0],['id'=>$s['member']->getId()]);$this->db()->update('agency_membership',['roles'=>json_encode(['employee']),'allowed_permissions'=>json_encode(['payment.refund']),'denied_permissions'=>json_encode(['report.financial_view','rental.cancel','rental.cancel_confirmed','rental.create','rental.update'])],['id'=>$s['assignment']->getId()]);
+        $this->httpClient->request('GET','/api/reservation/'.$s['r']->getId());$this->assertResponseIsSuccessful();$this->assertArrayNotHasKey('cancellation',$this->body());$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/refund-preview');$this->assertResponseIsSuccessful();$this->assertSame('200.00',$this->body()['refundDue']);$this->assertTrue($this->body()['canRecord']);$this->assertArrayNotHasKey('accounts',$this->body());$this->httpClient->request('GET','/api/financial-accounts/'.$s['cash']);$this->assertResponseStatusCodeSame(403);
+    }
+    public function testRefundReviewRejectsRevokedViewingForeignAgencyAndSourceOverrides(): void
+    {
+        $s=$this->prepareRefund();$url='/api/reservation/'.$s['r']->getId().'/refund-preview';$this->httpClient->request('GET',$url.'?accountId='.$s['otherAccount']);$this->assertResponseStatusCodeSame(422);
+        $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['otherAgency']->getId());$this->httpClient->request('GET',$url);$this->assertContains($this->httpClient->getResponse()->getStatusCode(),[403,404]);$this->assertArrayNotHasKey('refundDue',$this->body());$this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['agency']->getId());
+        $this->db()->update('agency_membership',['denied_permissions'=>json_encode(['payment.refund','report.financial_view'])],['id'=>$s['assignment']->getId()]);$this->httpClient->request('GET',$url);$this->assertResponseStatusCodeSame(403);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_refund'));
+    }
+    public function testRefundReviewRejectsBrokenCollectionEvidenceAndDoesNotInventAnObligation(): void
+    {
+        $s=$this->prepareRefund();$this->db()->executeStatement('UPDATE paiement SET montant=999 WHERE reservation_id=?',[$s['r']->getId()]);$before=$this->refundReviewEvidence();$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/refund-preview');$this->assertResponseStatusCodeSame(409);$this->assertArrayNotHasKey('refundDue',$this->body());$this->assertSame($before,$this->refundReviewEvidence());
+    }
+    public function testRefundReviewShowsNoDueWithoutOfferingAZeroRefund(): void
+    {
+        $s=$this->prepareRefund('500.00');$before=$this->refundReviewEvidence();$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/refund-preview');$this->assertResponseIsSuccessful();$this->assertSame('0.00',$this->body()['refundDue']);$this->assertFalse($this->body()['canRecord']);$this->assertFalse($this->body()['refundRecorded']);$this->assertSame($before,$this->refundReviewEvidence());
+    }
+    public function testRefundReviewKeepsHistoricalObligationAfterCustomerArchiveAndVehicleTransfer(): void
+    {
+        $s=$this->prepareRefund('100.00');$this->db()->update('client',['deleted_at'=>'2026-12-01 00:00:00'],['id'=>$s['client']->getId()]);$this->db()->update('voiture',['bureau_id'=>$s['otherAgency']->getId()],['id'=>$s['car']->getId()]);$this->httpClient->request('GET','/api/reservation/'.$s['r']->getId().'/refund-preview');$this->assertResponseIsSuccessful();$this->assertSame($s['agency']->getId(),$this->body()['agencyId']);$this->assertSame('200.00',$this->body()['refundDue']);$this->assertTrue($this->body()['canRecord']);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM rental_refund'));
+    }
+
 }

@@ -13,6 +13,8 @@ final class RentalRefundController extends AbstractController
     private function response(array $data): JsonResponse{$r=$this->json($data);$r->headers->set('Cache-Control','private, no-store');return $r;}
     #[Route('/refunds',methods:['POST'])]
     public function record(int $id,Request $request,WorkspaceRentalRefunds $service): JsonResponse{return $this->response($service->record($this->getUser(),$request,$id));}
+    #[Route('/refund-preview',methods:['GET'])]
+    public function preview(int $id,Request $request,WorkspaceRentalRefunds $service): JsonResponse{return $this->response($service->preview($this->getUser(),$request,$id));}
     #[Route('/refund',methods:['GET'])]
     public function show(int $id,Request $request,WorkspaceRentalRefunds $service): JsonResponse{return $this->response($service->show($this->getUser(),$request,$id));}
     #[Route('/refund-receipt-history',methods:['GET'])]

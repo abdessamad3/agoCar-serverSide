@@ -21,7 +21,7 @@ Context/input changes cancel/erase.35 clean Chrome cases (18 summary/decision,17
 rental detail);46 native fee-decision permission/version/settlement/rollback cases396
 assertions passed. Evidence phase-2-logs/cancellation-settlement-ui and corresponding
 ui-contract (.xml/.log/.exit). Browser assertions uncounted. No PHP/schema/regression/
-deploy/API restart. Production UI milestone build running: cancellation-finance-
-production-build.log/exit, no result claimed. Last completed build3.58.
+deploy/API restart. Production UI milestone build3.63 passed: cancellation-finance-production-build.log/exit0;
+existing legacy CSS/CommonJS warnings. No deploy/preview opened.
 Next3.64 actual rental refund view/recording with minimal independent refund account
 options and fresh scoped refund obligation; receipt-copy controls stay separate.

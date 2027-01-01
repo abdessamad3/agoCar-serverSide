@@ -91,6 +91,23 @@ final class WorkspaceRentalRefunds
             $this->activity->logCreate('RentalRefund',$refund->getId(),$refund->data(),$current->bureau);return $refund->data();
         });
     }
+    /** Minimal current obligation for an independently authorized refund operator; no account balances. */
+    public function preview(Utilisateur $user,Request $request,int $id): array
+    {
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);
+        if($request->query->all()!==[])throw new UnprocessableEntityHttpException('Refund review takes no filters or source overrides.');
+        return $this->em->getConnection()->transactional(function()use($a,$id):array{
+            $r=$this->source($a,$id,false);$c=$r->getWorkspaceCancellation();$version=$r->getWorkspaceDraftVersion();
+            if(!$c->isPaidSettlement()||$r->getReservationStatus()!=='annulee'||$r->getTotal()!=='0.00'||!is_int($version)||$version<1)throw new ConflictHttpException('Use the retained paid cancellation refund workflow.');
+            $snapshot=$c->reviewedSettlement();$history=$this->history->review($r,$a);$existing=$this->refund($r,false);
+            if(!is_array($snapshot['payments']??null)||!array_is_list($snapshot['payments'])||WorkspacePricingMoney::format($history['grossCollectedCents'])!==($snapshot['originalCollectedAmount']??null)||$this->canonical($history['payments'])!==$this->canonical($snapshot['payments']))throw new ConflictHttpException('Original collection history changed; reconcile before refunding.');
+            try{$originalDue=WorkspacePricingMoney::cents($snapshot['amountToRefund']??null,false);}catch(UnprocessableEntityHttpException){throw new ConflictHttpException('Refund obligation requires reconciliation.');}
+            if($existing){
+                if(!$existing->matchesScope($a->membership->getCompany()->getId(),$a->bureau->getId())||!$existing->matchesSource($r)||$existing->getAmount()!==WorkspacePricingMoney::format($originalDue)||$history['refundedCents']!==$originalDue)throw new ConflictHttpException('Actual refund evidence requires reconciliation.');
+            }elseif($history['refundedCents']!==0)throw new ConflictHttpException('Refund history requires reconciliation.');
+            return ['reservationId'=>$id,'companyId'=>$a->membership->getCompany()->getId(),'agencyId'=>$a->bureau->getId(),'requestVersion'=>$version,'cancellationId'=>$c->getId(),'cancelledAt'=>$c->data()['cancelledAt'],'originalRefundDue'=>WorkspacePricingMoney::format($originalDue),'refundDue'=>$existing?'0.00':WorkspacePricingMoney::format($originalDue),'refundRecorded'=>$existing!==null,'recordedRefund'=>$existing?->data(),'canRecord'=>$a->allows('payment.refund')&&$existing===null&&$originalDue>0,'currency'=>'MAD','advisoryOnly'=>true,'newCashMovement'=>'0.00'];
+        });
+    }
     public function show(Utilisateur $user,Request $request,int $id): array
     {
         $a=$this->context->selectedAgency($user,$request);$this->authorize($a,false);$r=$this->source($a,$id,false);$f=$this->refund($r,false);
