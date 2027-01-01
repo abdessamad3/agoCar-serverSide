@@ -1866,6 +1866,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.67",
+      "title": "مراجعة مصادر الرصيد وتسجيل موافقة الزبون والتاريخ بلا تطبيق الاقتطاع",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T22:44:45+00:00",
+      "commit": "289683339e222684bb172021e09a9684c55e0fef",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/credit-fee-review-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/credit-fee-review-ui.exit",
+          "tests": 42,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/credit-fee-review-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/credit-fee-review-ui-contract.exit",
+          "tests": 14,
+          "assertions": 338,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
