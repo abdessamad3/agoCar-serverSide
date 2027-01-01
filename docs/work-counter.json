@@ -1398,6 +1398,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.50",
+      "title": "تسجيل التحويل الفعلي بين الحسابات ومصاريف البنك بالصلاحيات",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T16:39:46+00:00",
+      "commit": "ab340e6b6fc113fc37187da274c71589818e1994",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/account-transfer-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/account-transfer-ui.exit",
+          "tests": 64,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/account-transfer-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/account-transfer-ui-contract.exit",
+          "tests": 67,
+          "assertions": 375,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
