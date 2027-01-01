@@ -1533,6 +1533,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.55",
+      "title": "سجل التصحيحات المرتبطة بتسوية الصندوق والفلتر والتصدير المحمي",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T17:13:38+00:00",
+      "commit": "6fc206ea4648dac20bc8a69197a11d9afff76c9c",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/cash-correction-history-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/cash-correction-history-ui.exit",
+          "tests": 68,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/cash-correction-history-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/cash-correction-history-ui-contract.exit",
+          "tests": 28,
+          "assertions": 490,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
