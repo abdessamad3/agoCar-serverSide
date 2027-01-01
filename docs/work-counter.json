@@ -1812,6 +1812,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.65",
+      "title": "نسخ وصل الاسترجاع المحمية وسجل الطلبات بالحدود والصلاحيات الحالية",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T22:19:42+00:00",
+      "commit": "8b2e6a8f7ff52f7685002f80ac322ed9855b6ab9",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/refund-receipt-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/refund-receipt-ui.exit",
+          "tests": 41,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/refund-receipt-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/refund-receipt-ui-contract.exit",
+          "tests": 6,
+          "assertions": 105,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
