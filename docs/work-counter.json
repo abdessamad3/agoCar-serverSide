@@ -1785,6 +1785,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.64",
+      "title": "تسجيل الاسترجاع الفعلي بمراجعة محمية وصلاحية مستقلة بلا كشف أرصدة الحسابات",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T22:13:17+00:00",
+      "commit": "2ded363bdcd8c3dde487eea7abdd4935c38239fd",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/rental-refund-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-refund-ui.exit",
+          "tests": 41,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/rental-refund-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-refund-ui-contract.exit",
+          "tests": 52,
+          "assertions": 615,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
