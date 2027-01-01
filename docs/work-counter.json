@@ -1425,6 +1425,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.51",
+      "title": "سجل تحويلات الوكالة وتصديرو مع حماية مصاريف المصدر",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T16:44:01+00:00",
+      "commit": "b818a559cfcbdc26a549e55b33551833c86dbaa0",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/transfer-history-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/transfer-history-ui.exit",
+          "tests": 42,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/transfer-history-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/transfer-history-ui-contract.exit",
+          "tests": 2,
+          "assertions": 38,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
