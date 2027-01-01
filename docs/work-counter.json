@@ -1839,6 +1839,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.66",
+      "title": "إرجاع الرصيد المستعمل عند الإلغاء بصلاحية مستقلة واختيارات واضحة للمصاريف",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T22:30:57+00:00",
+      "commit": "d777aed9af2dc9e227774fc0bfafef89c39abedf",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/credit-cancellation-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/credit-cancellation-ui.exit",
+          "tests": 71,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/credit-cancellation-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/credit-cancellation-ui-contract.exit",
+          "tests": 21,
+          "assertions": 574,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
