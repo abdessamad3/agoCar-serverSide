@@ -2028,6 +2028,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.73",
+      "title": "نسخ PDF لوصل رد الرصيد مرتبطة بالزبون والمصدر مع حدود النسخ المستقلة",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T23:24:40+00:00",
+      "commit": "7ab8139556428be27fba449fd191ac74402c7c74",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/credit-refund-receipt-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/credit-refund-receipt-ui.exit",
+          "tests": 81,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/credit-refund-receipt-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/credit-refund-receipt-ui-contract.exit",
+          "tests": 2,
+          "assertions": 42,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
