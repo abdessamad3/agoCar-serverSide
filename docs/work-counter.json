@@ -1704,6 +1704,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.61",
+      "title": "إلغاء الطلب قبل التسليم بصلاحيات واضحة ومراجعة مالية مستقلة",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T17:46:45+00:00",
+      "commit": "52595d2595d0a7a04a72588d58f706494e68b9de",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/unpaid-cancellation-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/unpaid-cancellation-ui.exit",
+          "tests": 36,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/unpaid-cancellation-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/unpaid-cancellation-ui-contract.exit",
+          "tests": 63,
+          "assertions": 428,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
