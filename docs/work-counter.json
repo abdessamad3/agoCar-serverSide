@@ -1758,6 +1758,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.63",
+      "title": "عرض تسوية الإلغاء المحفوظة والموافقة أو السماح ففرق المصاريف بصلاحية مستقلة",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T17:58:33+00:00",
+      "commit": "eaa80e80d8299d7fdc8f34be36906493b471b9f8",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/cancellation-settlement-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/cancellation-settlement-ui.exit",
+          "tests": 35,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/cancellation-settlement-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/cancellation-settlement-ui-contract.exit",
+          "tests": 46,
+          "assertions": 396,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
