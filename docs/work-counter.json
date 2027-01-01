@@ -1920,6 +1920,42 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.69",
+      "title": "اختيار الاحتفاظ بزيادة الأداء رصيداً للزبون وإصلاح تحقق الوكالة",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T23:05:16+00:00",
+      "commit": "d0f4aa16539d6209c2c33cc9f7cf96e1e9dda135",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/excess-receipt-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/excess-receipt-ui.exit",
+          "tests": 73,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/excess-receipt-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/excess-receipt-ui-contract.exit",
+          "tests": 16,
+          "assertions": 297,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/excess-receipt-correction-compatibility.xml",
+          "exitFile": "/workspace/phase-2-logs/excess-receipt-correction-compatibility.exit",
+          "tests": 6,
+          "assertions": 166,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
