@@ -1641,6 +1641,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.59",
+      "title": "المراجعة الجماعية وتصحيح وصولات مرتبطة بتسوية الصندوق فعملية واحدة",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T17:37:30+00:00",
+      "commit": "56d26c672a764bff271d27f15cec1cf7f6752ce2",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/linked-cash-correction-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/linked-cash-correction-ui.exit",
+          "tests": 68,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/linked-cash-correction-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/linked-cash-correction-ui-contract.exit",
+          "tests": 65,
+          "assertions": 1350,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
