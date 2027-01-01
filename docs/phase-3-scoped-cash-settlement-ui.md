@@ -18,6 +18,7 @@ real nested approval and authoritative balance refresh.65 native cash-settlement
 cases546 assertions passed. Evidence phase-2-logs/cash-settlement-ui and
 cash-settlement-ui-contract (.xml/.log/.exit). Browser assertion count is uncounted.
 No production PHP/schema changes, full regression, deployment or API restart.
-Production UI milestone build running; record its result separately after completion.
+Production UI milestone build passed: cash-settlement-production-build.log/exit0;
+existing legacy vehicle CSS budget/CommonJS warnings. No deploy/preview opened.
 Next3.55 linked correction history for approved cash settlements; execution requires
 independent preview and explicit approval, never an automatic consequence of a review.
