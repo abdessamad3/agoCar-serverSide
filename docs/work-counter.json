@@ -1974,6 +1974,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.71",
+      "title": "استعمال صريح لرصيد الزبون فحجز آخر بموافقته مع الحفاظ على التاريخ",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T23:13:10+00:00",
+      "commit": "b18458b45111fd0e501618f7f88276bff59515b5",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/rental-credit-use-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-credit-use-ui.exit",
+          "tests": 98,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/rental-credit-use-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/rental-credit-use-ui-contract.exit",
+          "tests": 24,
+          "assertions": 420,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
