@@ -1506,6 +1506,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.54",
+      "title": "طلب تسوية فرق الصندوق والموافقة أو الرفض بصلاحيات مستقلة",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T17:07:55+00:00",
+      "commit": "669bb2b01aa1f3f9d70e4971d0efed85edb179a0",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/cash-settlement-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/cash-settlement-ui.exit",
+          "tests": 90,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/cash-settlement-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/cash-settlement-ui-contract.exit",
+          "tests": 65,
+          "assertions": 546,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
