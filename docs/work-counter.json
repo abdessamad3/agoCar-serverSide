@@ -1893,6 +1893,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.68",
+      "title": "تنفيذ توزيع الرصيد الموافق عليه مع الإلغاء والتاريخ المستقل عن الرصيد الحالي",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T22:59:31+00:00",
+      "commit": "e4152cffd11369f74b7be2b67e12f07c6dea5656",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/credit-fee-execution-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/credit-fee-execution-ui.exit",
+          "tests": 90,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/credit-fee-execution-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/credit-fee-execution-ui-contract.exit",
+          "tests": 42,
+          "assertions": 1256,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
