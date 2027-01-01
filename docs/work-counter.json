@@ -1560,6 +1560,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.56",
+      "title": "تاريخ تصحيحات وصل الأداء والمبلغ المخصص للكراء ورصيد الزبون",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T17:17:48+00:00",
+      "commit": "fe28102d402c96fd395cab4496620f5af2a3aab6",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/payment-correction-history-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/payment-correction-history-ui.exit",
+          "tests": 39,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/payment-correction-history-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/payment-correction-history-ui-contract.exit",
+          "tests": 12,
+          "assertions": 189,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
