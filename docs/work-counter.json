@@ -1731,6 +1731,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.62",
+      "title": "إلغاء الحجز المؤدى بتسوية محفوظة وتحديد المبلغ الواجب إرجاعه بلا رد تلقائي",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T17:51:48+00:00",
+      "commit": "c839562b0906963b4e811470b49bd0b4f4caeee0",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/paid-cancellation-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/paid-cancellation-ui.exit",
+          "tests": 52,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/paid-cancellation-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/paid-cancellation-ui-contract.exit",
+          "tests": 22,
+          "assertions": 318,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
