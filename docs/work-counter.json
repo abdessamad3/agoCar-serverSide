@@ -2055,6 +2055,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.74",
+      "title": "لائحة المصاريف والتفاصيل بمجاميع السيرفر وفصل المؤدى والباقي وكلفة التشغيل",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-01T23:32:01+00:00",
+      "commit": "2be26e6a48eeec336e4410d0243c8cfd86630b49",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/expense-directory-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/expense-directory-ui.exit",
+          "tests": 45,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/expense-directory-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/expense-directory-ui-contract.exit",
+          "tests": 25,
+          "assertions": 293,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
