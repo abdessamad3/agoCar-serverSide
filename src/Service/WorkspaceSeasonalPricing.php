@@ -6,6 +6,7 @@ namespace App\Service;
 
 use App\Entity\AgencyMembership;
 use App\Entity\TarifSaisonnier;
+use App\Entity\SeasonalPriceCommand;
 use App\Entity\Utilisateur;
 use App\Entity\Voiture;
 use App\Security\Workspace\WorkspaceAccess;
@@ -80,6 +81,18 @@ final class WorkspaceSeasonalPricing
             $assignment = $this->em->getRepository(AgencyMembership::class)->findOneBy(['membership' => $access->membership, 'bureau' => $access->bureau]);
             if ($assignment) $this->em->refresh($assignment, LockMode::PESSIMISTIC_WRITE);
             $current = $this->resolver->resolve($user, $access->membership->getCompany()->getId(), $access->bureau->getId()); $this->authorize($current, true);
+            $key=$data['requestKey']??null;$operation=$archive?'archive':($id===null?'create':'update');$input=$data;unset($input['requestKey']);
+            foreach(['dateDebut','dateFin'] as $field)if(isset($input[$field]))$input[$field]=$input[$field]->format('Y-m-d');
+            if($key!==null){
+                $existing=$this->em->getRepository(SeasonalPriceCommand::class)->findOneBy(['companyId'=>$current->membership->getCompany()->getId(),'bureauId'=>$current->bureau->getId(),'requestKey'=>$key]);
+                if($existing){
+                    if(!$existing->matches($operation,$id,$key,$input))throw new ConflictHttpException('This request key identifies another seasonal pricing command.');
+                    // Retained acknowledgements may target archived rules. Check original ownership
+                    // without the active-only ORM filter; do not reopen ordinary reads or writes.
+                    if(!$this->em->getConnection()->fetchOne('SELECT t.id FROM tarif_saisonnier t INNER JOIN bureau b ON b.id=t.bureau_id WHERE t.id=? AND t.bureau_id=? AND b.company_id=?',[$existing->getRuleId(),$current->bureau->getId(),$current->membership->getCompany()->getId()]))throw new ConflictHttpException('Seasonal command attribution requires reconciliation.');
+                    return $existing->result($current->membership->getCompany()->getId(),$current->bureau->getId());
+                }
+            }
             $rule = $id === null ? new TarifSaisonnier() : $this->query($current)->andWhere('t.id = :id')->setParameter('id', $id)->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
             if (!$rule) throw new NotFoundHttpException('Tarif introuvable');
             if ($id !== null) {
@@ -111,15 +124,20 @@ final class WorkspaceSeasonalPricing
                     if ((int) $conflict->getQuery()->getSingleScalarResult() > 0) throw new ConflictHttpException('An active rule overlaps at the same pricing scope.');
                 }
             }
-            if (!$archive && $id !== null && $before === $this->metadata($rule)) return $this->metadata($rule);
+            if (!$archive && $id !== null && $before === $this->metadata($rule)) return $this->acknowledge($rule,$current,$user,$operation,$key,$input,$this->metadata($rule));
             if ($id !== null) $rule->setWorkspaceVersion($rule->getWorkspaceVersion() + 1);
             $this->em->persist($rule); $this->em->flush();
             $after = $this->metadata($rule);
             if ($archive) $this->activity->logArchive('TarifSaisonnier', $rule->getId(), $before, $current->bureau);
             elseif ($id === null) $this->activity->logCreate('TarifSaisonnier', $rule->getId(), $after, $current->bureau);
             else $this->activity->logUpdate('TarifSaisonnier', $rule->getId(), $before, $after, $current->bureau);
-            return $after;
+            return $this->acknowledge($rule,$current,$user,$operation,$key,$input,$after);
         });
+    }
+
+    private function acknowledge(TarifSaisonnier $rule,WorkspaceAccess $a,Utilisateur $user,string $operation,?string $key,array $input,array $result): array
+    {
+        if($key!==null){$this->em->persist(new SeasonalPriceCommand($rule,$a->membership->getCompany()->getId(),$a->bureau->getId(),$user->getId(),$operation,$key,$input,$result));$this->em->flush();}return $result;
     }
 
     public function preview(Utilisateur $user, Request $request, int $vehicleId): array
@@ -149,8 +167,9 @@ final class WorkspaceSeasonalPricing
         try { $data = json_decode($request->getContent(), true, 512, JSON_THROW_ON_ERROR); }
         catch (\JsonException) { throw new BadRequestHttpException('Invalid JSON.'); }
         if (!is_array($data) || !str_starts_with(ltrim($request->getContent()), '{')) throw new BadRequestHttpException('A JSON object is required.');
-        $fields = $archive ? ['expectedVersion'] : ['libelle', 'dateDebut', 'dateFin', 'typeAjustement', 'valeur', 'voitureId', 'actif', 'expectedVersion'];
+        $fields = $archive ? ['expectedVersion','requestKey'] : ['libelle', 'dateDebut', 'dateFin', 'typeAjustement', 'valeur', 'voitureId', 'actif', 'expectedVersion','requestKey'];
         if (array_diff(array_keys($data), $fields)) throw new UnprocessableEntityHttpException('Unsupported pricing fields.');
+        if(array_key_exists('requestKey',$data)&&(!is_string($data['requestKey'])||!preg_match('/\A[A-Za-z0-9_-]{8,80}\z/',$data['requestKey'])))throw new UnprocessableEntityHttpException('Use a valid optional seasonal command request key.');
         if (!$creating && !array_key_exists('expectedVersion', $data)) throw new HttpException(428, 'The current pricing version is required.');
         if (array_key_exists('expectedVersion', $data) && ($creating || !is_int($data['expectedVersion']) || $data['expectedVersion'] <= 0)) throw new UnprocessableEntityHttpException('Invalid pricing version.');
         foreach (['libelle', 'dateDebut', 'dateFin', 'typeAjustement', 'valeur'] as $field) if ($creating && !array_key_exists($field, $data)) throw new UnprocessableEntityHttpException('Required pricing fields are missing.');

@@ -32,6 +32,49 @@ final class WorkspaceSeasonalPricingTest extends ApiTestCase
         $rule = (new TarifSaisonnier())->setBureau($agency)->setVoiture($car)->setLibelle('Seed')->setDateDebut(new \DateTimeImmutable('2027-06-01'))->setDateFin(new \DateTimeImmutable('2027-06-30'))->setTypeAjustement('percentage')->setValeur('100.00')->setCreeAu(new \DateTimeImmutable());
         $this->em->persist($rule); $this->em->flush(); return $rule;
     }
+    public function testKeyedSeasonalCreateRetriesExactlyWithoutDuplicateInactiveRulesOrAudits(): void
+    {
+        $this->scope();$d=$this->profile(['actif'=>false,'requestKey'=>'seasonal-create-retry-001']);$this->write('POST','/api/tarif-saisonnier',$d);$this->assertResponseStatusCodeSame(201);$first=$this->body();$this->write('POST','/api/tarif-saisonnier',array_reverse($d,true));$this->assertResponseStatusCodeSame(201);$this->assertSame($first,$this->body());$this->write('POST','/api/tarif-saisonnier',array_replace($d,['requestKey'=>strtoupper($d['requestKey'])]));$this->assertResponseStatusCodeSame(409);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM tarif_saisonnier'));$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM seasonal_price_command'));$this->assertSame(1,(int)$this->db()->fetchOne("SELECT COUNT(*) FROM activity_log WHERE entity_type='TarifSaisonnier'"));
+        $this->write('POST','/api/tarif-saisonnier',array_replace($d,['valeur'=>'21.00']));$this->assertResponseStatusCodeSame(409);$this->assertSame('20.00',$this->db()->fetchOne('SELECT valeur FROM tarif_saisonnier WHERE id=?',[$first['id']]));
+    }
+    public function testKeyedSeasonalUpdateAndArchiveReplayAcceptedSnapshotsAfterLaterChanges(): void
+    {
+        $this->scope();$create=$this->profile(['requestKey'=>'seasonal-original-create']);$this->write('POST','/api/tarif-saisonnier',$create);$this->assertResponseStatusCodeSame(201);$original=$this->body();$id=$original['id'];$edit=['expectedVersion'=>1,'valeur'=>'25.00','requestKey'=>'seasonal-edited-request'];$this->write('PUT','/api/tarif-saisonnier/'.$id,$edit);$this->assertResponseIsSuccessful();$edited=$this->body();$this->assertSame(2,$edited['version']);$this->write('PUT','/api/tarif-saisonnier/'.$id,['expectedVersion'=>2,'valeur'=>'30.00']);$this->assertResponseIsSuccessful();$this->assertSame(3,$this->body()['version']);
+        $this->write('PUT','/api/tarif-saisonnier/'.$id,$edit);$this->assertResponseIsSuccessful();$this->assertSame($edited,$this->body());$this->assertSame('30.00',$this->db()->fetchOne('SELECT valeur FROM tarif_saisonnier WHERE id=?',[$id]));
+        $archive=['expectedVersion'=>3,'requestKey'=>'seasonal-archive-request'];$this->write('DELETE','/api/tarif-saisonnier/'.$id,$archive);$this->assertResponseStatusCodeSame(204);$this->write('DELETE','/api/tarif-saisonnier/'.$id,$archive);$this->assertResponseStatusCodeSame(204);$this->write('POST','/api/tarif-saisonnier',$create);$this->assertResponseStatusCodeSame(201);$this->assertSame($original,$this->body());$this->write('PUT','/api/tarif-saisonnier/'.$id,$edit);$this->assertResponseIsSuccessful();$this->assertSame($edited,$this->body());$this->assertSame(3,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM seasonal_price_command'));$this->assertSame(4,(int)$this->db()->fetchOne("SELECT COUNT(*) FROM activity_log WHERE entity_type='TarifSaisonnier'"));$this->httpClient->request('GET','/api/tarif-saisonnier/'.$id);$this->assertResponseStatusCodeSame(404);
+    }
+    public function testKeyedSeasonalNoOpHasReplayEvidenceWithoutExtraVersionOrAudit(): void
+    {
+        $this->scope();$this->write('POST','/api/tarif-saisonnier',$this->profile());$this->assertResponseStatusCodeSame(201);$id=$this->body()['id'];$d=['expectedVersion'=>1,'valeur'=>'20.00','requestKey'=>'seasonal-noop-request'];$this->write('PUT','/api/tarif-saisonnier/'.$id,$d);$this->assertResponseIsSuccessful();$saved=$this->body();$this->assertSame(1,$saved['version']);$this->write('PUT','/api/tarif-saisonnier/'.$id,['expectedVersion'=>1,'valeur'=>'30.00']);$this->assertResponseIsSuccessful();$this->write('PUT','/api/tarif-saisonnier/'.$id,$d);$this->assertResponseIsSuccessful();$this->assertSame($saved,$this->body());$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM seasonal_price_command'));$this->assertSame(2,(int)$this->db()->fetchOne("SELECT COUNT(*) FROM activity_log WHERE entity_type='TarifSaisonnier'"));
+    }
+    public function testKeyedSeasonalRequestsAreBoundToOperationSourceAndOriginalAgency(): void
+    {
+        $s=$this->scope();$this->assign($s['member'],$s['sibling'],['manager']);$d=$this->profile(['requestKey'=>'seasonal-scoped-request','voitureId'=>$s['car']->getId(),'actif'=>false]);$this->write('POST','/api/tarif-saisonnier',$d);$this->assertResponseStatusCodeSame(201);$original=$this->body();$id=$original['id'];$this->write('PUT','/api/tarif-saisonnier/'.$id,['expectedVersion'=>1,'valeur'=>'21.00','requestKey'=>$d['requestKey']]);$this->assertResponseStatusCodeSame(409);$this->db()->executeStatement('UPDATE voiture SET bureau_id=?,deleted_at=UTC_TIMESTAMP() WHERE id=?',[$s['sibling']->getId(),$s['car']->getId()]);$this->write('POST','/api/tarif-saisonnier',$d);$this->assertResponseStatusCodeSame(201);$this->assertSame($original,$this->body());
+        $this->httpClient->setServerParameter('HTTP_X_AGENCY_ID',(string)$s['sibling']->getId());$this->write('POST','/api/tarif-saisonnier',$d);$this->assertResponseStatusCodeSame(404);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM seasonal_price_command'));
+    }
+    public function testKeyedSeasonalReplayCannotBypassFreshPermissionDenial(): void
+    {
+        $s=$this->scope();$d=$this->profile(['requestKey'=>'seasonal-grant-request']);$this->write('POST','/api/tarif-saisonnier',$d);$this->assertResponseStatusCodeSame(201);$this->db()->update('agency_membership',['denied_permissions'=>json_encode(['pricing.manage'])],['id'=>$s['assignment']->getId()]);$this->write('POST','/api/tarif-saisonnier',$d);$this->assertResponseStatusCodeSame(403);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM seasonal_price_command'));
+    }
+    #[DataProvider('invalidSeasonalCommandKeys')]
+    public function testKeyedSeasonalRejectsInvalidRequestKeys(mixed $key): void
+    {
+        $this->scope();$this->write('POST','/api/tarif-saisonnier',$this->profile(['requestKey'=>$key]));$this->assertResponseStatusCodeSame(422);$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM seasonal_price_command'));$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM tarif_saisonnier'));
+    }
+    public static function invalidSeasonalCommandKeys(): iterable {foreach([null,'short',str_repeat('x',81),'bad/key/number',123] as $key)yield [$key];}
+    public function testKeyedSeasonalAcknowledgementFailureRollsBackRuleAndAudit(): void
+    {
+        $s=$this->scope();$em=self::getContainer()->get('doctrine')->getManager();$user=$em->find(\App\Entity\Utilisateur::class,$s['member']->getUtilisateur()->getId());$em->getEventManager()->addEventListener(['onFlush'],new class{public function onFlush(\Doctrine\ORM\Event\OnFlushEventArgs $event):void{foreach($event->getObjectManager()->getUnitOfWork()->getScheduledEntityInsertions() as $entity)if($entity instanceof \App\Entity\SeasonalPriceCommand)throw new \RuntimeException('Seasonal acknowledgement unavailable');}});
+        $request=\Symfony\Component\HttpFoundation\Request::create('/seasonal','POST',server:['HTTP_X_COMPANY_ID'=>$s['agency']->getCompany()->getId(),'HTTP_X_AGENCY_ID'=>$s['agency']->getId()],content:json_encode($this->profile(['requestKey'=>'seasonal-rollback-request'])));try{self::getContainer()->get(\App\Service\WorkspaceSeasonalPricing::class)->save($user,$request);$this->fail('Acknowledgement failure ignored');}catch(\RuntimeException $e){$this->assertSame('Seasonal acknowledgement unavailable',$e->getMessage());}foreach(['tarif_saisonnier','seasonal_price_command','activity_log'] as $table)$this->assertSame(0,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM '.$table));
+    }
+    public function testKeyedSeasonalReplayRejectsChangedOriginalRuleAttribution(): void
+    {
+        $s=$this->scope();$d=$this->profile(['requestKey'=>'seasonal-corrupt-scope']);$this->write('POST','/api/tarif-saisonnier',$d);$this->assertResponseStatusCodeSame(201);$id=$this->body()['id'];$this->db()->update('tarif_saisonnier',['bureau_id'=>$s['sibling']->getId()],['id'=>$id]);$this->write('POST','/api/tarif-saisonnier',$d);$this->assertResponseStatusCodeSame(409);$this->assertSame(1,(int)$this->db()->fetchOne('SELECT COUNT(*) FROM seasonal_price_command'));
+    }
+    public function testKeyedSeasonalMigrationProtectsAcceptedEvidence(): void
+    {
+        $this->scope();$this->write('POST','/api/tarif-saisonnier',$this->profile(['requestKey'=>'seasonal-migration-request']));$this->assertResponseStatusCodeSame(201);require_once dirname(__DIR__,2).'/src/Migrations/Version20270102132500.php';$m=new \DoctrineMigrations\Version20270102132500($this->db(),new \Psr\Log\NullLogger());$this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);$m->down(new \Doctrine\DBAL\Schema\Schema());
+    }
     public function testOwnedPreviewPrecedenceAndNoRepricing(): void
     {
         $s = $this->scope(); $client = $this->makeClientEntity('Client'); $client->setBureau($s['agency']); $this->em->flush();
