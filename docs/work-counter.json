@@ -2550,6 +2550,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.92",
+      "title": "واجهة وثائق البنك الخاصة وربطها بالعقد أو الجدول أو الأداء أو الإغلاق",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T13:17:35+00:00",
+      "commit": "07a1c0cd5d66137a41386539bfa045e333da4314",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-documents-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-documents-ui.exit",
+          "tests": 117,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/bank-document-entry-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-document-entry-ui.exit",
+          "tests": 35,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
