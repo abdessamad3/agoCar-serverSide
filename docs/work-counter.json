@@ -2226,6 +2226,42 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.80",
+      "title": "رفع وثائق المصاريف وعرضها بصلاحيات مستقلة وحفظ الأصل وحدود النوع",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T07:54:01+00:00",
+      "commit": "4c2477570fb41babc85c491e123b50f396758f67",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/expense-attachments-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/expense-attachments-ui.exit",
+          "tests": 111,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/expense-attachment-limits-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/expense-attachment-limits-ui.exit",
+          "tests": 32,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/expense-attachments-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/expense-attachments-ui-contract.exit",
+          "tests": 41,
+          "assertions": 348,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
