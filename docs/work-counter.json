@@ -2145,6 +2145,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.77",
+      "title": "تسجيل المصروف وربطه اختيارياً بمورّد وطوموبيل مع فصل الأداء وحفظ التعريف",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T06:56:53+00:00",
+      "commit": "868264f6797b93b481a51c46d20d41603b828f39",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/expense-definition-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/expense-definition-ui.exit",
+          "tests": 72,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/expense-definition-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/expense-definition-ui-contract.exit",
+          "tests": 18,
+          "assertions": 65,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
