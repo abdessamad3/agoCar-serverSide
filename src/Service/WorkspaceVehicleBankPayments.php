@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace App\Service;
-use App\Entity\{AgencyMembership,FinancialAccount,FinancialAccountEntry,VehicleBankPayment,Utilisateur};
+use App\Entity\{AgencyMembership,FinancialAccount,FinancialAccountEntry,VehicleBankPayment,VehicleBankFinancing,Utilisateur};
 use App\Security\Workspace\{WorkspaceAccess,WorkspaceAccessResolver,WorkspaceRequestContext};
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
@@ -15,6 +15,34 @@ final class WorkspaceVehicleBankPayments
     private function authorize(WorkspaceAccess $a): void
     {
         if(!$a->allows('vehicle.view')||!$a->allows('financing.payment_record'))throw new AccessDeniedHttpException('Explicit financing payment authority is required.');
+    }
+    /** Purpose-limited source discovery for actual-payout delegates, not financial reporting. */
+    public function sources(Utilisateur $user,Request $request): array
+    {
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a);$raw=$request->query->all();[$page,$limit]=$this->pickerPage($raw,['vehicleId']);$vehicle=$raw['vehicleId']??null;
+        if($vehicle!==null&&(!is_string($vehicle)||!preg_match('/\A[1-9][0-9]{0,9}\z/',$vehicle)||(int)$vehicle>2147483647))throw new UnprocessableEntityHttpException('Use a positive optional vehicle ID.');
+        return $this->em->getConnection()->transactional(function()use($a,$page,$limit,$vehicle):array{
+            $q=$this->em->getRepository(VehicleBankFinancing::class)->createQueryBuilder('f')->where('f.company=:company AND f.bureau=:agency')->setParameter('company',$a->membership->getCompany())->setParameter('agency',$a->bureau);
+            if($vehicle!==null)$q->andWhere('IDENTITY(f.vehicle)=:vehicle')->setParameter('vehicle',(int)$vehicle);
+            $total=(int)(clone $q)->select('COUNT(f.id)')->getQuery()->getSingleScalarResult();$loans=$q->orderBy('f.id','DESC')->setFirstResult(($page-1)*$limit)->setMaxResults($limit)->getQuery()->getResult();$items=[];
+            foreach($loans as $loan){[$f,$v]=$this->financing->paymentSource($a,$loan->getId(),false);$table=$v->data();$state=$this->financing->repaymentState($f,$v,$a);$d=$f->data();$items[]=['financingId'=>$f->getId(),'vehicleId'=>$f->getVehicleId(),'companyId'=>$f->getCompanyId(),'agencyId'=>$f->getAgencyId(),'vehicleRegistration'=>$table['vehicleRegistration'],'bankName'=>$d['bankName'],'contractReference'=>$d['contractReference'],'scheduleVersion'=>$table['version'],'paymentSequence'=>$state['paymentSequence'],'outstandingBankObligation'=>$state['outstandingBankObligation'],'financingClosed'=>$state['financingClosed']];}
+            return ['items'=>$items,'page'=>$page,'limit'=>$limit,'total'=>$total,'readOnly'=>true,'paymentRecorded'=>false,'newCashMovement'=>'0.00'];
+        });
+    }
+    /** Active local account labels only; no opening/global/current bank balances. */
+    public function accountOptions(Utilisateur $user,Request $request,int $id): array
+    {
+        $a=$this->context->selectedAgency($user,$request);$this->authorize($a);[$page,$limit]=$this->pickerPage($request->query->all());
+        return $this->em->getConnection()->transactional(function()use($a,$page,$limit,$id):array{
+            [$f,$v]=$this->financing->paymentSource($a,$id,false);$state=$this->financing->repaymentState($f,$v,$a);if($state['financingClosed']||$state['outstandingBankObligation']==='0.00')throw new ConflictHttpException('There is no current bank obligation for a new payout.');
+            $q=$this->em->getRepository(FinancialAccount::class)->createQueryBuilder('a')->where('a.companyId=:company AND a.bureau=:agency AND a.archivedAt IS NULL')->setParameter('company',$a->membership->getCompany()->getId())->setParameter('agency',$a->bureau);
+            $total=(int)(clone $q)->select('COUNT(a.id)')->getQuery()->getSingleScalarResult();$items=$q->select('a.id','a.name','a.kind')->orderBy('a.id','ASC')->setFirstResult(($page-1)*$limit)->setMaxResults($limit)->getQuery()->getArrayResult();
+            return ['financingId'=>$id,'companyId'=>$f->getCompanyId(),'agencyId'=>$f->getAgencyId(),'items'=>$items,'page'=>$page,'limit'=>$limit,'total'=>$total,'readOnly'=>true,'paymentRecorded'=>false,'newCashMovement'=>'0.00'];
+        });
+    }
+    private function pickerPage(array $raw,array $extra=[]): array
+    {
+        $page=$raw['page']??'1';$limit=$raw['limit']??'20';if(array_diff(array_keys($raw),array_merge(['page','limit'],$extra))||!is_string($page)||!preg_match('/\A[1-9][0-9]{0,5}\z/',$page)||!is_string($limit)||!preg_match('/\A[1-9][0-9]?\z/',$limit)||(int)$limit>50)throw new UnprocessableEntityHttpException('Use a positive page and limit up to 50 without unsupported filters.');return [(int)$page,(int)$limit];
     }
     private function actualTime(mixed $v): \DateTimeImmutable{return FinancialActualTime::parse($v);}
     private function input(Request $r,bool $saving=false,bool $installment=false): array
