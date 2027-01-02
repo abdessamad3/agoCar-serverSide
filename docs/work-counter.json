@@ -2577,6 +2577,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.93",
+      "title": "حماية إنشاء وتعديل وأرشفة أسعار المواسم من تكرار الطلبات",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T13:25:48+00:00",
+      "commit": "1259b2b64bcf14f28e944be3e7f3afc2c42d707a",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/seasonal-command-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/seasonal-command-contract.exit",
+          "tests": 38,
+          "assertions": 147,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
