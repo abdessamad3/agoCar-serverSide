@@ -2532,6 +2532,24 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.91",
+      "title": "اختيار عقد ووثيقة البنك بصلاحيات مستقلة ودون كشف الحسابات",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T13:09:05+00:00",
+      "commit": "dad3f53092b884fc2c9fade7c010782d77f80225",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-document-choices-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-document-choices-contract.exit",
+          "tests": 45,
+          "assertions": 443,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
