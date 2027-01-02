@@ -2289,6 +2289,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.82",
+      "title": "عرض مصاريف المورد وديونو مع المجاميع الأصلية وفتح المصروف الموجود",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T08:02:39+00:00",
+      "commit": "902566d95f5cfba5b5af0ce58f77834b979c9f9f",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/supplier-expenses-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/supplier-expenses-ui.exit",
+          "tests": 79,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/supplier-expenses-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/supplier-expenses-ui-contract.exit",
+          "tests": 50,
+          "assertions": 250,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
