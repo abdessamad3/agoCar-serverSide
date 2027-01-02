@@ -17,6 +17,49 @@ final class WorkspaceVehicleBankDocuments
     {
         if(!$a->allows('vehicle.view')||!$a->allows($write?'financing.document_upload':'financing.document_view'))throw new AccessDeniedHttpException('Explicit scoped bank document authority is required.');
     }
+    /** Metadata choices for independently delegated document users; never financial reports. */
+    private function authorizeChoices(WorkspaceAccess $a): void
+    {
+        if(!$a->allows('vehicle.view')||!($a->allows('financing.document_view')||$a->allows('financing.document_upload')))throw new AccessDeniedHttpException('Explicit scoped bank document authority is required.');
+    }
+    private function choicePage(array $raw,array $extra=[]): array
+    {
+        $page=$raw['page']??'1';$limit=$raw['limit']??'20';if(array_diff(array_keys($raw),array_merge(['page','limit'],$extra))||!is_string($page)||!preg_match('/\A[1-9][0-9]{0,5}\z/',$page)||!is_string($limit)||!preg_match('/\A[1-9][0-9]?\z/',$limit)||(int)$limit>50)throw new UnprocessableEntityHttpException('Use bounded document choice pagination without unsupported filters.');return [(int)$page,(int)$limit];
+    }
+    public function sources(Utilisateur $user,Request $r): array
+    {
+        $a=$this->context->selectedAgency($user,$r);$this->authorizeChoices($a);$raw=$r->query->all();[$page,$limit]=$this->choicePage($raw,['vehicleId']);$vehicle=$raw['vehicleId']??null;
+        if($vehicle!==null&&(!is_string($vehicle)||!preg_match('/\A[1-9][0-9]{0,9}\z/',$vehicle)||(int)$vehicle>2147483647))throw new UnprocessableEntityHttpException('Use a positive optional vehicle ID.');
+        return $this->em->getConnection()->transactional(function()use($a,$page,$limit,$vehicle):array{
+            $q=$this->em->getRepository(VehicleBankFinancing::class)->createQueryBuilder('f')->where('f.company=:company AND f.bureau=:agency')->setParameter('company',$a->membership->getCompany())->setParameter('agency',$a->bureau);
+            if($vehicle!==null)$q->andWhere('IDENTITY(f.vehicle)=:vehicle')->setParameter('vehicle',(int)$vehicle);
+            $total=(int)(clone $q)->select('COUNT(f.id)')->getQuery()->getSingleScalarResult();$items=[];
+            foreach($q->orderBy('f.id','DESC')->setFirstResult(($page-1)*$limit)->setMaxResults($limit)->getQuery()->getResult() as $f){
+                $v=$this->em->getRepository(VehicleBankScheduleVersion::class)->findOneBy(['financing'=>$f,'versionNumber'=>1]);$registration=$v?->data()['vehicleRegistration']??null;
+                if(!$v||!$v->matchesSource($f,1)||!is_string($registration)||trim($registration)===''||mb_strlen($registration)>255)throw new ConflictHttpException('Original bank document attribution requires reconciliation.');
+                $d=$f->data();$items[]=['financingId'=>$f->getId(),'vehicleId'=>$f->getVehicleId(),'companyId'=>$f->getCompanyId(),'agencyId'=>$f->getAgencyId(),'vehicleRegistration'=>$registration,'bankName'=>$d['bankName'],'contractReference'=>$d['contractReference']];
+            }
+            return ['companyId'=>$a->membership->getCompany()->getId(),'agencyId'=>$a->bureau->getId(),'items'=>$items,'page'=>$page,'limit'=>$limit,'total'=>$total,'readOnly'=>true,'paymentRecorded'=>false,'newCashMovement'=>'0.00'];
+        });
+    }
+    public function targets(Utilisateur $user,Request $r,int $id): array
+    {
+        $a=$this->context->selectedAgency($user,$r);$this->authorizeChoices($a);$raw=$r->query->all();[$page,$limit]=$this->choicePage($raw,['targetType']);$type=$raw['targetType']??null;
+        if(!is_string($type)||!in_array($type,['financing','schedule','payment','closure'],true))throw new UnprocessableEntityHttpException('Choose a bank document target type.');
+        return $this->em->getConnection()->transactional(function()use($a,$id,$page,$limit,$type):array{
+            $f=$this->source($a,$id);$items=[];$total=1;
+            if($type==='financing'){
+                if($page===1)$items[]=['targetType'=>$type,'targetId'=>$id,'number'=>null,'eventAt'=>$f->data()['recordedAt']];
+            }else{
+                $class=match($type){'schedule'=>VehicleBankScheduleVersion::class,'payment'=>VehicleBankPayment::class,'closure'=>VehicleBankClosure::class};
+                $q=$this->em->getRepository($class)->createQueryBuilder('t')->where('t.financing=:f')->setParameter('f',$f);$total=(int)(clone $q)->select('COUNT(t.id)')->getQuery()->getSingleScalarResult();
+                foreach($q->orderBy('t.id','DESC')->setFirstResult(($page-1)*$limit)->setMaxResults($limit)->getQuery()->getResult() as $entity){
+                    $this->target($f,$type,$entity->getId(),true);$d=$entity->data();$items[]=['targetType'=>$type,'targetId'=>$entity->getId(),'number'=>$type==='schedule'?$d['version']:($type==='payment'?$d['paymentSequence']:null),'eventAt'=>$d[$type==='payment'?'paidAt':($type==='closure'?'confirmedAt':'recordedAt')]];
+                }
+            }
+            return ['financingId'=>$id,'companyId'=>$f->getCompanyId(),'agencyId'=>$f->getAgencyId(),'targetType'=>$type,'items'=>$items,'page'=>$page,'limit'=>$limit,'total'=>$total,'readOnly'=>true,'paymentRecorded'=>false,'newCashMovement'=>'0.00'];
+        });
+    }
     private function source(WorkspaceAccess $a,int $id,bool $lock=false): VehicleBankFinancing
     {
         $q=$this->em->getRepository(VehicleBankFinancing::class)->createQueryBuilder('f')->where('f.id=:id AND f.company=:company AND f.bureau=:agency')->setParameter('id',$id)->setParameter('company',$a->membership->getCompany())->setParameter('agency',$a->bureau)->getQuery();if($lock)$q->setLockMode(LockMode::PESSIMISTIC_WRITE);$f=$q->getOneOrNullResult();if(!$f)throw new NotFoundHttpException('Bank financing not found.');if($lock)$this->em->refresh($f,LockMode::PESSIMISTIC_WRITE);return $f;

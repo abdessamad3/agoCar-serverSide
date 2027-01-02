@@ -61,7 +61,7 @@ final class WorkspaceBoundarySubscriber implements EventSubscriberInterface
         \App\Controller\Api\PlatformStorageController::class => ['usage', 'alerts'],
         \App\Controller\Api\UploadLimitsController::class => ['platformRead', 'companyRead', 'settings'],
         \App\Controller\Api\VehicleImageController::class => ['listing', 'download'],
-        \App\Controller\Api\VehicleBankDocumentController::class => ['listing', 'download'],
+        \App\Controller\Api\VehicleBankDocumentController::class => ['listing', 'download', 'sources', 'targets'],
         \App\Controller\Api\VehicleFinancingScheduleController::class => ['listing', 'show', 'history', 'version', 'payments', 'payment', 'installments', 'paymentSources', 'paymentOptions'],
         \App\Controller\Api\RentalCancellationController::class => ['feeAllocationReviews', 'feeAllocationReview', 'feeAllocationExecution'],
         \App\Controller\Api\SharedBankController::class => ['listing', 'show', 'entries', 'access', 'stateHistory', 'openingHistory'],
