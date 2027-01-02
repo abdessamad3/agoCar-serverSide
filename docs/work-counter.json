@@ -2343,6 +2343,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.84",
+      "title": "تاريخ نسخ جدول البنك والأقساط الأصلية مع فصل المبالغ التاريخية عن الرصيد الحالي",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T08:15:15+00:00",
+      "commit": "3b732cfe6b0e56f92778a8f5815b26e8cc887650",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-schedule-history-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-schedule-history-ui.exit",
+          "tests": 70,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/bank-schedule-history-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-schedule-history-ui-contract.exit",
+          "tests": 4,
+          "assertions": 58,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
