@@ -2082,6 +2082,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.75",
+      "title": "لائحة المورّدين وإضافة مورّد بالاسم ومعلومات الاتصال الاختيارية مع إعادة آمنة",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T06:35:39+00:00",
+      "commit": "36ee71a0913b177b3c91061edd4b7c770d811e63",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/supplier-directory-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/supplier-directory-ui.exit",
+          "tests": 67,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/supplier-directory-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/supplier-directory-ui-contract.exit",
+          "tests": 24,
+          "assertions": 156,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
