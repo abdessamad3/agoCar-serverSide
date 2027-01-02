@@ -2199,6 +2199,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.79",
+      "title": "تحديد TVA الموثقة بصلاحية مستقلة وتفعيل الشركة مع حفظ التصنيفات القديمة",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T07:14:12+00:00",
+      "commit": "b9db22fffa4423d5919702d936621929ef82fba6",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/expense-vat-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/expense-vat-ui.exit",
+          "tests": 79,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/expense-vat-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/expense-vat-ui-contract.exit",
+          "tests": 32,
+          "assertions": 144,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
