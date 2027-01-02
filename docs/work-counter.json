@@ -2316,6 +2316,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.83",
+      "title": "عرض كريدي السيارة وجدول البنك الحالي وفصل الأداءات والباقي وتأكيد الإغلاق",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T08:08:00+00:00",
+      "commit": "112c1259459176a80befedd64f347fc1cb5b27bb",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/vehicle-bank-financing-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/vehicle-bank-financing-ui.exit",
+          "tests": 42,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/vehicle-bank-financing-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/vehicle-bank-financing-ui-contract.exit",
+          "tests": 8,
+          "assertions": 81,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
