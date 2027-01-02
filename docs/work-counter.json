@@ -2478,6 +2478,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.89",
+      "title": "تعديل جدول البنك مع الحفاظ على أصل الأقساط والأداءات السابقة",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T12:58:19+00:00",
+      "commit": "2410066f8e43b2b9e4145409f7c5231102b7d6ab",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-schedule-amendment-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-schedule-amendment-ui.exit",
+          "tests": 157,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/bank-schedule-amendment-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-schedule-amendment-ui-contract.exit",
+          "tests": 19,
+          "assertions": 226,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
