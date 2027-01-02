@@ -2262,6 +2262,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.81",
+      "title": "تصدير المصاريف والموردين PDF وExcel حسب الفلتر المطبق وبصلاحية مستقلة",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T08:00:03+00:00",
+      "commit": "c9257aaecb745920510a24884ccb1afbba6c2515",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/expense-supplier-exports-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/expense-supplier-exports-ui.exit",
+          "tests": 82,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/expense-supplier-exports-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/expense-supplier-exports-ui-contract.exit",
+          "tests": 36,
+          "assertions": 471,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
