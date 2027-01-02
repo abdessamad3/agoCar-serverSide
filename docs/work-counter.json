@@ -2397,6 +2397,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.86",
+      "title": "سجل الأداءات البنكية الفعلية وفصل الرصيد التاريخي عن الباقي الحالي وتحديث العقد بالقراءة الأصلية",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T11:53:28+00:00",
+      "commit": "518ca95eeb1ba291f2a6a8b17595f991188e7260",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-payment-history-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-payment-history-ui.exit",
+          "tests": 103,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/bank-payment-history-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-payment-history-ui-contract.exit",
+          "tests": 5,
+          "assertions": 71,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
