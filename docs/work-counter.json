@@ -2505,6 +2505,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.90",
+      "title": "تأكيد إغلاق تمويل البنك بمراجعة مستقلة بلا حركة نقدية جديدة",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T13:05:42+00:00",
+      "commit": "8c4ce9b42ab756f903b287f3f2d963c547b30149",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-closure-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-closure-ui.exit",
+          "tests": 148,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/bank-closure-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-closure-ui-contract.exit",
+          "tests": 12,
+          "assertions": 150,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
