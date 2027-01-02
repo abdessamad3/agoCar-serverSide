@@ -2109,6 +2109,42 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.76",
+      "title": "تدبير معلومات المورّد وحالته بصلاحيات مستقلة مع التاريخ وتحديث البطاقة الحالية",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T06:45:27+00:00",
+      "commit": "cd691c557942e3f128bd85fc2bbbc9f9205b036e",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/supplier-management-initial-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/supplier-management-initial-ui.exit",
+          "tests": 76,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/supplier-management-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/supplier-management-ui.exit",
+          "tests": 53,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/supplier-management-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/supplier-management-ui-contract.exit",
+          "tests": 29,
+          "assertions": 235,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
