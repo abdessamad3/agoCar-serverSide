@@ -2451,6 +2451,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.88",
+      "title": "تسجيل الأداء البنكي الفعلي للقسط أو التسديد المبكر باختيار محدود الصلاحيات ومعاينة وتأكيد وتثبيت إعادة المحاولة",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T12:31:37+00:00",
+      "commit": "aaa8a7583f8ba17f0962fa22892ee010cbaf14ba",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-payout-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-payout-ui.exit",
+          "tests": 132,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/bank-payout-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-payout-ui-contract.exit",
+          "tests": 33,
+          "assertions": 307,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
