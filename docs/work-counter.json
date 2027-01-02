@@ -2370,6 +2370,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.85",
+      "title": "تسجيل كريدي البنك بمعاينة مؤكدة وجدول يدوي أو متكرر وتثبيت إعادة المحاولة بلا أداء",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T11:46:27+00:00",
+      "commit": "460df87760aa7473d8bdb022e46e160d1525b41f",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-financing-definition-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-financing-definition-ui.exit",
+          "tests": 113,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/bank-financing-definition-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-financing-definition-ui-contract.exit",
+          "tests": 26,
+          "assertions": 148,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
