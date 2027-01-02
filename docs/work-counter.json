@@ -2424,6 +2424,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.87",
+      "title": "وضعية الأقساط البنكية وحفظ أصل القسط والأداءات عبر تغيير الجداول بلا توزيع آلي للتسديد المبكر",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T12:03:42+00:00",
+      "commit": "f2053aa3e2643a86516c7d2eb715c67148951cca",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/bank-installment-status-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-installment-status-ui.exit",
+          "tests": 79,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/bank-installment-status-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/bank-installment-status-ui-contract.exit",
+          "tests": 9,
+          "assertions": 138,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
