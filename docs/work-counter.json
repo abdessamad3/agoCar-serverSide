@@ -2172,6 +2172,33 @@
           "skipped": 0
         }
       ]
+    },
+    {
+      "id": "3.78",
+      "title": "أداء المصروف جزئياً أو كاملاً من الحساب المختار مع الباقي الحالي والتاريخ",
+      "cycleId": "cycle-001",
+      "completedAt": "2027-01-02T07:05:42+00:00",
+      "commit": "d026a8fadb832c5e2e20ddbdc0180effa862c2d6",
+      "verification": [
+        {
+          "junit": "/workspace/phase-2-logs/expense-payments-ui.xml",
+          "exitFile": "/workspace/phase-2-logs/expense-payments-ui.exit",
+          "tests": 76,
+          "assertions": 0,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "junit": "/workspace/phase-2-logs/expense-payments-ui-contract.xml",
+          "exitFile": "/workspace/phase-2-logs/expense-payments-ui-contract.exit",
+          "tests": 28,
+          "assertions": 166,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
     }
   ]
 }
